@@ -22,7 +22,9 @@ export interface GameSettings {
   controlsScale: number; // 0.75 to 1.35
   showTouchControls: boolean;
   autoSaveEnabled: boolean;
-  soundVolume: number; // 0 to 1
+  soundVolume: number; // 0 to 1 (Volumen general)
+  musicVolume: number; // 0 to 1 (Música medieval)
+  sfxVolume: number; // 0 to 1 (Efectos de sonido)
   showFpsCounter: boolean;
   controlsLayout: ControlsLayout;
 }
@@ -46,7 +48,9 @@ export function createDefaultSettings(): GameSettings {
     controlsScale: 1.0,
     showTouchControls: true,
     autoSaveEnabled: true,
-    soundVolume: 0.7,
+    soundVolume: 0.88,
+    musicVolume: 0.85,
+    sfxVolume: 0.92,
     showFpsCounter: false,
     controlsLayout: {
       joystick: { ...DEFAULT_CONTROLS_LAYOUT.joystick },
@@ -80,6 +84,14 @@ export function loadSettings(): GameSettings {
         typeof parsed.soundVolume === 'number'
           ? Math.min(1, Math.max(0, parsed.soundVolume))
           : defaults.soundVolume,
+      musicVolume:
+        typeof parsed.musicVolume === 'number'
+          ? Math.min(1, Math.max(0, parsed.musicVolume))
+          : defaults.musicVolume,
+      sfxVolume:
+        typeof parsed.sfxVolume === 'number'
+          ? Math.min(1, Math.max(0, parsed.sfxVolume))
+          : defaults.sfxVolume,
       controlsLayout: {
         joystick: parsed.controlsLayout?.joystick || { x: 0, y: 0 },
         quickActions: parsed.controlsLayout?.quickActions || { x: 0, y: 0 },

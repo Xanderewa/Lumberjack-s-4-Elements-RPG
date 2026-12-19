@@ -17,7 +17,10 @@ import {
   QuestsState,
   WorldEventState,
   NearbyInteractable,
+  BaseStructureKind,
 } from './types';
+import { computeEnergyRegen, MAX_ENERGY } from './regionalMap';
+import { BASE_STRUCTURE_DEFS } from './survivalBase';
 import { Player, Enemy, Tree, Chest, OreVein } from './entities';
 import { WorldManager, WORLD_SIZE, TILE_SIZE, DungeonRoom } from './world';
 import { ParticlePool } from './particles';
@@ -160,6 +163,8 @@ export class GameEngine {
   private uiUpdateTimer: number = 0;
   private autoSaveTimer: number = 0;
   private footstepTimer: number = 0;
+  private survivalTickTimer: number = 0;
+  private notifiedSmeltIds = new Set<string>();
   private lastMusicTheme: string = '';
   public isModalOpen: boolean = false;
 
@@ -840,10 +845,17 @@ export class GameEngine {
           if (drops.stone > 0) {
             this.player.stats.stone += drops.stone;
             this.spawnPickup(vein.x, vein.y, 'stone_drop', drops.stone);
+            // Cadena de supervivencia: extraer Carbón al picar rocas y vetas
+            const coalGain = vein.data.type === 'rock' ? (Math.random() < 0.6 ? 1 : 0) : 1;
+            if (coalGain > 0) {
+              this.player.stats.coal = (this.player.stats.coal ?? 0) + coalGain;
+              this.addFloatingText(`+${coalGain} Carbón ⚫`, vein.x, vein.y - 36, '#94a3b8');
+            }
           }
           if (drops.iron && drops.iron > 0) {
-            this.player.stats.iron += drops.iron;
-            this.spawnPickup(vein.x + 10, vein.y, 'iron_drop', drops.iron);
+            // El mineral de hierro en bruto alimenta el Horno (fundir con carbón/madera -> lingote)
+            this.player.stats.ironOre = (this.player.stats.ironOre ?? 0) + drops.iron;
+            this.addFloatingText(`+${drops.iron} Mineral Hierro (Horno)`, vein.x + 8, vein.y - 44, '#fb923c');
           }
           if (drops.goldOre && drops.goldOre > 0) {
             this.player.stats.goldOre += drops.goldOre;
@@ -1281,9 +1293,27 @@ export class GameEngine {
   public applySettings(next: GameSettings) {
     this.settings = next;
     this.scene3d.applyGraphicsQuality(next.graphicsQuality);
+    sound.setVolumes({
+      master: next.soundVolume,
+      music: next.musicVolume ?? 0.85,
+      sfx: next.sfxVolume ?? 0.92,
+    });
     if (this.world.currentDungeonId === 'infernal_lands') {
       this.refreshInfernalChunks(true);
     }
+  }
+
+  public setBuildGhost(ghost: { kind: BaseStructureKind; x: number; y: number; valid: boolean } | null) {
+    (this.player as any).buildGhost = ghost;
+  }
+
+  public getPlayerPlacementPoint(): { x: number; y: number; facingAngle: number } {
+    const dist = 56;
+    return {
+      x: this.player.x + Math.cos(this.player.facingAngle) * dist,
+      y: this.player.y + Math.sin(this.player.facingAngle) * dist,
+      facingAngle: this.player.facingAngle,
+    };
   }
 
   public enterInfernalLandsNow() {
@@ -1416,6 +1446,58 @@ export class GameEngine {
     this.world.ensureShyChunksAround(x, y, this.player.stats.difficulty, 1);
     this.addFloatingText(`Viaje rápido: ${label}`, x, y - 36, '#4ade80');
     this.saveCurrentGame();
+  }
+
+  public enterDungeonFromMap(dungeonId: DungeonId, floor = 1): boolean {
+    if (dungeonId === 'overworld') {
+      this.transitionToRealm('overworld', 1, () => {
+        this.world.initOverworld(this.openedChestIds);
+        this.enemies = [];
+        this.activeBoss = null;
+        this.player.x = 12.5 * TILE_SIZE;
+        this.player.y = 14 * TILE_SIZE;
+        this.callbacks.onBossStatusUpdate(null);
+        this.callbacks.onInfernalStatusChange?.(null);
+        this.callbacks.onFloorChange?.('overworld', 1);
+        this.saveCurrentGame();
+      });
+      return true;
+    }
+    if (dungeonId === 'infernal_lands') {
+      this.enterInfernalLandsNow();
+      return true;
+    }
+    if (dungeonId === 'castle_interior') {
+      this.enterCastleInteriorNow();
+      return true;
+    }
+    if (dungeonId === 'cosmic_void') {
+      return this.enterCosmicVoidNow();
+    }
+    const portal = this.world.portals.find((p) => p.id === dungeonId);
+    const targetX = portal?.targetX ?? 6 * TILE_SIZE;
+    const targetY = portal?.targetY ?? 6 * TILE_SIZE;
+    const displayName = portal?.name ?? dungeonId;
+    const displayColor = portal?.color ?? '#38bdf8';
+
+    this.transitionToRealm(dungeonId, floor, () => {
+      sound.playPortalEnter();
+      const room = this.world.enterDungeon(dungeonId, this.openedChestIds, floor, this.player.stats.difficulty);
+      if (room) {
+        this.player.x = targetX;
+        this.player.y = targetY;
+        this.spawnDungeonEnemies(room);
+        if (dungeonId === 'imagination') {
+          this.player.stats.imaginationVisited = true;
+          this.emitQuestEvent('imagination_visited', 1);
+        }
+        this.callbacks.onFloorChange?.(dungeonId, floor);
+        this.callbacks.onInfernalStatusChange?.(null);
+        this.addFloatingText(`Entrando a ${displayName}`, this.player.x, this.player.y - 30, displayColor);
+        this.saveCurrentGame();
+      }
+    });
+    return true;
   }
 
   private refreshInfernalChunks(force = false) {
@@ -1596,6 +1678,56 @@ export class GameEngine {
               this.player.y = prop.y + (dy / d) * minD;
             }
           }
+        }
+      }
+
+      // Colisiones sólidas con estructuras construidas por el jugador en la Base
+      const baseList = this.player.stats.baseStructures || [];
+      for (const s of baseList) {
+        if (!BASE_STRUCTURE_DEFS[s.kind].blocksMovement) continue;
+        const dx = this.player.x - s.x;
+        const dy = this.player.y - s.y;
+        const minD = s.kind === 'wall' ? 24 : 28;
+        if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
+          const ox = minD - Math.abs(dx);
+          const oy = minD - Math.abs(dy);
+          if (ox < oy) this.player.x += dx >= 0 ? ox : -ox;
+          else this.player.y += dy >= 0 ? oy : -oy;
+        }
+      }
+    }
+
+    // Tick de Energía (+10/min), regeneración por Hoguera en la Base y aviso del Horno
+    this.survivalTickTimer += dt;
+    if (this.survivalTickTimer >= 1.5) {
+      this.survivalTickTimer = 0;
+      const nowMs = Date.now();
+      const energyRes = computeEnergyRegen(
+        this.player.stats.energy ?? MAX_ENERGY,
+        this.player.stats.maxEnergy ?? MAX_ENERGY,
+        this.player.stats.energyUpdatedAt ?? nowMs,
+        nowMs
+      );
+      this.player.stats.energy = energyRes.energy;
+      this.player.stats.maxEnergy = energyRes.maxEnergy;
+      this.player.stats.energyUpdatedAt = energyRes.energyUpdatedAt;
+
+      if (this.world.currentDungeonId === 'overworld' && this.player.stats.hp < this.player.stats.maxHp) {
+        const nearFire = (this.player.stats.baseStructures || []).some(
+          (s) => s.kind === 'campfire' && getDistance(this.player.x, this.player.y, s.x, s.y) < 110
+        );
+        if (nearFire) {
+          this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + 3);
+        }
+      }
+
+      const readyJobs = (this.player.stats.furnaceQueue || []).filter((j) => nowMs >= j.endsAt);
+      for (const job of readyJobs) {
+        if (!this.notifiedSmeltIds.has(job.id)) {
+          this.notifiedSmeltIds.add(job.id);
+          sound.playFurnaceSmelt();
+          this.callbacks.onQuestCompleteToast?.('¡Fundición lista en el Horno!');
+          this.addFloatingText('🔥 ¡Lingote listo en el Horno!', this.player.x, this.player.y - 46, '#fb923c');
         }
       }
     }

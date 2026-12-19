@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { DungeonId, FloatingText, GameMode, PickupItem, Projectile, WorldEventState } from '../types';
+import { BaseStructure, BaseStructureKind, DungeonId, FloatingText, GameMode, PickupItem, Projectile, WorldEventState } from '../types';
 import { WorldManager, WORLD_SIZE, TILE_SIZE, DungeonRoom } from '../world';
 import { Enemy, Player } from '../entities';
 import { ParticlePool } from '../particles';
@@ -31,6 +31,8 @@ import { GRAPHICS_QUALITY_PRESETS, GraphicsQuality } from '../settings';
 import { INFERNAL_CHUNK_SIZE, InfernalChunkData } from '../infernalChunks';
 import { SHY_BIOME_META, SHY_CHUNK_SIZE, ShyChunkData } from '../shyWuZar';
 import { checkPortalAccess } from '../prologue';
+import { buildBaseStructureMesh, BaseStructureMeshHandle, disposeBaseStructureCache } from './baseModels';
+import { assetPackManager, getPackIdForDungeon } from '../assetPacks';
 
 export const isSoftwareGl = (() => {
   try {
@@ -105,6 +107,11 @@ export class Scene3D {
 
   // Scene groups
   private envGroup = new THREE.Group();
+  private baseStructuresGroup = new THREE.Group();
+  private baseStructureHandles = new Map<string, BaseStructureMeshHandle>();
+  private lastBaseSignature = '';
+  private buildGhostMesh: THREE.Group | null = null;
+  private buildGhostKind: BaseStructureKind | null = null;
   private propsGroup = new THREE.Group();
   private dynamicGroup = new THREE.Group();
 
@@ -376,7 +383,103 @@ export class Scene3D {
       this.buildDungeonEnv(world, world.currentDungeonRoom, halfPx);
     }
 
+    // Gestión escalable de memoria por paquete de zona (~1 GB catálogo modular)
+    const targetPackId = getPackIdForDungeon(world.currentDungeonId);
+    assetPackManager.loadPack(targetPackId);
+    assetPackManager.enforceBudget([targetPackId]);
+
+    // Limpiar base structures cache visual si salimos del overworld
+    if (world.currentDungeonId !== 'overworld') {
+      this.clearGroup(this.baseStructuresGroup);
+      this.baseStructureHandles.clear();
+      this.lastBaseSignature = '';
+      if (this.buildGhostMesh) this.buildGhostMesh.visible = false;
+    }
+
     this.builtDungeonKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? 'ow'}`;
+  }
+
+  public syncBaseStructures(
+    structures: BaseStructure[],
+    halfPx: number,
+    buildGhost: { kind: BaseStructureKind; x: number; y: number; valid: boolean } | null
+  ) {
+    if (!this.baseStructuresGroup.parent) {
+      this.scene.add(this.baseStructuresGroup);
+    }
+    const sig = structures.map((s) => `${s.id}:${s.kind}:${s.tier}:${s.gx}:${s.gy}:${s.rotation}`).join('|');
+    if (sig !== this.lastBaseSignature) {
+      this.lastBaseSignature = sig;
+      this.clearGroup(this.baseStructuresGroup);
+      this.baseStructureHandles.clear();
+      for (const s of structures) {
+        const handle = buildBaseStructureMesh(s);
+        const [wx, wz] = toWorld3D(s.x, s.y, halfPx);
+        handle.group.position.set(wx, 0, wz);
+        handle.group.scale.setScalar(PX_TO_3D);
+        this.baseStructuresGroup.add(handle.group);
+        this.baseStructureHandles.set(s.id, handle);
+      }
+    }
+
+    // Animar fuego de hogueras y brillo del horno
+    for (const handle of this.baseStructureHandles.values()) {
+      if (handle.flameMesh) {
+        const flick = 0.92 + Math.sin(this.timeAccum * 11 + handle.group.position.x) * 0.14;
+        handle.flameMesh.scale.set(flick, 0.95 + Math.cos(this.timeAccum * 14) * 0.18, flick);
+      }
+      if (handle.emberLight) {
+        handle.emberLight.intensity = 1.2 + Math.sin(this.timeAccum * 10 + handle.group.position.z) * 0.3;
+      }
+    }
+
+    // Previsualización holográfica en modo construcción
+    if (!buildGhost) {
+      if (this.buildGhostMesh) this.buildGhostMesh.visible = false;
+      return;
+    }
+    if (!this.buildGhostMesh || this.buildGhostKind !== buildGhost.kind) {
+      if (this.buildGhostMesh && this.buildGhostMesh.parent) {
+        this.buildGhostMesh.parent.remove(this.buildGhostMesh);
+      }
+      const preview = buildBaseStructureMesh({
+        id: 'ghost',
+        kind: buildGhost.kind,
+        tier: 1,
+        gx: 0,
+        gy: 0,
+        x: 0,
+        y: 0,
+        rotation: 0,
+        hp: 100,
+        maxHp: 100,
+      });
+      preview.group.scale.setScalar(PX_TO_3D);
+      preview.group.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mat = new THREE.MeshBasicMaterial({
+            color: buildGhost.valid ? 0x22c55e : 0xef4444,
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false,
+          });
+          (child as THREE.Mesh).material = mat;
+        }
+      });
+      this.buildGhostMesh = preview.group;
+      this.buildGhostKind = buildGhost.kind;
+      this.scene.add(preview.group);
+    }
+    const [gx3, gz3] = toWorld3D(buildGhost.x, buildGhost.y, halfPx);
+    this.buildGhostMesh.position.set(gx3, 0.04, gz3);
+    this.buildGhostMesh.visible = true;
+    const gColor = buildGhost.valid ? 0x22c55e : 0xef4444;
+    this.buildGhostMesh.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const m = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        if (m && m.color) m.color.setHex(gColor);
+      }
+    });
   }
 
   private buildInfernalLandsBase(world: WorldManager, halfPx: number) {
@@ -1198,6 +1301,7 @@ export class Scene3D {
     } else if (world.currentDungeonId === 'overworld') {
       this.syncShyChunks(world, halfPx);
       this.syncWorldEventVisual(activeEvent, halfPx);
+      this.syncBaseStructures(player.stats.baseStructures || [], halfPx, (player as any).buildGhost || null);
     } else {
       this.syncWorldEventVisual(null, halfPx);
     }
@@ -1817,6 +1921,7 @@ export class Scene3D {
     this.cancelScheduledFrame();
     this.textures.dispose();
     this.mats.dispose();
+    disposeBaseStructureCache();
     this.envMap.dispose();
     this.projGeo.dispose();
     this.projCoreGeo.dispose();

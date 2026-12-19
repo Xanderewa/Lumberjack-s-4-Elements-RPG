@@ -181,6 +181,57 @@ export interface BossDropsMap {
   voidCrystal: number;
 }
 
+export type BaseStructureKind =
+  | 'floor'
+  | 'wall'
+  | 'door'
+  | 'defense_spike'
+  | 'furnace'
+  | 'storage_chest'
+  | 'campfire'
+  | 'workbench';
+
+export type BaseStructureTier = 1 | 2 | 3; // 1: Madera, 2: Madera de Roble, 3: Salón de Piedra
+
+export interface BaseStructure {
+  id: string;
+  kind: BaseStructureKind;
+  tier: BaseStructureTier;
+  gx: number;
+  gy: number;
+  x: number;
+  y: number;
+  rotation: number;
+  hp: number;
+  maxHp: number;
+}
+
+export interface FurnaceJob {
+  id: string;
+  recipeId: 'iron_ingot' | 'gold_bar' | 'charcoal';
+  outputKey: 'iron' | 'gold' | 'coal';
+  outputCount: number;
+  fuelUsed: 'coal' | 'wood';
+  startedAt: number;
+  endsAt: number;
+}
+
+export type RegionalZoneId =
+  | 'zar_du_base'
+  | 'pine_forest'
+  | 'merchant_camp'
+  | 'coal_cliffs'
+  | 'iron_cliffs'
+  | 'abandoned_base'
+  | 'ancient_forest'
+  | 'old_mansion'
+  | 'bandit_fortress'
+  | 'portal_lava'
+  | 'portal_fire'
+  | 'portal_ice'
+  | 'portal_imagination'
+  | 'portal_infernal';
+
 export interface PrologueState {
   storySeen: boolean;
   completed: boolean;
@@ -557,6 +608,18 @@ export interface PlayerStats {
   visitedHouseIds: string[];
   dungeonsCleared: Record<DungeonId, boolean>;
   appearance: CharacterAppearance;
+
+  // Survival Base, Smelting Chain, Backpack & Energy (LDoE Update)
+  coal?: number;
+  ironOre?: number;
+  backpackLevel?: number; // 0..3 -> 20/26/32/40 slots
+  energy?: number; // max 500
+  maxEnergy?: number;
+  energyUpdatedAt?: number;
+  baseStructures?: BaseStructure[];
+  furnaceQueue?: FurnaceJob[];
+  storageChest?: (InventorySlot | null)[];
+  raidedBases?: Record<string, number>;
 }
 
 export interface OreVeinEntity {

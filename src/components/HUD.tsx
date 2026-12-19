@@ -60,6 +60,9 @@ interface HUDProps {
   onOpenMailbox: () => void;
   onOpenQuests: () => void;
   onOpenMap: () => void;
+  onOpenRegionalMap?: () => void;
+  onToggleBuildMode?: () => void;
+  isBuildMode?: boolean;
   onOpenGuide?: () => void;
   isMusicMuted?: boolean;
   onToggleMusic?: () => void;
@@ -108,6 +111,9 @@ export const HUD: React.FC<HUDProps> = ({
   onOpenMailbox,
   onOpenQuests,
   onOpenMap,
+  onOpenRegionalMap,
+  onToggleBuildMode,
+  isBuildMode = false,
   onOpenGuide,
   isMusicMuted = false,
   onToggleMusic,
@@ -237,6 +243,20 @@ export const HUD: React.FC<HUDProps> = ({
                 </span>
               </div>
 
+              {/* Energía (500 máx., +10/min) */}
+              <div className="flex items-center gap-1.5" title="Energía para viajar por el Mapa Regional (+10/min)">
+                <span className="text-[9px] font-mono font-bold text-amber-300 w-5">⚡</span>
+                <div className="flex-1 h-1 bg-neutral-900 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 rounded-full"
+                    style={{ width: `${Math.max(0, Math.min(100, ((stats.energy ?? 500) / (stats.maxEnergy ?? 500)) * 100))}%` }}
+                  />
+                </div>
+                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-amber-200 w-12 text-right">
+                  {Math.floor(stats.energy ?? 500)}/{stats.maxEnergy ?? 500}
+                </span>
+              </div>
+
               {/* Status effects */}
               {(stats.poisonTimer > 0 || stats.curseTimer > 0 || stats.iceShieldTimer > 0 || stats.shield > 0) && (
                 <div className="flex items-center gap-1 flex-wrap pt-0.5">
@@ -283,7 +303,7 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
 
           {/* TOP-CENTER: Realm / Infernal Chunks Status + Guided Mission + Boss Bar */}
-          <div className="hidden md:flex flex-col items-center gap-1 pointer-events-auto flex-1 min-w-0 overflow-hidden px-1">
+          <div className="hidden lg:flex flex-col items-center gap-1 pointer-events-auto flex-1 min-w-0 overflow-hidden px-1">
             <div className="flex items-center gap-1.5 bg-neutral-950/90 border border-neutral-800 rounded-xl px-2.5 py-1 shadow-xl text-[10px] lg:text-[11px] max-w-full overflow-hidden whitespace-nowrap">
               <span className="shrink-0">{dungeonInfo.icon}</span>
               <span className={`font-bold truncate ${dungeonInfo.color}`}>{dungeonInfo.name}</span>
@@ -388,6 +408,32 @@ export const HUD: React.FC<HUDProps> = ({
           {/* TOP-RIGHT: Horizontal Action Buttons + Compact Resources */}
           <div className="flex flex-col items-end gap-1 pointer-events-auto">
             <div className="flex items-center gap-1">
+              {onOpenRegionalMap && (
+                <button
+                  onClick={onOpenRegionalMap}
+                  className="px-2.5 h-8 rounded-xl bg-amber-600 hover:bg-amber-500 border border-amber-300 text-neutral-950 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-lg"
+                  title="Mapa Regional de Zar Du (30 km) y Energía"
+                  aria-label="Abrir Mapa Regional"
+                >
+                  <span>🗺️</span>
+                  <span>Mapa</span>
+                </button>
+              )}
+              {currentDungeon === 'overworld' && onToggleBuildMode && (
+                <button
+                  onClick={onToggleBuildMode}
+                  className={`px-2 h-8 rounded-xl border text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow ${
+                    isBuildMode
+                      ? 'bg-emerald-600 border-emerald-300 text-white'
+                      : 'bg-stone-900 hover:bg-stone-800 border-amber-500/70 text-amber-200'
+                  }`}
+                  title="Construir y mejorar tu Base (Nv.1 Madera / Nv.2 Roble / Nv.3 Piedra)"
+                  aria-label="Modo Construcción de Base"
+                >
+                  <span>🏗️</span>
+                  <span className="hidden lg:inline">Base</span>
+                </button>
+              )}
               {currentDungeon === 'overworld' && onEnterCastle && (
                 <button
                   onClick={onEnterCastle}

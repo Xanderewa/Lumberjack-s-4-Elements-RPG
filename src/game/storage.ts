@@ -8,6 +8,9 @@ import { SWORDS_DATABASE } from './rules';
 import { createInitialQuestsState, ensureQuestResets } from './quests';
 import { createInitialPrologueState } from './prologue';
 import { DEFAULT_STARTER_SKINS } from './skins';
+import { createDefaultBaseStructures } from './survivalBase';
+import { MAX_ENERGY, computeEnergyRegen } from './regionalMap';
+import { getBackpackCapacity } from './smelting';
 
 const SAVE_KEY = 'lumberjacks_quest_save_v4';
 
@@ -168,7 +171,17 @@ export function createInitialStats(): PlayerStats {
       shirtColor: '#dc2626',
       pantsColor: '#1e3a8a',
       skinId: 'classic'
-    }
+    },
+    coal: 4,
+    ironOre: 4,
+    backpackLevel: 0,
+    energy: MAX_ENERGY,
+    maxEnergy: MAX_ENERGY,
+    energyUpdatedAt: Date.now(),
+    baseStructures: createDefaultBaseStructures(),
+    furnaceQueue: [],
+    storageChest: new Array(16).fill(null),
+    raidedBases: {}
   };
 }
 
@@ -308,8 +321,34 @@ export function loadGame(): SaveData {
           dungeonsCleared: {
             ...initial.dungeonsCleared,
             ...(data.stats.dungeonsCleared || {})
-          }
+          },
+          coal: data.stats.coal ?? 4,
+          ironOre: data.stats.ironOre ?? 4,
+          backpackLevel: data.stats.backpackLevel ?? 0,
+          baseStructures: Array.isArray(data.stats.baseStructures) && data.stats.baseStructures.length > 0
+            ? data.stats.baseStructures
+            : createDefaultBaseStructures(),
+          furnaceQueue: Array.isArray(data.stats.furnaceQueue) ? data.stats.furnaceQueue : [],
+          storageChest: Array.isArray(data.stats.storageChest) ? data.stats.storageChest : new Array(16).fill(null),
+          raidedBases: data.stats.raidedBases && typeof data.stats.raidedBases === 'object' ? data.stats.raidedBases : {},
         };
+
+        // Aplicar regeneración de Energía (+10/min) por el tiempo transcurrido offline
+        const energyRes = computeEnergyRegen(
+          data.stats.energy ?? MAX_ENERGY,
+          data.stats.maxEnergy ?? MAX_ENERGY,
+          data.stats.energyUpdatedAt ?? data.savedAt ?? Date.now(),
+          Date.now()
+        );
+        mergedStats.energy = energyRes.energy;
+        mergedStats.maxEnergy = energyRes.maxEnergy;
+        mergedStats.energyUpdatedAt = energyRes.energyUpdatedAt;
+
+        const targetSlots = getBackpackCapacity(mergedStats.backpackLevel ?? 0);
+        const loadedInv: (InventorySlot | null)[] = Array.isArray(data.inventory)
+          ? [...data.inventory]
+          : createInitialInventory();
+        while (loadedInv.length < targetSlots) loadedInv.push(null);
 
         const loadedQuests = data.quests
           ? ensureQuestResets({
@@ -323,7 +362,7 @@ export function loadGame(): SaveData {
 
         return {
           stats: mergedStats,
-          inventory: Array.isArray(data.inventory) ? data.inventory : createInitialInventory(),
+          inventory: loadedInv,
           openedChestIds: data.openedChestIds || [],
           clearedDungeons: mergedStats.dungeonsCleared,
           redeemedCodes: data.redeemedCodes || [],

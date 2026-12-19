@@ -25,6 +25,8 @@ import {
   NearbyInteractable,
   GachaPullResult,
   PortalTransitionState,
+  BaseStructure,
+  BaseStructureKind,
 } from './game/types';
 import { HUD } from './components/HUD';
 import { VirtualControls } from './components/VirtualControls';
@@ -44,7 +46,32 @@ import { StartupLoadingScreen, PortalLoadingOverlay } from './components/Loading
 import { PrologueStoryModal, PrologueTracker } from './components/PrologueOverlay';
 import { GuideModal } from './components/GuideModal';
 import { TutorialSpotlight } from './components/TutorialSpotlight';
+import { BaseBuilderBar } from './components/BaseBuilderBar';
+import { RegionalMapModal } from './components/RegionalMapModal';
 import { sound } from './game/sound';
+import {
+  BASE_STRUCTURE_DEFS,
+  canAffordStructureCost,
+  canPlaceStructure,
+  getDemolishRefund,
+  getStructureMaxHp,
+  getStructureUpgradeCost,
+  snapToBaseGrid,
+} from './game/survivalBase';
+import {
+  EssentialRecipe,
+  SmeltingRecipe,
+  canStartSmelt,
+  collectCompletedSmeltJobs,
+  createFurnaceJob,
+  getBackpackCapacity,
+} from './game/smelting';
+import {
+  MAX_ENERGY,
+  RegionalZone,
+  canTravelToZone,
+  computeEnergyRegen,
+} from './game/regionalMap';
 import { 
   SWORDS_DATABASE, 
   ARMORS_DATABASE,
@@ -145,6 +172,10 @@ export default function App() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMapOpen, setIsMapOpen] = useState(false);
+  const [isRegionalMapOpen, setIsRegionalMapOpen] = useState(false);
+  const [isBuildMode, setIsBuildMode] = useState(false);
+  const [buildKind, setBuildKind] = useState<BaseStructureKind>('wall');
+  const [buildRotation, setBuildRotation] = useState(0);
   const [isGachaOpen, setIsGachaOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [waypoint, setWaypoint] = useState<WaypointTarget | null>(null);
@@ -256,6 +287,7 @@ export default function App() {
     isProfileOpen ||
     isSettingsOpen ||
     isMapOpen ||
+    isRegionalMapOpen ||
     isGachaOpen ||
     isGuideOpen ||
     isPrologueStoryOpen ||
@@ -272,6 +304,7 @@ export default function App() {
     setIsProfileOpen(false);
     setIsSettingsOpen(false);
     setIsMapOpen(false);
+    setIsRegionalMapOpen(false);
     setIsGachaOpen(false);
     setIsGuideOpen(false);
     setIsPrologueStoryOpen(false);
@@ -341,6 +374,396 @@ export default function App() {
       return updated;
     });
   }, []);
+
+  // Sync audio volume sliders immediately on boot
+  useEffect(() => {
+    sound.setVolumes({
+      master: settings.soundVolume,
+      music: settings.musicVolume ?? 0.85,
+      sfx: settings.sfxVolume ?? 0.92,
+    });
+  }, [settings.soundVolume, settings.musicVolume, settings.sfxVolume]);
+
+  // Keep 3D build placement ghost synced while Build Mode is active in Zar Du
+  useEffect(() => {
+    if (!isBuildMode || currentDungeon !== 'overworld' || gameState !== 'playing') {
+      engineRef.current?.setBuildGhost(null);
+      return;
+    }
+    const updateGhost = () => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const pt = eng.getPlayerPlacementPoint();
+      const snap = snapToBaseGrid(pt.x, pt.y);
+      const check = canPlaceStructure(eng.player.stats.baseStructures || [], snap.gx, snap.gy, buildKind);
+      eng.setBuildGhost({ kind: buildKind, x: snap.x, y: snap.y, valid: check.ok });
+    };
+    updateGhost();
+    const id = window.setInterval(updateGhost, 120);
+    return () => {
+      window.clearInterval(id);
+      engineRef.current?.setBuildGhost(null);
+    };
+  }, [isBuildMode, buildKind, currentDungeon, gameState]);
+
+  const applyStatsSync = useCallback((next: PlayerStats, nextInv?: (InventorySlot | null)[]) => {
+    if (engineRef.current) {
+      engineRef.current.player.stats = next;
+      if (nextInv) engineRef.current.inventory = nextInv;
+      engineRef.current.forceSaveNow();
+    } else {
+      persistState(next, nextInv || inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, quests);
+    }
+    setStats({ ...next });
+    if (nextInv) setInventory([...nextInv]);
+  }, [persistState, inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, quests]);
+
+  const handlePlaceStructure = useCallback((kindOverride?: BaseStructureKind) => {
+    const eng = engineRef.current;
+    const baseStats = eng ? eng.player.stats : stats;
+    const kind = kindOverride || buildKind;
+    const def = BASE_STRUCTURE_DEFS[kind];
+    const pool = {
+      wood: baseStats.wood,
+      stone: baseStats.stone,
+      iron: baseStats.iron,
+      coal: baseStats.coal ?? 0,
+      gold: baseStats.gold,
+    };
+    if (!canAffordStructureCost(pool, def.buildCost)) {
+      sound.playEnergyError();
+      showToast(`Faltan recursos para construir ${def.name}.`);
+      return false;
+    }
+    const pt = eng ? eng.getPlayerPlacementPoint() : { x: playerPos.x + 48, y: playerPos.y };
+    const snap = snapToBaseGrid(pt.x, pt.y);
+    const list = [...(baseStats.baseStructures || [])];
+    const check = canPlaceStructure(list, snap.gx, snap.gy, kind);
+    if (!check.ok) {
+      sound.playEnergyError();
+      showToast(check.reason || 'Casilla ocupada.');
+      return false;
+    }
+    const maxHp = getStructureMaxHp(kind, 1);
+    const newStruct: BaseStructure = {
+      id: `bs_${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      kind,
+      tier: 1,
+      gx: snap.gx,
+      gy: snap.gy,
+      x: snap.x,
+      y: snap.y,
+      rotation: buildRotation,
+      hp: maxHp,
+      maxHp,
+    };
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood - (def.buildCost.wood || 0),
+      stone: baseStats.stone - (def.buildCost.stone || 0),
+      iron: baseStats.iron - (def.buildCost.iron || 0),
+      gold: baseStats.gold - (def.buildCost.gold || 0),
+      itemsCrafted: (baseStats.itemsCrafted || 0) + 1,
+      baseStructures: [...list, newStruct],
+    };
+    sound.playBuildPlace();
+    applyStatsSync(nextStats);
+    showToast(`¡${def.name} construido en tu Base (Nv.1 Madera)!`);
+    return true;
+  }, [stats, buildKind, buildRotation, playerPos.x, playerPos.y, applyStatsSync, showToast]);
+
+  const handleUpgradeStructure = useCallback((target: BaseStructure) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const cost = getStructureUpgradeCost(target);
+    if (!cost || target.tier >= 3) return;
+    const pool = {
+      wood: baseStats.wood,
+      stone: baseStats.stone,
+      iron: baseStats.iron,
+      coal: baseStats.coal ?? 0,
+      gold: baseStats.gold,
+    };
+    if (!canAffordStructureCost(pool, cost)) {
+      sound.playEnergyError();
+      showToast('Faltan materiales para mejorar la estructura.');
+      return;
+    }
+    const nextTier = (target.tier + 1) as 2 | 3;
+    const maxHp = getStructureMaxHp(target.kind, nextTier);
+    const updatedList = (baseStats.baseStructures || []).map((s) =>
+      s.id === target.id ? { ...s, tier: nextTier, maxHp, hp: maxHp } : s
+    );
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood - (cost.wood || 0),
+      stone: baseStats.stone - (cost.stone || 0),
+      iron: baseStats.iron - (cost.iron || 0),
+      gold: baseStats.gold - (cost.gold || 0),
+      baseStructures: updatedList,
+    };
+    sound.playBuildUpgrade();
+    applyStatsSync(nextStats);
+    showToast(`¡Mejorado a Nv.${nextTier} (${nextTier === 2 ? 'Madera de Roble' : 'Salón de Piedra'})!`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleDemolishStructure = useCallback((target: BaseStructure) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const refund = getDemolishRefund(target);
+    const nextList = (baseStats.baseStructures || []).filter((s) => s.id !== target.id);
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood + (refund.wood || 0),
+      stone: baseStats.stone + (refund.stone || 0),
+      iron: baseStats.iron + (refund.iron || 0),
+      baseStructures: nextList,
+    };
+    sound.playTreeChop();
+    applyStatsSync(nextStats);
+    showToast(`Estructura demolida (+recursos recuperados).`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleStartSmelt = useCallback((recipe: SmeltingRecipe, fuelKey: 'coal' | 'wood') => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const snap = {
+      wood: baseStats.wood,
+      coal: baseStats.coal ?? 0,
+      ironOre: baseStats.ironOre ?? 0,
+      goldOre: baseStats.goldOre ?? 0,
+    };
+    const check = canStartSmelt(snap, recipe, fuelKey);
+    if (!check.ok) {
+      sound.playEnergyError();
+      showToast(check.reason || 'No puedes iniciar la fundición.');
+      return;
+    }
+    const fuel = recipe.fuelOptions.find((f) => f.key === fuelKey)!;
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood - (recipe.inputKey === 'wood' ? recipe.inputCount : 0) - (fuelKey === 'wood' ? fuel.count : 0),
+      coal: (baseStats.coal ?? 0) - (fuelKey === 'coal' ? fuel.count : 0),
+      ironOre: (baseStats.ironOre ?? 0) - (recipe.inputKey === 'ironOre' ? recipe.inputCount : 0),
+      goldOre: (baseStats.goldOre || 0) - (recipe.inputKey === 'goldOre' ? recipe.inputCount : 0),
+      furnaceQueue: [...(baseStats.furnaceQueue || []), createFurnaceJob(recipe, fuelKey)],
+    };
+    sound.playFurnaceSmelt();
+    applyStatsSync(nextStats);
+    showToast(`🔥 Fundiendo ${recipe.name} (${recipe.durationMs / 1000}s)...`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleCollectSmelt = useCallback(() => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const res = collectCompletedSmeltJobs(baseStats.furnaceQueue || [], Date.now());
+    if (res.completed.length === 0) return;
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      iron: baseStats.iron + res.totals.iron,
+      gold: baseStats.gold + res.totals.gold,
+      coal: (baseStats.coal ?? 0) + res.totals.coal,
+      furnaceQueue: res.remaining,
+    };
+    sound.playPickup();
+    applyStatsSync(nextStats);
+    const parts = [
+      res.totals.iron > 0 ? `+${res.totals.iron} Lingotes Hierro` : '',
+      res.totals.gold > 0 ? `+${res.totals.gold} Oro` : '',
+      res.totals.coal > 0 ? `+${res.totals.coal} Carbón` : '',
+    ].filter(Boolean);
+    showToast(`🔥 Recogido del Horno: ${parts.join(' · ')}`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleDepositChestItem = useCallback((invIdx: number) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const item = currInv[invIdx];
+    if (!item) return;
+    const chest = [...(baseStats.storageChest || new Array(16).fill(null))];
+    const emptyIdx = chest.findIndex((s) => !s);
+    if (emptyIdx === -1) {
+      sound.playEnergyError();
+      showToast('El cofre almacén está lleno.');
+      return;
+    }
+    chest[emptyIdx] = item;
+    currInv[invIdx] = null;
+    sound.playEquip();
+    applyStatsSync({ ...baseStats, storageChest: chest }, currInv);
+  }, [stats, inventory, applyStatsSync, showToast]);
+
+  const handleWithdrawChestItem = useCallback((chestIdx: number) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const chest = [...(baseStats.storageChest || [])];
+    const item = chest[chestIdx];
+    if (!item) return;
+    const emptyIdx = currInv.findIndex((s) => !s);
+    if (emptyIdx === -1) {
+      sound.playEnergyError();
+      showToast('Tu mochila está llena.');
+      return;
+    }
+    currInv[emptyIdx] = item;
+    chest[chestIdx] = null;
+    sound.playEquip();
+    applyStatsSync({ ...baseStats, storageChest: chest }, currInv);
+  }, [stats, inventory, applyStatsSync, showToast]);
+
+  const handleCraftEssentialRecipe = useCallback((rec: EssentialRecipe) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const cost = rec.cost;
+    if (
+      (cost.wood && baseStats.wood < cost.wood) ||
+      (cost.stone && baseStats.stone < cost.stone) ||
+      (cost.iron && baseStats.iron < cost.iron) ||
+      (cost.gold && baseStats.gold < cost.gold) ||
+      (cost.diamonds && (baseStats.diamonds || 0) < cost.diamonds)
+    ) {
+      sound.playEnergyError();
+      showToast('No tienes suficientes materiales para esta receta.');
+      return;
+    }
+    if (rec.actionKind === 'craft_structure' && rec.targetId) {
+      const ok = handlePlaceStructure(rec.targetId as BaseStructureKind);
+      if (ok) {
+        setIsCraftingOpen(false);
+        setIsBuildMode(true);
+      }
+      return;
+    }
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood - (cost.wood || 0),
+      stone: baseStats.stone - (cost.stone || 0),
+      iron: baseStats.iron - (cost.iron || 0),
+      gold: baseStats.gold - (cost.gold || 0),
+      diamonds: (baseStats.diamonds || 0) - (cost.diamonds || 0),
+      itemsCrafted: (baseStats.itemsCrafted || 0) + 1,
+    };
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+
+    if (rec.actionKind === 'upgrade_axe') {
+      nextStats.axeTierIndex = Math.min(AXE_TIERS.length - 1, baseStats.axeTierIndex + 1);
+      showToast(`🪓 ¡Hacha mejorada a ${AXE_TIERS[nextStats.axeTierIndex].name}!`);
+    } else if (rec.actionKind === 'upgrade_pickaxe') {
+      nextStats.pickaxeTierIndex = Math.min(PICKAXE_TIERS.length - 1, baseStats.pickaxeTierIndex + 1);
+      showToast(`⛏️ ¡Pico mejorado a ${PICKAXE_TIERS[nextStats.pickaxeTierIndex].name}!`);
+    } else if (rec.actionKind === 'craft_basic_armor') {
+      const armor = ARMORS_DATABASE[0];
+      if (!nextStats.unlockedArmors.includes(armor.id)) {
+        nextStats.unlockedArmors = [...nextStats.unlockedArmors, armor.id];
+      }
+      nextStats.equippedArmorId = armor.id;
+      showToast(`🧥 ¡${armor.name} creada y equipada!`);
+    } else if (rec.actionKind === 'upgrade_backpack') {
+      const nextLv = Math.max(nextStats.backpackLevel ?? 0, Number(rec.targetId || 1));
+      nextStats.backpackLevel = nextLv;
+      const cap = getBackpackCapacity(nextLv);
+      while (currInv.length < cap) currInv.push(null);
+      showToast(`🎒 ¡Mochila ampliada a ${cap} ranuras!`);
+    } else if (rec.actionKind === 'craft_sword' && rec.targetId) {
+      const sw = SWORDS_DATABASE.find((s) => s.id === rec.targetId);
+      if (sw) {
+        if (!nextStats.unlockedWeapons.includes(sw.id)) {
+          nextStats.unlockedWeapons = [...nextStats.unlockedWeapons, sw.id];
+        }
+        nextStats.equippedSwordId = sw.id;
+        showToast(`⚔️ ¡${sw.name} forjada y equipada!`);
+      }
+    }
+    sound.playCraftHammer();
+    applyStatsSync(nextStats, currInv);
+  }, [stats, inventory, handlePlaceStructure, applyStatsSync, showToast]);
+
+  const handleTravelToRegionalZone = useCallback((zone: RegionalZone): { ok: boolean; message: string } => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const nowMs = Date.now();
+    const energyRes = computeEnergyRegen(
+      baseStats.energy ?? MAX_ENERGY,
+      baseStats.maxEnergy ?? MAX_ENERGY,
+      baseStats.energyUpdatedAt ?? nowMs,
+      nowMs
+    );
+    const check = canTravelToZone(energyRes.energy, zone, baseStats.level, baseStats.raidedBases || {}, nowMs);
+    if (!check.ok) {
+      sound.playEnergyError();
+      return { ok: false, message: check.reason || 'No puedes viajar todavía.' };
+    }
+
+    const nextEnergy = Math.max(0, energyRes.energy - zone.energyCost);
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      energy: nextEnergy,
+      maxEnergy: energyRes.maxEnergy,
+      energyUpdatedAt: nowMs,
+    };
+
+    if (zone.id === 'zar_du_base') {
+      sound.playTravelHorn();
+      applyStatsSync(nextStats);
+      setIsRegionalMapOpen(false);
+      return { ok: true, message: 'De vuelta en Base Zar Du.' };
+    }
+
+    if (zone.kind === 'merchant') {
+      sound.playTravelHorn();
+      applyStatsSync(nextStats);
+      setIsRegionalMapOpen(false);
+      setIsShopOpen(true);
+      showToast(`🛒 Llegaste al Mercader (-${zone.energyCost} ⚡).`);
+      return { ok: true, message: `Has visitado al Mercader (-${zone.energyCost} ⚡).` };
+    }
+
+    if (zone.kind === 'portal' && zone.targetDungeon) {
+      sound.playTravelHorn();
+      applyStatsSync(nextStats);
+      setIsRegionalMapOpen(false);
+      engineRef.current?.enterDungeonFromMap(zone.targetDungeon, 1);
+      showToast(`🌀 Entrando a ${zone.name} (-${zone.energyCost} ⚡).`);
+      return { ok: true, message: `Viajando a ${zone.name}...` };
+    }
+
+    // Expedición / Saqueo regional (Bosques, Acantilados, Mansión Vieja, Bases para Saquear)
+    const loot = zone.expeditionLoot || {};
+    nextStats.wood += loot.wood || 0;
+    nextStats.stone += loot.stone || 0;
+    nextStats.coal = (nextStats.coal ?? 0) + (loot.coal || 0);
+    nextStats.ironOre = (nextStats.ironOre ?? 0) + (loot.ironOre || 0);
+    nextStats.iron += loot.iron || 0;
+    nextStats.goldOre = (nextStats.goldOre || 0) + (loot.goldOre || 0);
+    nextStats.gold += loot.gold || 0;
+    nextStats.diamonds = (nextStats.diamonds || 0) + (loot.diamonds || 0);
+    nextStats.stars = (nextStats.stars || 0) + (loot.stars || 0);
+    nextStats.magicEssence += loot.magicEssence || 0;
+    if (loot.xp) {
+      nextStats.xp += loot.xp;
+    }
+    if (loot.hpCost) {
+      nextStats.hp = Math.max(10, nextStats.hp - loot.hpCost);
+    }
+    if (zone.raidCooldownMs) {
+      nextStats.raidedBases = {
+        ...(nextStats.raidedBases || {}),
+        [zone.id]: nowMs + zone.raidCooldownMs,
+      };
+    }
+
+    sound.playChestOpen();
+    applyStatsSync(nextStats);
+
+    const summary = [
+      loot.wood ? `+${loot.wood}🪵` : '',
+      loot.stone ? `+${loot.stone}🪨` : '',
+      loot.coal ? `+${loot.coal}⚫` : '',
+      loot.ironOre ? `+${loot.ironOre} Mineral Hierro` : '',
+      loot.iron ? `+${loot.iron}🔩` : '',
+      loot.gold ? `+${loot.gold}🪙` : '',
+      loot.diamonds ? `+${loot.diamonds}💠` : '',
+      loot.stars ? `+${loot.stars}⭐` : '',
+    ].filter(Boolean).join(' · ');
+
+    const msg = `${zone.icon} ¡${zone.name} saqueada! ${summary} (-${zone.energyCost} ⚡)`;
+    showToast(msg);
+    return { ok: true, message: msg };
+  }, [stats, applyStatsSync, showToast]);
 
   const handleResetControlsLayout = useCallback(() => {
     const clean: ControlsLayout = {
@@ -1410,6 +1833,15 @@ export default function App() {
             onOpenMailbox={() => setIsMailboxOpen(true)}
             onOpenQuests={() => setIsQuestsOpen(true)}
             onOpenMap={openMapModal}
+            onOpenRegionalMap={() => {
+              sound.playUiClick();
+              setIsRegionalMapOpen(true);
+            }}
+            onToggleBuildMode={() => {
+              sound.playUiClick();
+              setIsBuildMode((v) => !v);
+            }}
+            isBuildMode={isBuildMode}
             onOpenGuide={() => {
               sound.playUiClick();
               setIsGuideOpen(true);
@@ -1474,6 +1906,50 @@ export default function App() {
           )}
         </>
       )}
+
+      {/* Base Survival Builder Bar (3 Tiers: Madera / Roble / Salón de Piedra) */}
+      {gameState === 'playing' && currentDungeon === 'overworld' && isBuildMode && !anyModalOpen && (
+        <BaseBuilderBar
+          stats={stats}
+          selectedKind={buildKind}
+          rotation={buildRotation}
+          nearbyStructure={(() => {
+            const list = stats.baseStructures || [];
+            let best: BaseStructure | null = null;
+            let bestDist = 78;
+            for (const s of list) {
+              const d = Math.hypot(playerPos.x - s.x, playerPos.y - s.y);
+              if (d < bestDist) {
+                bestDist = d;
+                best = s;
+              }
+            }
+            return best;
+          })()}
+          onSelectKind={setBuildKind}
+          onRotate={() => setBuildRotation((r) => (r + Math.PI / 2) % (Math.PI * 2))}
+          onPlace={() => handlePlaceStructure()}
+          onUpgradeNearby={handleUpgradeStructure}
+          onDemolishNearby={handleDemolishStructure}
+          onClose={() => setIsBuildMode(false)}
+        />
+      )}
+
+      {/* Last Day on Earth Style 30km Regional Map + Energy (500 max, +10/min) */}
+      <RegionalMapModal
+        isOpen={isRegionalMapOpen}
+        stats={stats}
+        onClose={() => setIsRegionalMapOpen(false)}
+        onTravelToZone={handleTravelToRegionalZone}
+        onOpenContinentMap={() => {
+          setIsRegionalMapOpen(false);
+          setIsMapOpen(true);
+        }}
+        onReturnToMenu={() => {
+          setIsRegionalMapOpen(false);
+          handleGoTitle();
+        }}
+      />
 
       {/* Interactive GTA V-Style 50x50 km Shy Wu Zar Continent Map */}
       <ContinentMapModal
@@ -1542,6 +2018,7 @@ export default function App() {
       {/* Crafting / Forge Modal */}
       <CraftingModal
         stats={stats}
+        inventory={inventory}
         isOpen={isCraftingOpen}
         onClose={() => setIsCraftingOpen(false)}
         onCraftSword={handleCraftSword}
@@ -1552,6 +2029,12 @@ export default function App() {
         onCraftArtifact={handleCraftArtifact}
         onCraftPotion={handleCraftPotion}
         onUpgradeGear={handleUpgradeGear}
+        onCraftEssentialRecipe={handleCraftEssentialRecipe}
+        onStartSmelt={handleStartSmelt}
+        onCollectSmelt={handleCollectSmelt}
+        onDepositChestItem={handleDepositChestItem}
+        onWithdrawChestItem={handleWithdrawChestItem}
+        onOpenBuildMode={() => setIsBuildMode(true)}
       />
 
       {/* Quests, Daily/Weekly/Monthly, 4x20 Elemental Chains & Rank Modal */}

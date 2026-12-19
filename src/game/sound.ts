@@ -3,7 +3,7 @@
  * Zero external audio assets, zero loading latency, offline & Android APK ready.
  */
 
-export type MusicTheme = 'village' | 'dungeon' | 'boss';
+export type MusicTheme = 'village' | 'forest' | 'dungeon' | 'boss';
 
 const MUSIC_MUTE_KEY = 'lumberjacks_quest_music_muted_v1';
 
@@ -18,6 +18,10 @@ class SoundEngine {
   private musicTheme: MusicTheme = 'village';
   private musicPlaying: boolean = false;
   private lastFootstepMs: number = 0;
+  private masterVol: number = 0.88;
+  private musicVol: number = 0.85;
+  private sfxVol: number = 0.92;
+  private musicScale: number = 1.0;
 
   constructor() {
     try {
@@ -29,6 +33,27 @@ class SoundEngine {
     }
   }
 
+  private getEffectiveSfxGain(): number {
+    if (this.isMuted) return 0;
+    return Math.min(1.0, 0.78 * this.masterVol * this.sfxVol);
+  }
+
+  private getEffectiveMusicGain(): number {
+    if (this.isMuted || this.isMusicMuted) return 0;
+    return Math.min(0.65, 0.36 * this.masterVol * this.musicVol * this.musicScale);
+  }
+
+  private applyGains() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(this.getEffectiveSfxGain(), now, 0.06);
+    }
+    if (this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), now, 0.14);
+    }
+  }
+
   private init() {
     if (typeof window === 'undefined') return;
     if (!this.ctx) {
@@ -36,11 +61,11 @@ class SoundEngine {
       if (AudioCtx) {
         this.ctx = new AudioCtx();
         this.masterGain = this.ctx.createGain();
-        this.masterGain.gain.value = this.isMuted ? 0 : 0.35;
+        this.masterGain.gain.value = this.getEffectiveSfxGain();
         this.masterGain.connect(this.ctx.destination);
 
         this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = this.isMuted || this.isMusicMuted ? 0 : 0.14;
+        this.musicGain.gain.value = this.getEffectiveMusicGain();
         this.musicGain.connect(this.ctx.destination);
       }
     }
@@ -57,14 +82,16 @@ class SoundEngine {
     }
   }
 
+  public setVolumes(opts: { master?: number; music?: number; sfx?: number }) {
+    if (typeof opts.master === 'number') this.masterVol = Math.max(0, Math.min(1, opts.master));
+    if (typeof opts.music === 'number') this.musicVol = Math.max(0, Math.min(1, opts.music));
+    if (typeof opts.sfx === 'number') this.sfxVol = Math.max(0, Math.min(1, opts.sfx));
+    this.applyGains();
+  }
+
   public setMute(muted: boolean) {
     this.isMuted = muted;
-    if (this.masterGain) {
-      this.masterGain.gain.value = muted ? 0 : 0.35;
-    }
-    if (this.musicGain) {
-      this.musicGain.gain.value = muted || this.isMusicMuted ? 0 : 0.14;
-    }
+    this.applyGains();
   }
 
   public toggleMute(): boolean {
@@ -81,9 +108,7 @@ class SoundEngine {
     } catch {
       // Ignore storage failures
     }
-    if (this.musicGain) {
-      this.musicGain.gain.value = this.isMuted || muted ? 0 : 0.14;
-    }
+    this.applyGains();
     if (!muted && !this.musicPlaying) {
       this.startMusic(this.musicTheme);
     }
@@ -101,9 +126,8 @@ class SoundEngine {
   }
 
   public setMusicVolumeScale(scale: number) {
-    if (!this.musicGain || !this.ctx) return;
-    const target = this.isMuted || this.isMusicMuted ? 0 : Math.max(0, Math.min(0.22, 0.14 * scale));
-    this.musicGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.12);
+    this.musicScale = Math.max(0.25, Math.min(1.5, scale));
+    this.applyGains();
   }
 
   public startMusic(theme: MusicTheme = 'village') {
@@ -116,7 +140,7 @@ class SoundEngine {
         return;
       }
       this.playMusicBeat();
-    }, 340);
+    }, 300);
   }
 
   public stopMusic() {
@@ -142,56 +166,91 @@ class SoundEngine {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, t);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(volume, t + 0.02);
+    gain.gain.linearRampToValueAtTime(volume, t + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.0008, t + duration);
     osc.connect(gain);
     gain.connect(target);
     osc.start(t);
-    osc.stop(t + duration + 0.03);
+    osc.stop(t + duration + 0.04);
+  }
+
+  private playDrum(freq: number, volume: number, decay: number, delay = 0) {
+    if (!this.ctx || !this.musicGain) return;
+    const t = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(36, freq * 0.42), t + decay);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(volume, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + decay);
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(t);
+    osc.stop(t + decay + 0.02);
   }
 
   private playMusicBeat() {
     if (!this.ctx || !this.musicGain) return;
     const step = this.musicStep++;
 
-    if (this.musicTheme === 'village') {
-      // Cozy Terraria/Minecraft-inspired D-major / B-minor pastoral lute arpeggio
-      const melody = [
-        293.66, 369.99, 440.0, 587.33, 440.0, 369.99, 329.63, 440.0,
-        246.94, 293.66, 369.99, 493.88, 369.99, 293.66, 220.0, 329.63,
-        196.0, 293.66, 392.0, 493.88, 392.0, 329.63, 293.66, 246.94,
-        220.0, 277.18, 329.63, 440.0, 369.99, 329.63, 293.66, 0,
+    if (this.musicTheme === 'village' || this.musicTheme === 'forest') {
+      // Banda sonora medieval en Re dórico / Re mayor (Laúd + Flauta dulce + Bodhrán + Bordón)
+      const lute = [
+        293.66, 440.0, 523.25, 440.0, 392.0, 440.0, 329.63, 293.66,
+        261.63, 392.0, 440.0, 392.0, 329.63, 293.66, 261.63, 293.66,
+        293.66, 440.0, 587.33, 523.25, 493.88, 440.0, 392.0, 329.63,
+        349.23, 392.0, 440.0, 392.0, 329.63, 293.66, 220.0, 0,
       ];
-      const bass = [146.83, 123.47, 98.0, 110.0];
-      const note = melody[step % melody.length];
+      const flute = [
+        0, 0, 587.33, 0, 523.25, 493.88, 440.0, 0,
+        0, 0, 523.25, 0, 440.0, 392.0, 329.63, 0,
+        587.33, 0, 659.25, 587.33, 523.25, 0, 440.0, 0,
+        392.0, 440.0, 523.25, 440.0, 329.63, 293.66, 0, 0,
+      ];
+      const drone = [146.83, 130.81, 146.83, 110.0];
+      const note = lute[step % lute.length];
       if (note > 0) {
-        this.playTone(note, 0.52, 'triangle', 0.24, this.musicGain);
-        if (step % 4 === 0) {
-          this.playTone(note * 2, 0.28, 'sine', 0.07, this.musicGain, 0.08);
-        }
+        this.playTone(note, 0.48, 'triangle', 0.24, this.musicGain);
+        // Armónico de cuerda de laúd
+        this.playTone(note * 0.5, 0.36, 'sine', 0.1, this.musicGain, 0.01);
       }
+      const fNote = flute[step % flute.length];
+      if (fNote > 0) {
+        this.playTone(fNote, 0.72, 'sine', 0.13, this.musicGain, 0.03);
+      }
+      // Pulso medieval de bodhrán / tambor de marco
+      if (step % 4 === 0) {
+        this.playDrum(118, 0.22, 0.16);
+      } else if (step % 8 === 6) {
+        this.playDrum(156, 0.12, 0.1);
+      }
+      // Bordón de zanfona (hurdy-gurdy) cada compás
       if (step % 8 === 0) {
-        const b = bass[Math.floor(step / 8) % bass.length];
-        this.playTone(b, 1.8, 'sine', 0.34, this.musicGain);
+        const d = drone[Math.floor(step / 8) % drone.length];
+        this.playTone(d, 2.35, 'sawtooth', 0.045, this.musicGain);
+        this.playTone(d * 1.5, 2.35, 'sine', 0.06, this.musicGain);
       }
     } else if (this.musicTheme === 'dungeon') {
-      // Mysterious subterranean minor harp + dark fifth drone
+      // Cueva medieval sombría (La menor, arpa grave, eco y tambor lejano)
       const melody = [
         220.0, 0, 261.63, 329.63, 0, 293.66, 246.94, 0,
-        196.0, 0, 233.08, 293.66, 0, 261.63, 220.0, 0,
+        196.0, 0, 246.94, 293.66, 0, 261.63, 220.0, 0,
       ];
       const bass = [110.0, 98.0];
       const note = melody[step % melody.length];
       if (note > 0) {
-        this.playTone(note, 0.65, 'sine', 0.22, this.musicGain);
-        this.playTone(note * 1.5, 0.38, 'triangle', 0.06, this.musicGain, 0.1);
+        this.playTone(note, 0.68, 'triangle', 0.2, this.musicGain);
+        this.playTone(note * 1.5, 0.42, 'sine', 0.09, this.musicGain, 0.12);
       }
       if (step % 8 === 0) {
         const b = bass[Math.floor(step / 8) % bass.length];
-        this.playTone(b, 2.2, 'triangle', 0.28, this.musicGain);
+        this.playTone(b, 2.3, 'triangle', 0.26, this.musicGain);
+        this.playDrum(82, 0.25, 0.22);
       }
     } else {
-      // Boss battle driving heroic rhythm
+      // Combate épico contra jefes (percusión de guerra + metales sintetizados)
       const riff = [
         146.83, 146.83, 220.0, 146.83, 174.61, 146.83, 261.63, 220.0,
         130.81, 130.81, 196.0, 130.81, 164.81, 130.81, 220.0, 196.0,
@@ -202,7 +261,9 @@ class SoundEngine {
         this.playTone(note * 2, 0.22, 'triangle', 0.18, this.musicGain);
       }
       if (step % 4 === 0) {
-        this.playTone(note * 0.5, 0.35, 'sine', 0.36, this.musicGain);
+        this.playDrum(96, 0.34, 0.18);
+      } else if (step % 4 === 2) {
+        this.playDrum(142, 0.2, 0.11);
       }
     }
   }
@@ -213,15 +274,58 @@ class SoundEngine {
     if (this.isMuted) return;
     this.init();
     if (!this.ctx || !this.masterGain) return;
-    this.playTone(620, 0.06, 'sine', 0.14, this.masterGain);
+    this.playTone(620, 0.06, 'sine', 0.18, this.masterGain);
   }
 
   public playEquip() {
     if (this.isMuted) return;
     this.init();
     if (!this.ctx || !this.masterGain) return;
-    this.playTone(392, 0.09, 'triangle', 0.25, this.masterGain, 0);
-    this.playTone(587.33, 0.16, 'triangle', 0.28, this.masterGain, 0.06);
+    this.playTone(392, 0.09, 'triangle', 0.28, this.masterGain, 0);
+    this.playTone(587.33, 0.16, 'triangle', 0.3, this.masterGain, 0.06);
+  }
+
+  public playBuildPlace() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(165, 0.12, 'triangle', 0.42, this.masterGain, 0);
+    this.playTone(247, 0.14, 'square', 0.12, this.masterGain, 0.04);
+    this.playTone(330, 0.18, 'triangle', 0.22, this.masterGain, 0.09);
+  }
+
+  public playBuildUpgrade() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(392, 0.12, 'triangle', 0.3, this.masterGain, 0);
+    this.playTone(523.25, 0.15, 'triangle', 0.32, this.masterGain, 0.08);
+    this.playTone(783.99, 0.26, 'sine', 0.34, this.masterGain, 0.16);
+  }
+
+  public playFurnaceSmelt() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(140, 0.35, 'sawtooth', 0.12, this.masterGain, 0);
+    this.playTone(520, 0.2, 'sine', 0.14, this.masterGain, 0.08);
+    this.playTone(880, 0.22, 'triangle', 0.18, this.masterGain, 0.16);
+  }
+
+  public playTravelHorn() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(220, 0.32, 'sawtooth', 0.15, this.masterGain, 0);
+    this.playTone(329.63, 0.44, 'triangle', 0.28, this.masterGain, 0.16);
+  }
+
+  public playEnergyError() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(210, 0.12, 'square', 0.16, this.masterGain, 0);
+    this.playTone(155, 0.18, 'square', 0.16, this.masterGain, 0.1);
   }
 
   public playCraftHammer() {
@@ -236,14 +340,14 @@ class SoundEngine {
       osc.type = 'square';
       osc.frequency.setValueAtTime(i === 0 ? 780 : 1040, t + offset);
       osc.frequency.exponentialRampToValueAtTime(320, t + offset + 0.12);
-      gain.gain.setValueAtTime(0.18, t + offset);
+      gain.gain.setValueAtTime(0.24, t + offset);
       gain.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.14);
       osc.connect(gain);
       gain.connect(this.masterGain);
       osc.start(t + offset);
       osc.stop(t + offset + 0.15);
     });
-    this.playTone(1320, 0.28, 'sine', 0.14, this.masterGain, 0.22);
+    this.playTone(1320, 0.28, 'sine', 0.18, this.masterGain, 0.22);
   }
 
   public playOreMine() {
@@ -256,7 +360,7 @@ class SoundEngine {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(920 + Math.random() * 140, t);
     osc.frequency.exponentialRampToValueAtTime(280, t + 0.11);
-    gain.gain.setValueAtTime(0.32, t);
+    gain.gain.setValueAtTime(0.38, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
     osc.connect(gain);
     gain.connect(this.masterGain);
@@ -268,9 +372,9 @@ class SoundEngine {
     if (this.isMuted) return;
     this.init();
     if (!this.ctx || !this.masterGain) return;
-    this.playTone(523.25, 0.14, 'triangle', 0.24, this.masterGain, 0);
-    this.playTone(659.25, 0.16, 'triangle', 0.26, this.masterGain, 0.08);
-    this.playTone(783.99, 0.26, 'sine', 0.28, this.masterGain, 0.16);
+    this.playTone(523.25, 0.14, 'triangle', 0.28, this.masterGain, 0);
+    this.playTone(659.25, 0.16, 'triangle', 0.3, this.masterGain, 0.08);
+    this.playTone(783.99, 0.26, 'sine', 0.32, this.masterGain, 0.16);
   }
 
   public playFootstep() {
@@ -279,15 +383,15 @@ class SoundEngine {
     if (now - this.lastFootstepMs < 320) return;
     this.lastFootstepMs = now;
     if (!this.ctx || !this.masterGain || this.ctx.state !== 'running') return;
-    this.playTone(95 + Math.random() * 25, 0.045, 'triangle', 0.06, this.masterGain);
+    this.playTone(95 + Math.random() * 25, 0.045, 'triangle', 0.08, this.masterGain);
   }
 
   public playSparkle() {
     if (this.isMuted) return;
     this.init();
     if (!this.ctx || !this.masterGain) return;
-    this.playTone(880, 0.12, 'sine', 0.16, this.masterGain, 0);
-    this.playTone(1318.5, 0.18, 'sine', 0.14, this.masterGain, 0.05);
+    this.playTone(880, 0.12, 'sine', 0.2, this.masterGain, 0);
+    this.playTone(1318.5, 0.18, 'sine', 0.18, this.masterGain, 0.05);
   }
 
   public playAxeSwing() {
