@@ -204,51 +204,82 @@ function createCobblestoneSet(maxAniso: number): PBRTextureSet {
   const rand = mulberry32(303);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
+  const [cRough, rCtx] = makeCanvas(size);
 
-  // Dark mossy mortar bed
-  ctx.fillStyle = '#3b4238';
+  // Mossy soil bed with subtle organic patches
+  ctx.fillStyle = '#363d33';
   ctx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#181818';
+  bCtx.fillStyle = '#202020';
   bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#e8e8e8';
+  rCtx.fillRect(0, 0, size, size);
 
-  const rows = 8;
-  const rowH = size / rows;
-  for (let r = 0; r < rows; r++) {
-    const cols = 6;
-    const colW = size / cols;
-    const offsetX = r % 2 === 0 ? 0 : colW * 0.5;
-    for (let c = -1; c <= cols; c++) {
-      const jitterX = (rand() - 0.5) * 4;
-      const jitterY = (rand() - 0.5) * 3;
-      const x = c * colW + offsetX + 2 + jitterX;
-      const y = r * rowH + 2 + jitterY;
-      const w = colW - 5;
-      const h = rowH - 5;
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 10 + rand() * 24;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(54, 86, 46, 0.25)' : 'rgba(34, 38, 32, 0.25)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-      const base = 105 + Math.floor(rand() * 48);
-      const warm = Math.floor((rand() - 0.5) * 18);
-      ctx.fillStyle = `rgb(${base + warm},${base + Math.floor(warm * 0.4)},${base - 4})`;
-      ctx.beginPath();
-      ctx.roundRect(x, y, w, h, 7);
-      ctx.fill();
+  // Hand-laid irregular rounded flagstones (offset organic sizes)
+  const drawStone = (ox: number, oy: number, rx: number, ry: number, rot: number, base: number, warm: number) => {
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(rot);
+    ctx.fillStyle = `rgb(${base + warm},${base + Math.floor(warm * 0.4)},${base - 4})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,250,240,0.14)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.08, -ry * 0.08, rx * 0.85, ry * 0.8, 0, Math.PI, Math.PI * 1.9);
+    ctx.stroke();
+    ctx.restore();
 
-      // Top-left bevel highlight
-      ctx.strokeStyle = `rgba(255,255,255,0.16)`;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+    const bv = 160 + Math.floor((base - 100) * 1.2);
+    bCtx.save();
+    bCtx.translate(ox, oy);
+    bCtx.rotate(rot);
+    bCtx.fillStyle = `rgb(${Math.min(245, bv)},${Math.min(245, bv)},${Math.min(245, bv)})`;
+    bCtx.beginPath();
+    bCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    bCtx.fill();
+    bCtx.restore();
 
-      // Bump height
-      const bv = 165 + Math.floor(rand() * 65);
-      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-      bCtx.beginPath();
-      bCtx.roundRect(x, y, w, h, 7);
-      bCtx.fill();
+    rCtx.save();
+    rCtx.translate(ox, oy);
+    rCtx.rotate(rot);
+    rCtx.fillStyle = '#b4b4b4';
+    rCtx.beginPath();
+    rCtx.ellipse(0, 0, rx * 0.9, ry * 0.9, 0, 0, Math.PI * 2);
+    rCtx.fill();
+    rCtx.restore();
+  };
+
+  for (let i = 0; i < 68; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const rx = 14 + rand() * 14;
+    const ry = 10 + rand() * 11;
+    const rot = (rand() - 0.5) * 0.8;
+    const base = 102 + Math.floor(rand() * 48);
+    const warm = Math.floor((rand() - 0.5) * 20);
+    for (const wx of [-size, 0, size]) {
+      for (const wy of [-size, 0, size]) {
+        if (x + wx < -rx || x + wx > size + rx || y + wy < -ry || y + wy > size + ry) continue;
+        drawStone(x + wx, y + wy, rx, ry, rot, base, warm);
+      }
     }
   }
 
   return {
     map: finishTexture(cCol, true, maxAniso, 3, 3),
     bumpMap: finishTexture(cBump, false, maxAniso, 3, 3),
+    roughnessMap: finishTexture(cRough, false, maxAniso, 3, 3),
   };
 }
 
@@ -337,92 +368,202 @@ function createWoodPlankSet(maxAniso: number): PBRTextureSet {
   };
 }
 
-function createDungeonTileSet(
+function createOrganicDungeonFloorSet(
   seed: number,
-  mortarColor: string,
-  tileBase: [number, number, number],
-  seamGlow: string | null,
-  cracks: boolean,
-  maxAniso: number
+  baseRgb: [number, number, number],
+  strataColors: [number, number, number][],
+  veinColor: string | null,
+  veinCoreColor: string | null,
+  isIcy: boolean,
+  maxAniso: number,
+  repeat = 4
 ): PBRTextureSet {
   const size = 256;
   const rand = mulberry32(seed);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
+  const [cRough, rCtx] = makeCanvas(size);
   const [cEmis, eCtx] = makeCanvas(size);
 
-  ctx.fillStyle = mortarColor;
+  ctx.fillStyle = `rgb(${baseRgb[0]},${baseRgb[1]},${baseRgb[2]})`;
   ctx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#1c1c1c';
+  bCtx.fillStyle = '#888888';
   bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = isIcy ? '#5a5a5a' : '#d2d2d2';
+  rCtx.fillRect(0, 0, size, size);
   eCtx.fillStyle = '#000000';
   eCtx.fillRect(0, 0, size, size);
 
-  if (seamGlow) {
-    eCtx.fillStyle = seamGlow;
-    eCtx.fillRect(0, 0, size, size);
+  // Seamless organic radial strata patches (eliminates flat square grids completely!)
+  for (let i = 0; i < 62; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 18 + rand() * 52;
+    const col = strataColors[Math.floor(rand() * strataColors.length)];
+    const alpha = 0.16 + rand() * 0.24;
+    const bv = rand() > 0.45 ? 165 : 70;
+    const rv = isIcy ? (rand() > 0.5 ? 40 : 120) : (rand() > 0.5 ? 210 : 155);
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const cx = x + ox;
+        const cy = y + oy;
+        if (cx < -r || cx > size + r || cy < -r || cy > size + r) continue;
+        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
+        g.addColorStop(0, `rgba(${col[0]},${col[1]},${col[2]},${alpha})`);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        const bg = bCtx.createRadialGradient(cx, cy, 2, cx, cy, r * 0.9);
+        bg.addColorStop(0, `rgba(${bv},${bv},${bv},0.34)`);
+        bg.addColorStop(1, 'rgba(128,128,128,0)');
+        bCtx.fillStyle = bg;
+        bCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
+
+        const rg = rCtx.createRadialGradient(cx, cy, 2, cx, cy, r * 0.85);
+        rg.addColorStop(0, `rgba(${rv},${rv},${rv},0.38)`);
+        rg.addColorStop(1, 'rgba(128,128,128,0)');
+        rCtx.fillStyle = rg;
+        rCtx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      }
+    }
   }
 
-  const grid = 4;
-  const cell = size / grid;
-  for (let gx = 0; gx < grid; gx++) {
-    for (let gy = 0; gy < grid; gy++) {
-      const x = gx * cell + 3;
-      const y = gy * cell + 3;
-      const s = cell - 6;
-      const delta = Math.floor((rand() - 0.5) * 26);
-      const r = Math.min(255, Math.max(0, tileBase[0] + delta));
-      const g = Math.min(255, Math.max(0, tileBase[1] + delta));
-      const b = Math.min(255, Math.max(0, tileBase[2] + delta));
-
-      ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.beginPath();
-      ctx.roundRect(x, y, s, s, 4);
-      ctx.fill();
-
-      // Inner bevel highlight
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x + 2, y + 2, s - 4, s - 4);
-
-      const bv = 175 + Math.floor(rand() * 55);
-      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
-      bCtx.fillRect(x, y, s, s);
-
-      // Mask out emissive inside solid stone tile
-      if (seamGlow) {
-        eCtx.fillStyle = '#000000';
-        eCtx.fillRect(x + 1, y + 1, s - 2, s - 2);
-      }
-
-      if (cracks && rand() > 0.35) {
-        const cx = x + rand() * s;
-        const cy = y + rand() * s;
-        ctx.strokeStyle = seamGlow ?? 'rgba(0,0,0,0.45)';
-        ctx.lineWidth = 1.4;
+  // Irregular rock plates / mineral slabs (soft polygons, NOT squares!)
+  for (let i = 0; i < 26; i++) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const sides = 5 + Math.floor(rand() * 3);
+    const rad = 16 + rand() * 24;
+    const col = strataColors[Math.floor(rand() * strataColors.length)];
+    const pts: Array<[number, number]> = [];
+    for (let s = 0; s < sides; s++) {
+      const a = (s / sides) * Math.PI * 2 + (rand() - 0.5) * 0.45;
+      const rr = rad * (0.68 + rand() * 0.45);
+      pts.push([Math.cos(a) * rr, Math.sin(a) * rr]);
+    }
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = cx + ox;
+        const py = cy + oy;
+        if (px < -rad * 1.4 || px > size + rad * 1.4 || py < -rad * 1.4 || py > size + rad * 1.4) continue;
         ctx.beginPath();
-        ctx.moveTo(cx, cy);
-        ctx.lineTo(cx + (rand() - 0.5) * 22, cy + (rand() - 0.5) * 22);
+        bCtx.beginPath();
+        pts.forEach(([dx, dy], idx) => {
+          if (idx === 0) {
+            ctx.moveTo(px + dx, py + dy);
+            bCtx.moveTo(px + dx, py + dy);
+          } else {
+            ctx.lineTo(px + dx, py + dy);
+            bCtx.lineTo(px + dx, py + dy);
+          }
+        });
+        ctx.closePath();
+        bCtx.closePath();
+        ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.36)`;
+        ctx.fill();
+        ctx.strokeStyle = isIcy ? 'rgba(224,242,254,0.34)' : 'rgba(0,0,0,0.36)';
+        ctx.lineWidth = 1.6;
         ctx.stroke();
 
-        bCtx.strokeStyle = '#252525';
-        bCtx.beginPath();
-        bCtx.moveTo(cx, cy);
-        bCtx.lineTo(cx + (rand() - 0.5) * 22, cy + (rand() - 0.5) * 22);
+        bCtx.fillStyle = 'rgba(205,205,205,0.28)';
+        bCtx.fill();
+        bCtx.strokeStyle = 'rgba(40,40,40,0.5)';
+        bCtx.lineWidth = 1.6;
         bCtx.stroke();
       }
     }
   }
 
+  // Organic micro-grit & mineral speckles
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 0.8 + rand() * 2.2;
+    const bright = rand() > 0.5;
+    ctx.fillStyle = bright
+      ? isIcy ? 'rgba(240,249,255,0.38)' : 'rgba(255,245,230,0.1)'
+      : 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bv = bright ? 195 : 55;
+    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  // Winding branching fissures / magma veins / glacial fractures
+  if (veinColor) {
+    const veinCount = isIcy ? 11 : 9;
+    for (let v = 0; v < veinCount; v++) {
+      let x = rand() * size;
+      let y = rand() * size;
+      let angle = rand() * Math.PI * 2;
+      const steps = 8 + Math.floor(rand() * 8);
+      const pts: Array<[number, number]> = [[x, y]];
+      for (let s = 0; s < steps; s++) {
+        angle += (rand() - 0.5) * 0.95;
+        x += Math.cos(angle) * (10 + rand() * 12);
+        y += Math.sin(angle) * (10 + rand() * 12);
+        pts.push([x, y]);
+      }
+
+      const strokePath = (
+        targetCtx: CanvasRenderingContext2D,
+        color: string,
+        width: number,
+        ox: number,
+        oy: number
+      ) => {
+        targetCtx.strokeStyle = color;
+        targetCtx.lineWidth = width;
+        targetCtx.lineCap = 'round';
+        targetCtx.lineJoin = 'round';
+        targetCtx.beginPath();
+        pts.forEach(([px, py], idx) => {
+          if (idx === 0) targetCtx.moveTo(px + ox, py + oy);
+          else targetCtx.lineTo(px + ox, py + oy);
+        });
+        targetCtx.stroke();
+      };
+
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          strokePath(ctx, veinColor, isIcy ? 3.2 : 4.2, ox, oy);
+          if (veinCoreColor) strokePath(ctx, veinCoreColor, isIcy ? 1.4 : 1.8, ox, oy);
+          strokePath(bCtx, '#151515', 3.5, ox, oy);
+          if (veinCoreColor) {
+            strokePath(eCtx, veinColor, 4.0, ox, oy);
+            strokePath(eCtx, veinCoreColor, 1.5, ox, oy);
+          }
+          if (isIcy) {
+            strokePath(rCtx, '#242424', 2.8, ox, oy);
+          }
+        }
+      }
+    }
+  }
+
   return {
-    map: finishTexture(cCol, true, maxAniso, 6, 6),
-    bumpMap: finishTexture(cBump, false, maxAniso, 6, 6),
-    emissiveMap: seamGlow ? finishTexture(cEmis, true, maxAniso, 6, 6) : undefined,
+    map: finishTexture(cCol, true, maxAniso, repeat, repeat),
+    bumpMap: finishTexture(cBump, false, maxAniso, repeat, repeat),
+    roughnessMap: finishTexture(cRough, false, maxAniso, repeat, repeat),
+    emissiveMap: veinCoreColor ? finishTexture(cEmis, true, maxAniso, repeat, repeat) : undefined,
   };
 }
 
 function createStoneWallSet(maxAniso: number): PBRTextureSet {
-  return createDungeonTileSet(606, '#262930', [96, 102, 112], null, true, maxAniso);
+  return createOrganicDungeonFloorSet(
+    606,
+    [74, 80, 90],
+    [[96, 104, 118], [58, 63, 74], [116, 122, 134]],
+    'rgba(24,26,32,0.55)',
+    null,
+    false,
+    maxAniso,
+    3
+  );
 }
 
 function createPlasterTimberSet(maxAniso: number): PBRTextureSet {
@@ -649,12 +790,66 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     stoneWall: createStoneWallSet(maxAniso),
     plasterTimber: createPlasterTimberSet(maxAniso),
     roofShingle: createRoofShingleSet(maxAniso),
-    caveFloor: createDungeonTileSet(901, '#18181b', [46, 48, 56], null, true, maxAniso),
-    lavaFloor: createDungeonTileSet(902, '#ea580c', [44, 34, 32], '#f97316', true, maxAniso),
-    fireFloor: createDungeonTileSet(903, '#991b1b', [62, 42, 42], '#ef4444', true, maxAniso),
-    iceFloor: createDungeonTileSet(904, '#38bdf8', [145, 210, 240], '#7dd3fc', true, maxAniso),
-    infernalFloor: createDungeonTileSet(905, '#7e22ce', [42, 24, 62], '#a855f7', true, maxAniso),
-    imaginationFloor: createDungeonTileSet(906, '#e879f9', [76, 54, 128], '#67e8f9', true, maxAniso),
+    caveFloor: createOrganicDungeonFloorSet(
+      901,
+      [38, 42, 50],
+      [[54, 58, 68], [28, 30, 38], [66, 72, 84]],
+      'rgba(14,16,22,0.55)',
+      null,
+      false,
+      maxAniso,
+      4
+    ),
+    lavaFloor: createOrganicDungeonFloorSet(
+      902,
+      [42, 28, 26],
+      [[64, 38, 32], [28, 20, 20], [82, 46, 34]],
+      '#ea580c',
+      '#fde047',
+      false,
+      maxAniso,
+      4
+    ),
+    fireFloor: createOrganicDungeonFloorSet(
+      903,
+      [56, 30, 28],
+      [[86, 40, 34], [38, 22, 22], [112, 48, 36]],
+      '#dc2626',
+      '#fb923c',
+      false,
+      maxAniso,
+      4
+    ),
+    iceFloor: createOrganicDungeonFloorSet(
+      904,
+      [126, 194, 228],
+      [[170, 224, 248], [94, 158, 198], [210, 242, 255]],
+      'rgba(56,189,248,0.65)',
+      '#e0f2fe',
+      true,
+      maxAniso,
+      4
+    ),
+    infernalFloor: createOrganicDungeonFloorSet(
+      905,
+      [36, 20, 56],
+      [[58, 30, 88], [24, 14, 38], [82, 40, 114]],
+      '#9333ea',
+      '#f0abfc',
+      false,
+      maxAniso,
+      4
+    ),
+    imaginationFloor: createOrganicDungeonFloorSet(
+      906,
+      [64, 44, 112],
+      [[102, 62, 162], [44, 32, 86], [72, 118, 178]],
+      '#e879f9',
+      '#67e8f9',
+      true,
+      maxAniso,
+      4
+    ),
     water: createWaterTexture(maxAniso),
     lavaPool: createLavaPoolTexture(maxAniso),
     contactShadow: createContactShadowTexture(),

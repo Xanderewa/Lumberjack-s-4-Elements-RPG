@@ -30,6 +30,7 @@ import { ARMORS_DATABASE } from '../rules';
 import { GRAPHICS_QUALITY_PRESETS, GraphicsQuality } from '../settings';
 import { INFERNAL_CHUNK_SIZE, InfernalChunkData } from '../infernalChunks';
 import { SHY_BIOME_META, SHY_CHUNK_SIZE, ShyChunkData } from '../shyWuZar';
+import { checkPortalAccess } from '../prologue';
 
 export const isSoftwareGl = (() => {
   try {
@@ -75,10 +76,12 @@ interface ChestVisual {
 }
 
 interface PortalVisual {
+  id?: string;
   group: THREE.Group;
   swirl: THREE.Mesh;
   ring: THREE.Mesh;
   beaconLight: THREE.PointLight;
+  lockSeal?: THREE.Mesh;
 }
 
 export class Scene3D {
@@ -140,6 +143,7 @@ export class Scene3D {
   private maxAmbient = 48;
   private eventGroup: THREE.Group | null = null;
   private activeEventKey = '';
+  private tutorialArrow: THREE.Group;
 
   // Camera state
   public cameraPreset: CameraPreset = 'iso';
@@ -209,11 +213,11 @@ export class Scene3D {
     this.camera = new THREE.PerspectiveCamera(46, w / h, 0.2, 160);
     this.renderer.setSize(w, h);
 
-    // Warm/Cool 3-point lighting rig
-    this.hemiLight = new THREE.HemisphereLight(0xbde4ff, 0x3b4d2b, 0.68);
+    // Warm/Cool 3-point lighting rig (rich contrast for sculpted 3D silhouettes)
+    this.hemiLight = new THREE.HemisphereLight(0xc2e6ff, 0x354728, 0.62);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xfff3d1, 1.75);
+    this.sunLight = new THREE.DirectionalLight(0xfff1cc, 1.92);
     this.sunLight.position.set(18, 28, 16);
     this.sunLight.castShadow = !this.isSoftware;
     this.sunLight.shadow.mapSize.set(1024, 1024);
@@ -224,12 +228,12 @@ export class Scene3D {
     this.sunLight.shadow.camera.right = sd;
     this.sunLight.shadow.camera.top = sd;
     this.sunLight.shadow.camera.bottom = -sd;
-    this.sunLight.shadow.bias = -0.0005;
-    this.sunLight.shadow.normalBias = 0.03;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.035;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    this.rimLight = new THREE.DirectionalLight(0x8bb8ff, 0.65);
+    this.rimLight = new THREE.DirectionalLight(0x7cb0ff, 0.78);
     this.rimLight.position.set(-16, 12, -18);
     this.scene.add(this.rimLight);
 
@@ -276,6 +280,25 @@ export class Scene3D {
     this.ambientInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.ambientInst.frustumCulled = false;
     this.scene.add(this.ambientInst);
+
+    // 3D floating tutorial directional arrow (glowing gold chevron)
+    this.tutorialArrow = new THREE.Group();
+    const arrowMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+      metalness: 0.3,
+    });
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.65), arrowMat);
+    shaft.position.set(0, 0, -0.35);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.62, 4), arrowMat);
+    head.rotation.x = Math.PI / 2;
+    head.rotation.y = Math.PI / 4;
+    head.position.set(0, 0, 0.24);
+    this.tutorialArrow.add(shaft, head);
+    this.tutorialArrow.visible = false;
+    this.scene.add(this.tutorialArrow);
 
     this.resize();
     if (!this.isSoftware) {
@@ -735,11 +758,22 @@ export class Scene3D {
     for (const p of world.portals) {
       const [px, pz] = toWorld3D(p.x, p.y, halfPx);
       const pv = buildPortalArch(p, this.mats, this.textures);
+      const lockSeal = new THREE.Mesh(
+        new THREE.TorusGeometry(1.38, 0.08, 6, 20),
+        new THREE.MeshBasicMaterial({
+          color: 0xef4444,
+          transparent: true,
+          opacity: 0.78,
+        })
+      );
+      lockSeal.position.set(0, 1.75, 0.14);
+      lockSeal.visible = false;
+      pv.group.add(lockSeal);
       pv.group.position.set(px, 0, pz);
       // Angle portal toward center plaza
       pv.group.rotation.y = Math.atan2(-px, -pz);
       this.envGroup.add(pv.group);
-      this.portalVisuals.push(pv);
+      this.portalVisuals.push({ ...pv, id: p.id, lockSeal });
     }
 
     // Trees
@@ -802,22 +836,71 @@ export class Scene3D {
                   ? this.textures.woodPlank
                   : this.textures.caveFloor;
 
-    // Floor slab
+    // Floor slab with organic strata, bump depth & roughness variation (zero flat grid!)
     const floorMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: tileSet.map,
       bumpMap: tileSet.bumpMap,
-      bumpScale: 0.08,
+      bumpScale: 0.12,
+      ...(tileSet.roughnessMap ? { roughnessMap: tileSet.roughnessMap } : {}),
       emissive: tileSet.emissiveMap ? 0xffffff : 0x000000,
       ...(tileSet.emissiveMap ? { emissiveMap: tileSet.emissiveMap } : {}),
-      emissiveIntensity: tileSet.emissiveMap ? 0.9 : 0,
-      roughness: room.id === 'ice' ? 0.16 : 0.85,
-      metalness: room.id === 'ice' ? 0.1 : 0.06,
+      emissiveIntensity: tileSet.emissiveMap ? 0.85 : 0,
+      roughness: room.id === 'ice' ? 0.2 : 0.86,
+      metalness: room.id === 'ice' ? 0.14 : 0.08,
     });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(size3D, size3D), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.envGroup.add(floor);
+
+    // Sculpted circular combat arena dais & natural rock formations for non-house realms
+    if (room.id !== 'house_interior' && room.id !== 'castle_interior') {
+      const daisOuter = new THREE.Mesh(
+        new THREE.RingGeometry(size3D * 0.28, size3D * 0.305, 40),
+        new THREE.MeshBasicMaterial({
+          color: room.accentColor,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        })
+      );
+      daisOuter.rotation.x = -Math.PI / 2;
+      daisOuter.position.y = 0.025;
+      this.envGroup.add(daisOuter);
+
+      const daisInner = new THREE.Mesh(
+        new THREE.RingGeometry(size3D * 0.14, size3D * 0.15, 32),
+        new THREE.MeshBasicMaterial({
+          color: room.accentColor,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+        })
+      );
+      daisInner.rotation.x = -Math.PI / 2;
+      daisInner.position.y = 0.024;
+      this.envGroup.add(daisInner);
+
+      // Organic rock boulders softening the perimeter corners (mobile-friendly low poly)
+      const rockMat = room.id === 'ice'
+        ? this.mats.createOreCrystalMaterial('#7dd3fc', 0.2)
+        : this.mats.stoneDark;
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2 + 0.2;
+        const rad = size3D * 0.445;
+        const boulder = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(1.0 + (i % 3) * 0.42, 0),
+          rockMat
+        );
+        boulder.scale.set(1.15, 0.72 + (i % 2) * 0.4, 1.0);
+        boulder.position.set(Math.cos(ang) * rad, 0.42, Math.sin(ang) * rad);
+        boulder.rotation.set(i * 0.4, ang, 0);
+        boulder.castShadow = true;
+        boulder.receiveShadow = true;
+        this.envGroup.add(boulder);
+      }
+    }
 
     // Textured perimeter walls (timber plaster for houses, stone for dungeons)
     const wallH = room.id === 'house_interior' ? 3.2 : 3.8;
@@ -854,17 +937,27 @@ export class Scene3D {
     east.receiveShadow = true;
     this.envGroup.add(north, south, west, east);
 
-    // Corner sconces / glowing braziers for crisp architectural depth
+    // Corner sconces / glowing elemental braziers for crisp depth & warm/cool lighting
     if (room.id !== 'house_interior') {
-      const accentMat = this.mats.createOreCrystalMaterial(room.accentColor, 1.2);
+      const accentMat = this.mats.createOreCrystalMaterial(room.accentColor, 1.45);
+      let lightAdded = 0;
       for (const sx of [-size3D / 2 + 2.2, size3D / 2 - 2.2]) {
         for (const sz of [-size3D / 2 + 2.2, size3D / 2 - 2.2]) {
-          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 2.2, 6), this.mats.stoneDark);
-          pillar.position.set(sx, 1.1, sz);
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 2.35, 8), this.mats.stoneDark);
+          pillar.position.set(sx, 1.15, sz);
           pillar.castShadow = true;
-          const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), accentMat);
-          crystal.position.set(sx, 2.6, sz);
-          this.envGroup.add(pillar, crystal);
+          const bowl = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.08, 6, 12), this.mats.ironMetal);
+          bowl.rotation.x = Math.PI / 2;
+          bowl.position.set(sx, 2.32, sz);
+          const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), accentMat);
+          crystal.position.set(sx, 2.75, sz);
+          this.envGroup.add(pillar, bowl, crystal);
+          if (lightAdded < 2 && sz < 0) {
+            const pLight = new THREE.PointLight(room.accentColor, 14, 24, 1.4);
+            pLight.position.set(sx, 3.3, sz);
+            this.envGroup.add(pLight);
+            lightAdded++;
+          }
         }
       }
     } else {
@@ -1090,7 +1183,8 @@ export class Scene3D {
     particles: ParticlePool,
     floatingTexts: FloatingText[],
     cameraTrauma: number,
-    activeEvent: WorldEventState | null = null
+    activeEvent: WorldEventState | null = null,
+    tutorialTarget: { x: number; y: number } | null = null
   ) {
     this.timeAccum += dt;
     const expectedKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? 'ow'}`;
@@ -1129,8 +1223,22 @@ export class Scene3D {
     }
 
     for (const pv of this.portalVisuals) {
-      pv.swirl.rotation.z += dt * 1.4;
-      pv.ring.rotation.z -= dt * 0.9;
+      const isLocked =
+        pv.id && pv.id !== 'overworld'
+          ? !checkPortalAccess(pv.id as any, player.stats.level).allowed
+          : false;
+      pv.swirl.rotation.z += dt * (isLocked ? 0.35 : 1.55);
+      pv.ring.rotation.z -= dt * (isLocked ? 0.25 : 1.0);
+      if (pv.lockSeal) {
+        pv.lockSeal.visible = isLocked;
+        if (isLocked) {
+          const pulse = 0.96 + Math.sin(this.timeAccum * 4) * 0.05;
+          pv.lockSeal.scale.set(pulse, pulse, 1);
+          pv.beaconLight.intensity = 1.6;
+        } else {
+          pv.beaconLight.intensity = 5.5;
+        }
+      }
     }
 
     if (this.stairRing) {
@@ -1396,6 +1504,29 @@ export class Scene3D {
     this.ambientInst.instanceMatrix.needsUpdate = true;
     if (this.ambientInst.instanceColor) this.ambientInst.instanceColor.needsUpdate = true;
 
+    // 11c. Sync 3D floating tutorial directional arrow orbiting the hero
+    if (gameState === 'playing' && tutorialTarget) {
+      const [tx, tz] = toWorld3D(tutorialTarget.x, tutorialTarget.y, halfPx);
+      const dx = tx - plx;
+      const dz = tz - plz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 1.4) {
+        const angle = Math.atan2(dx, dz);
+        const orbitDist = 1.65;
+        this.tutorialArrow.position.set(
+          plx + Math.sin(angle) * orbitDist,
+          1.45 + Math.sin(this.timeAccum * 5.2) * 0.16,
+          plz + Math.cos(angle) * orbitDist
+        );
+        this.tutorialArrow.rotation.set(0, angle, 0);
+        this.tutorialArrow.visible = true;
+      } else {
+        this.tutorialArrow.visible = false;
+      }
+    } else {
+      this.tutorialArrow.visible = false;
+    }
+
     // 12. Update Camera (Title Flyover vs Smooth Gameplay Follow)
     this.updateCamera(dt, gameState, plx, plz, cameraTrauma);
 
@@ -1659,6 +1790,28 @@ export class Scene3D {
     }
   }
 
+  public prepareRealmAssets(world: WorldManager, playerLevel: number): void {
+    this.rebuildEnvironment(world);
+    const halfPx = this.getWorldHalfPx(world);
+    if (world.currentDungeonId === 'infernal_lands') {
+      this.syncInfernalChunks(world, halfPx);
+    } else if (world.currentDungeonId === 'overworld') {
+      this.syncShyChunks(world, halfPx);
+    }
+    for (const pv of this.portalVisuals) {
+      if (pv.id && pv.id !== 'overworld' && pv.lockSeal) {
+        pv.lockSeal.visible = !checkPortalAccess(pv.id as any, playerLevel).allowed;
+      }
+    }
+    if (!this.isSoftware) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {
+        // Ignore shader precompile warnings on constrained devices
+      }
+    }
+  }
+
   public dispose() {
     this.isDisposed = true;
     this.cancelScheduledFrame();
@@ -1671,6 +1824,14 @@ export class Scene3D {
     (this.particleInst.material as THREE.Material).dispose();
     this.ambientInst.geometry.dispose();
     (this.ambientInst.material as THREE.Material).dispose();
+    this.tutorialArrow.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        (child as THREE.Mesh).geometry.dispose();
+        const m = (child as THREE.Mesh).material;
+        if (Array.isArray(m)) m.forEach((mm) => mm.dispose());
+        else m.dispose();
+      }
+    });
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

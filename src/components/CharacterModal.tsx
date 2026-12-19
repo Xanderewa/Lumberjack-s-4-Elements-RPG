@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { PlayerStats, CharacterAppearance, PlayerClass } from '../game/types';
 import { CLASS_PROFILES } from '../game/rules';
+import { HERO_SKINS, getClassPortraitUrl } from '../game/skins';
 import { sound } from '../game/sound';
 
 interface CharacterModalProps {
@@ -18,84 +19,38 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   stats,
   onAllocateStat,
   onUpdateAppearance,
-  onSwitchClass
+  onSwitchClass,
 }) => {
   const [tab, setTab] = useState<'stats' | 'classes' | 'appearance'>('stats');
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   if (!isOpen) return null;
 
   const currentClass = CLASS_PROFILES[stats.playerClass];
-
-  const skinsList = [
-    {
-      id: 'classic',
-      name: 'Leñador Clásico',
-      shirtColor: '#dc2626',
-      pantsColor: '#1e3a8a',
-      hairStyle: 'lumber' as const,
-      desc: 'El clásico leñador con franela roja y gorro de lana.'
-    },
-    {
-      id: 'viking',
-      name: 'Berserker Vikingo',
-      shirtColor: '#78350f',
-      pantsColor: '#3f3f46',
-      hairStyle: 'warrior' as const,
-      desc: 'Armadura nórdica de cuero y pieles.'
-    },
-    {
-      id: 'elf',
-      name: 'Guardabosques Élfico',
-      shirtColor: '#15803d',
-      pantsColor: '#166534',
-      hairStyle: 'wild' as const,
-      desc: 'Túnica verde esmeralda y capa silenciosa.'
-    },
-    {
-      id: 'dwarf_miner',
-      name: 'Minero Real Enano',
-      shirtColor: '#b45309',
-      pantsColor: '#475569',
-      hairStyle: 'warrior' as const,
-      desc: 'Casco con linterna y coraza de cobre.'
-    },
-    {
-      id: 'shadow_ninja',
-      name: 'Caballero de Obsidiana',
-      shirtColor: '#18181b',
-      pantsColor: '#09090b',
-      hairStyle: 'short' as const,
-      desc: 'Ropajes oscuros para infiltrarse en la noche.'
-    },
-    {
-      id: 'necromancer',
-      name: 'Nigromante del Vacío',
-      shirtColor: '#3b0764',
-      pantsColor: '#1e1b4b',
-      hairStyle: 'wild' as const,
-      desc: 'Ropaje sombrío que desafía a la muerte.'
-    }
-  ];
+  const switchTab = (next: 'stats' | 'classes' | 'appearance') => {
+    sound.playUiClick();
+    setTab(next);
+  };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 select-none">
-      <div className="w-full max-w-xl bg-neutral-900 border-2 border-indigo-600/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col text-neutral-100 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/82 select-none">
+      <div className="w-full max-w-2xl bg-neutral-900 border-2 border-indigo-600/80 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col text-neutral-100 max-h-[95dvh]">
         {/* Header */}
-        <div className="bg-gradient-to-r from-indigo-950 to-neutral-900 px-5 py-3.5 border-b border-indigo-800/60 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="text-2xl">👤✨</span>
-            <div>
-              <h2 className="text-base font-black tracking-wide text-indigo-300">
-                PERSONAJE & ATRIBUTOS (NIVEL {stats.level})
+        <div className="bg-gradient-to-r from-indigo-950 to-neutral-900 px-4 py-2.5 sm:px-5 sm:py-3 border-b border-indigo-800/60 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="text-xl sm:text-2xl">👤</span>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black tracking-wide text-indigo-300 truncate">
+                PERSONAJE &amp; ATRIBUTOS (NV. {stats.level})
               </h2>
-              <p className="text-xs text-indigo-400/80">
+              <p className="text-[10px] sm:text-xs text-indigo-400/90 truncate">
                 {currentClass.icon} {currentClass.name} · {currentClass.title}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white flex items-center justify-center font-bold text-sm cursor-pointer"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-white flex items-center justify-center font-bold text-sm cursor-pointer shrink-0"
             aria-label="Cerrar Personaje"
           >
             ✕
@@ -103,190 +58,156 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
         </div>
 
         {/* Tab Selector */}
-        <div className="flex border-b border-neutral-800 bg-neutral-950/40">
+        <div className="flex border-b border-neutral-800 bg-neutral-950/60 shrink-0">
           <button
-            onClick={() => setTab('stats')}
-            className={`flex-1 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            onClick={() => switchTab('stats')}
+            className={`flex-1 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
               tab === 'stats'
-                ? 'border-indigo-500 text-indigo-300 bg-indigo-950/20'
+                ? 'border-indigo-500 text-indigo-300 bg-indigo-950/30'
                 : 'border-transparent text-neutral-400 hover:text-neutral-200'
             }`}
           >
-            <span>⚔️</span> Atributos RPG
+            <span>⚔️</span> Atributos
           </button>
           <button
-            onClick={() => setTab('classes')}
-            className={`flex-1 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            onClick={() => switchTab('classes')}
+            className={`flex-1 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
               tab === 'classes'
-                ? 'border-indigo-500 text-indigo-300 bg-indigo-950/20'
+                ? 'border-indigo-500 text-indigo-300 bg-indigo-950/30'
                 : 'border-transparent text-neutral-400 hover:text-neutral-200'
             }`}
           >
             <span>🛡️</span> 3 Clases
           </button>
           <button
-            onClick={() => setTab('appearance')}
-            className={`flex-1 py-2.5 text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 border-b-2 transition-colors cursor-pointer ${
+            onClick={() => switchTab('appearance')}
+            className={`flex-1 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
               tab === 'appearance'
-                ? 'border-indigo-500 text-indigo-300 bg-indigo-950/20'
+                ? 'border-indigo-500 text-indigo-300 bg-indigo-950/30'
                 : 'border-transparent text-neutral-400 hover:text-neutral-200'
             }`}
           >
-            <span>🎨</span> Skins Pixel Art
+            <span>🎨</span> 10 Skins
           </button>
         </div>
 
         {/* Body Content */}
-        <div className="p-5 overflow-y-auto space-y-4 flex-1">
+        <div className="p-3 sm:p-5 overflow-y-auto space-y-3 flex-1">
           {tab === 'stats' && (
-            <div className="space-y-4">
-              {/* Stat Points Banner */}
-              <div className="bg-indigo-950/50 border border-indigo-700/60 rounded-2xl p-3 flex items-center justify-between">
+            <div className="space-y-3">
+              <div className="bg-indigo-950/50 border border-indigo-700/60 rounded-2xl p-3 flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] text-indigo-300 uppercase font-bold tracking-wider block">
                     Puntos Disponibles
                   </span>
-                  <span className="text-xl font-black text-amber-300 font-mono">
+                  <span className="text-lg sm:text-xl font-black text-amber-300 font-mono">
                     {stats.statPoints} Puntos
                   </span>
                 </div>
-                <span className="text-xs text-neutral-300">
-                  Gana +3 puntos al subir de nivel talando, picando minerales y venciendo monstruos.
+                <span className="text-[10px] sm:text-xs text-neutral-300 text-right max-w-[260px]">
+                  +3 puntos por cada nivel talando, picando minerales y venciendo enemigos.
                 </span>
               </div>
 
-              {/* Stats Allocations */}
-              <div className="space-y-3">
-                {/* 1. FUERZA */}
-                <div className="bg-neutral-950/70 border border-neutral-800 rounded-2xl p-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">💪</span>
-                    <div>
-                      <h4 className="text-sm font-bold text-red-400">FUERZA</h4>
-                      <p className="text-xs text-neutral-400">
-                        Aumenta el daño de las 10 espadas (+4 DMG), minería (+2.5) y magia.
-                      </p>
+              <div className="space-y-2">
+                {[
+                  {
+                    key: 'fuerza' as const,
+                    icon: '💪',
+                    label: 'FUERZA',
+                    color: 'text-red-400',
+                    btnBg: 'bg-red-600 hover:bg-red-500',
+                    desc: 'Aumenta daño de armas (+4 DMG), minería (+2.5) y magia.',
+                  },
+                  {
+                    key: 'vida' as const,
+                    icon: '❤️',
+                    label: 'VIDA',
+                    color: 'text-emerald-400',
+                    btnBg: 'bg-emerald-600 hover:bg-emerald-500',
+                    desc: 'Aumenta la salud máxima permanente (+15 HP por punto).',
+                  },
+                  {
+                    key: 'agilidad' as const,
+                    icon: '⚡',
+                    label: 'AGILIDAD',
+                    color: 'text-sky-400',
+                    btnBg: 'bg-sky-600 hover:bg-sky-500',
+                    desc: 'Aumenta velocidad de movimiento (+4) y golpe crítico (+1.5%).',
+                  },
+                ].map((row) => (
+                  <div
+                    key={row.key}
+                    className="bg-neutral-950/75 border border-neutral-800 rounded-2xl p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="text-xl sm:text-2xl shrink-0">{row.icon}</span>
+                      <div className="min-w-0">
+                        <h4 className={`text-xs sm:text-sm font-bold ${row.color}`}>{row.label}</h4>
+                        <p className="text-[10px] sm:text-xs text-neutral-400">{row.desc}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="font-mono text-sm sm:text-base font-bold text-neutral-100">
+                        +{stats[row.key]}
+                      </span>
+                      <button
+                        disabled={stats.statPoints <= 0}
+                        onClick={() => {
+                          onAllocateStat(row.key);
+                          sound.playLevelUp();
+                        }}
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-sm cursor-pointer ${
+                          stats.statPoints > 0
+                            ? `${row.btnBg} text-white active:scale-95`
+                            : 'bg-neutral-800 text-neutral-600 cursor-not-allowed'
+                        }`}
+                        aria-label={`Aumentar ${row.label}`}
+                      >
+                        +
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-base font-bold text-neutral-100">
-                      +{stats.fuerza}
-                    </span>
-                    <button
-                      disabled={stats.statPoints <= 0}
-                      onClick={() => {
-                        onAllocateStat('fuerza');
-                        sound.playLevelUp();
-                      }}
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-sm transition-transform cursor-pointer ${
-                        stats.statPoints > 0
-                          ? 'bg-red-600 hover:bg-red-500 text-white active:scale-95 shadow-md shadow-red-900/40'
-                          : 'bg-neutral-800 text-neutral-600 cursor-not-allowed'
-                      }`}
-                      aria-label="Aumentar Fuerza"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. VIDA */}
-                <div className="bg-neutral-950/70 border border-neutral-800 rounded-2xl p-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">❤️</span>
-                    <div>
-                      <h4 className="text-sm font-bold text-emerald-400">VIDA</h4>
-                      <p className="text-xs text-neutral-400">
-                        Aumenta la salud máxima permanente (+15 HP por punto).
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-base font-bold text-neutral-100">
-                      +{stats.vida}
-                    </span>
-                    <button
-                      disabled={stats.statPoints <= 0}
-                      onClick={() => {
-                        onAllocateStat('vida');
-                        sound.playLevelUp();
-                      }}
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-sm transition-transform cursor-pointer ${
-                        stats.statPoints > 0
-                          ? 'bg-emerald-600 hover:bg-emerald-500 text-white active:scale-95 shadow-md shadow-emerald-900/40'
-                          : 'bg-neutral-800 text-neutral-600 cursor-not-allowed'
-                      }`}
-                      aria-label="Aumentar Vida"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-
-                {/* 3. AGILIDAD */}
-                <div className="bg-neutral-950/70 border border-neutral-800 rounded-2xl p-3.5 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <span className="text-2xl">⚡</span>
-                    <div>
-                      <h4 className="text-sm font-bold text-sky-400">AGILIDAD</h4>
-                      <p className="text-xs text-neutral-400">
-                        Aumenta la velocidad de movimiento (+4) y probabilidad de golpe crítico (+1.5%).
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="font-mono text-base font-bold text-neutral-100">
-                      +{stats.agilidad}
-                    </span>
-                    <button
-                      disabled={stats.statPoints <= 0}
-                      onClick={() => {
-                        onAllocateStat('agilidad');
-                        sound.playLevelUp();
-                      }}
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-sm transition-transform cursor-pointer ${
-                        stats.statPoints > 0
-                          ? 'bg-sky-600 hover:bg-sky-500 text-white active:scale-95 shadow-md shadow-sky-900/40'
-                          : 'bg-neutral-800 text-neutral-600 cursor-not-allowed'
-                      }`}
-                      aria-label="Aumentar Agilidad"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           )}
 
           {tab === 'classes' && (
-            <div className="space-y-3">
-              {(['lumberjack', 'dwarf', 'mage'] as PlayerClass[]).map(cKey => {
+            <div className="space-y-2.5">
+              {(['lumberjack', 'dwarf', 'mage'] as PlayerClass[]).map((cKey) => {
                 const prof = CLASS_PROFILES[cKey];
                 const isActive = stats.playerClass === cKey;
-
+                const portrait = getClassPortraitUrl(cKey);
                 return (
                   <div
                     key={cKey}
-                    className={`p-4 rounded-2xl border-2 flex items-center justify-between transition-all ${
+                    className={`p-3 rounded-2xl border-2 flex items-center justify-between gap-3 ${
                       isActive
-                        ? 'bg-indigo-950/70 border-indigo-500 ring-2 ring-indigo-500/30'
-                        : 'bg-neutral-950/60 border-neutral-800'
+                        ? 'bg-indigo-950/70 border-indigo-400'
+                        : 'bg-neutral-950/65 border-neutral-800'
                     }`}
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="text-3xl">{prof.icon}</span>
-                      <div>
-                        <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-12 h-12 rounded-xl overflow-hidden border border-neutral-700 shrink-0 bg-neutral-950">
+                        <img
+                          src={portrait}
+                          alt={prof.name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-top"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <strong className="text-sm text-white">{prof.name}</strong>
                           <span className="text-[10px] text-amber-300 font-semibold">{prof.title}</span>
                           {isActive && (
                             <span className="text-[9px] bg-emerald-950 text-emerald-400 border border-emerald-500 px-1.5 py-0.5 rounded font-bold">
-                              Clase Activa
+                              Activa
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-neutral-400 mt-1 max-w-sm">{prof.description}</p>
+                        <p className="text-[11px] text-neutral-400 mt-0.5">{prof.description}</p>
                       </div>
                     </div>
 
@@ -295,15 +216,15 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                         disabled={isActive}
                         onClick={() => {
                           onSwitchClass(cKey);
-                          sound.playLevelUp();
+                          sound.playEquip();
                         }}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase transition-all cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold uppercase cursor-pointer shrink-0 ${
                           isActive
                             ? 'bg-neutral-800 text-neutral-500 cursor-default'
-                            : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-md'
+                            : 'bg-indigo-600 hover:bg-indigo-500 text-white'
                         }`}
                       >
-                        {isActive ? 'Activo' : 'Elegir'}
+                        {isActive ? 'Activa' : 'Elegir'}
                       </button>
                     )}
                   </div>
@@ -313,14 +234,23 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
           )}
 
           {tab === 'appearance' && (
-            <div className="space-y-4">
-              <span className="text-xs font-bold text-neutral-400 uppercase tracking-wider block">
-                Skins Desbloqueadas:
-              </span>
-              <div className="grid grid-cols-2 gap-2.5">
-                {skinsList.map(skin => {
-                  const isUnlocked = stats.unlockedSkins?.includes(skin.id);
-                  const isCurrent = stats.appearance.skinId === skin.id;
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] text-neutral-300">
+                <span className="font-bold uppercase tracking-wider">
+                  Colección de 10 Skins IA
+                </span>
+                <span className="font-mono text-emerald-300 font-bold">
+                  {HERO_SKINS.filter((s) => stats.unlockedSkins?.includes(s.id)).length}/{HERO_SKINS.length} desbloqueadas
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                {HERO_SKINS.map((skin) => {
+                  const isUnlocked = Boolean(skin.starter || stats.unlockedSkins?.includes(skin.id));
+                  const isCurrent =
+                    stats.appearance.skinId === skin.id ||
+                    (stats.appearance.skinId === 'viking' && skin.id === 'dragon_knight');
+                  const failed = brokenImages[skin.id];
 
                   return (
                     <button
@@ -333,28 +263,71 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                           skinId: skin.id,
                           shirtColor: skin.shirtColor,
                           pantsColor: skin.pantsColor,
-                          hairStyle: skin.hairStyle
+                          hairColor: skin.hairColor,
+                          hairStyle: skin.hairStyle,
                         });
-                        sound.playLevelUp();
+                        sound.playEquip();
                       }}
-                      className={`p-3 rounded-2xl border-2 text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                      className={`rounded-2xl border-2 text-left flex flex-col overflow-hidden transition-all ${
                         isCurrent
-                          ? 'bg-indigo-950/80 border-indigo-400 ring-2 ring-indigo-500/40'
+                          ? 'bg-indigo-950/85 border-emerald-400 cursor-pointer'
                           : isUnlocked
-                          ? 'bg-neutral-950/70 border-neutral-800 hover:border-neutral-700'
-                          : 'bg-neutral-950/40 border-neutral-900 opacity-40 cursor-not-allowed'
+                            ? 'bg-neutral-950/85 border-neutral-800 hover:border-indigo-400 cursor-pointer'
+                            : 'bg-neutral-950/50 border-neutral-900 opacity-65 cursor-not-allowed'
                       }`}
                     >
-                      <div className="flex justify-between items-center">
-                        <strong className="text-xs text-white">{skin.name}</strong>
-                        {isCurrent && <span className="text-[9px] text-emerald-400 font-bold">Activa</span>}
-                        {!isUnlocked && <span className="text-[9px] text-amber-500 font-bold">🔒 Tienda</span>}
+                      <div className="aspect-square w-full bg-neutral-950 relative overflow-hidden">
+                        {!failed ? (
+                          <img
+                            src={skin.portraitUrl}
+                            alt={skin.name}
+                            referrerPolicy="no-referrer"
+                            onError={() =>
+                              setBrokenImages((p) => ({ ...p, [skin.id]: true }))
+                            }
+                            className={`w-full h-full object-cover object-top ${
+                              isUnlocked ? '' : 'grayscale'
+                            }`}
+                          />
+                        ) : (
+                          <div
+                            className="w-full h-full flex items-center justify-center text-3xl"
+                            style={{
+                              background: `linear-gradient(135deg, ${skin.shirtColor} 0%, #09090b 100%)`,
+                            }}
+                          >
+                            {skin.icon}
+                          </div>
+                        )}
+                        {isCurrent && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-emerald-500 text-neutral-950 text-[8px] font-black uppercase">
+                            Equipada
+                          </span>
+                        )}
+                        {!isUnlocked && (
+                          <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-neutral-950/90 text-amber-300 text-[8px] font-black">
+                            🔒 {skin.cost}🪙
+                          </span>
+                        )}
                       </div>
-                      <p className="text-[10px] text-neutral-400">{skin.desc}</p>
+                      <div className="p-2 flex flex-col gap-0.5">
+                        <strong className="text-[10px] text-white leading-tight truncate">
+                          {skin.name}
+                        </strong>
+                        <span
+                          className="text-[9px] font-bold truncate"
+                          style={{ color: skin.accentColor }}
+                        >
+                          {skin.role}
+                        </span>
+                      </div>
                     </button>
                   );
                 })}
               </div>
+              <p className="text-[10px] text-neutral-400 text-center">
+                Compra las skins bloqueadas en el Puesto de Duncan (🏪 Tienda → 10 Skins).
+              </p>
             </div>
           )}
         </div>

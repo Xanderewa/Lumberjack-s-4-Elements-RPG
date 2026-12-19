@@ -320,6 +320,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
             )}
             <div className="flex flex-col sm:flex-row items-center gap-1.5">
               <button
+                data-tutorial-target="inventory-btn"
                 onClick={() => !isEditing && onOpenInventory()}
                 className="flex flex-col items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-neutral-900/92 border border-neutral-700 text-neutral-200 shadow-xl active:scale-95 transition-transform cursor-pointer"
                 aria-label="Abrir Mochila"
@@ -330,6 +331,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
               </button>
 
               <button
+                data-tutorial-target="forge-btn"
                 onClick={() => !isEditing && onOpenCrafting()}
                 className="flex flex-col items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-950/92 border border-amber-700/80 text-amber-200 shadow-xl active:scale-95 transition-transform cursor-pointer"
                 aria-label="Abrir Forja"
@@ -410,6 +412,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
             )}
             <div className="flex flex-col items-center">
               <button
+                data-tutorial-target="skill-btn"
                 onClick={() => !isEditing && onWhirlwind()}
                 disabled={!isEditing && whirlwindCooldownPercent > 0}
                 className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-amber-400 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${

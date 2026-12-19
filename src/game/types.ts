@@ -56,6 +56,9 @@ export interface SwordItem {
     gems?: number;
     essence?: number;
     dreamEssence?: number;
+    diamonds?: number;
+    stars?: number;
+    bossDrop?: { key: BossDropKey; count: number };
   };
   unlockAchievementId?: string;
 }
@@ -116,6 +119,9 @@ export interface ArmorItem {
     gems?: number;
     essence?: number;
     dreamEssence?: number;
+    diamonds?: number;
+    stars?: number;
+    bossDrop?: { key: BossDropKey; count: number };
   };
 }
 
@@ -154,7 +160,49 @@ export interface ArtifactItem {
     gems?: number;
     essence?: number;
     dreamEssence?: number;
+    diamonds?: number;
+    stars?: number;
+    bossDrop?: { key: BossDropKey; count: number };
   };
+}
+
+export type BossDropKey =
+  | 'magmaCore'
+  | 'emberScale'
+  | 'frostHeart'
+  | 'soulShard'
+  | 'voidCrystal';
+
+export interface BossDropsMap {
+  magmaCore: number;
+  emberScale: number;
+  frostHeart: number;
+  soulShard: number;
+  voidCrystal: number;
+}
+
+export interface PrologueState {
+  storySeen: boolean;
+  completed: boolean;
+  stepIndex: number;
+  gatherCount: number;
+  forgeCount: number;
+  combatCount: number;
+  spokeGuide: boolean;
+  openedForge?: boolean;
+  openedInventory?: boolean;
+  equippedSword?: boolean;
+  usedSkill?: boolean;
+  openedMap?: boolean;
+  inspectedPortal?: boolean;
+  skipped?: boolean;
+}
+
+export interface PortalTransitionState {
+  dungeonId: DungeonId;
+  floor: number;
+  progress: number;
+  stageLabel: string;
 }
 
 // Consumable & Material Items in Inventory
@@ -435,6 +483,12 @@ export interface PlayerStats {
   magicEssence: number;
   dreamEssence: number; // From Imagination Realm!
   fish: number;
+  diamonds: number;
+  stars: number;
+  bossDrops: BossDropsMap;
+  weaponUpgrades: Record<string, number>;
+  armorUpgrades: Record<string, number>;
+  prologue: PrologueState;
 
   // Equipment, Class & Difficulty
   difficulty: DifficultyMode;
@@ -604,6 +658,9 @@ export type PowerUpType =
   | 'gem_emerald'
   | 'magic_essence'
   | 'dream_essence'
+  | 'diamond_drop'
+  | 'star_drop'
+  | 'boss_drop'
   | 'fish_drop'
   | 'gold_coin'
   | 'health_potion'
@@ -622,6 +679,7 @@ export interface PickupItem {
   value: number;
   duration: number;
   floatOffset: number;
+  bossDropKey?: BossDropKey;
 }
 
 export interface FloatingText {

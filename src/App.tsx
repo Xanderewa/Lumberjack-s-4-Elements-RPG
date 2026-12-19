@@ -24,6 +24,7 @@ import {
   WorldEventState,
   NearbyInteractable,
   GachaPullResult,
+  PortalTransitionState,
 } from './game/types';
 import { HUD } from './components/HUD';
 import { VirtualControls } from './components/VirtualControls';
@@ -39,16 +40,28 @@ import { SettingsModal } from './components/SettingsModal';
 import { ContinentMapModal } from './components/ContinentMapModal';
 import { GachaModal } from './components/GachaModal';
 import { GameModals } from './components/GameModals';
+import { StartupLoadingScreen, PortalLoadingOverlay } from './components/LoadingScreen';
+import { PrologueStoryModal, PrologueTracker } from './components/PrologueOverlay';
+import { GuideModal } from './components/GuideModal';
+import { TutorialSpotlight } from './components/TutorialSpotlight';
 import { sound } from './game/sound';
 import { 
   SWORDS_DATABASE, 
+  ARMORS_DATABASE,
   AXE_TIERS, 
   PICKAXE_TIERS,
   ARTIFACTS_DATABASE, 
   PROMO_CODES, 
   DAILY_REWARDS, 
-  allocateStat 
+  allocateStat,
+  deductForgeCostFromStats,
 } from './game/rules';
+import {
+  MAX_GEAR_UPGRADE_LEVEL,
+  PortalAccessResult,
+  calculateArmorUpgradeBonus,
+  getGearUpgradeCost,
+} from './game/prologue';
 import {
   loadGame,
   saveGame,
@@ -86,6 +99,7 @@ export default function App() {
   const [currentFloor, setCurrentFloor] = useState<number>(1);
   const [dayTime, setDayTime] = useState<number>(0.2);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isMusicMuted, setIsMusicMuted] = useState<boolean>(() => sound.isMusicMuted);
   const [playerPos, setPlayerPos] = useState<{ x: number; y: number }>({ x: 600, y: 600 });
 
   // Settings & Performance State
@@ -132,15 +146,70 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMapOpen, setIsMapOpen] = useState(false);
   const [isGachaOpen, setIsGachaOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [waypoint, setWaypoint] = useState<WaypointTarget | null>(null);
 
-  // Toast banner
+  // Toast banner & Loading / Prologue / Portal Lock state
   const [lootToast, setLootToast] = useState<{ text: string } | null>(null);
+  const [bootDone, setBootDone] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('autostart') === '1';
+  });
+  const [bootProgress, setBootProgress] = useState<number>(12);
+  const [bootStage, setBootStage] = useState<string>('Inicializando motor 3D...');
+  const [portalTransition, setPortalTransition] = useState<PortalTransitionState | null>(null);
+  const [portalLockWarning, setPortalLockWarning] = useState<PortalAccessResult | null>(null);
+  const [isPrologueStoryOpen, setIsPrologueStoryOpen] = useState<boolean>(false);
+  const portalLockTimerRef = useRef<number | null>(null);
 
   const showToast = useCallback((text: string) => {
     setLootToast({ text });
     setTimeout(() => setLootToast(null), 3800);
   }, []);
+
+  const showPortalLockBanner = useCallback((access: PortalAccessResult) => {
+    setPortalLockWarning(access);
+    if (portalLockTimerRef.current !== null) {
+      window.clearTimeout(portalLockTimerRef.current);
+    }
+    portalLockTimerRef.current = window.setTimeout(() => {
+      setPortalLockWarning(null);
+      portalLockTimerRef.current = null;
+    }, 4500);
+  }, []);
+
+  // Startup loading sequence with progress and survival/forging tips
+  useEffect(() => {
+    if (bootDone) return;
+    const t1 = window.setTimeout(() => {
+      setBootProgress(28);
+      setBootStage('Cargando arte del campamento y portales...');
+    }, 180);
+    const t2 = window.setTimeout(() => {
+      setBootProgress(52);
+      setBootStage('Preparando las 10 skins ilustradas de héroes...');
+    }, 420);
+    const t3 = window.setTimeout(() => {
+      setBootProgress(74);
+      setBootStage('Construyendo texturas PBR y entorno 3D de Zar Du...');
+    }, 680);
+    const t4 = window.setTimeout(() => {
+      setBootProgress(92);
+      setBootStage('Afinando música de fondo, forja +10 y tutorial...');
+    }, 920);
+    const t5 = window.setTimeout(() => {
+      setBootProgress(100);
+      setBootStage('¡Listo para entrar en Zar Du!');
+      setBootDone(true);
+    }, 1160);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+      window.clearTimeout(t4);
+      window.clearTimeout(t5);
+    };
+  }, [bootDone]);
 
   // Subtle non-blocking portrait-mode rotate suggestion on narrow vertical phones
   useEffect(() => {
@@ -188,6 +257,8 @@ export default function App() {
     isSettingsOpen ||
     isMapOpen ||
     isGachaOpen ||
+    isGuideOpen ||
+    isPrologueStoryOpen ||
     isEditingControls ||
     activeNpc !== null;
 
@@ -202,6 +273,8 @@ export default function App() {
     setIsSettingsOpen(false);
     setIsMapOpen(false);
     setIsGachaOpen(false);
+    setIsGuideOpen(false);
+    setIsPrologueStoryOpen(false);
     setIsEditingControls(false);
     setActiveNpc(null);
   }, []);
@@ -403,15 +476,27 @@ export default function App() {
         onGameStateChange: (state) => {
           setGameState(state);
         },
-        onOpenInventory: () => setIsInventoryOpen(true),
-        onOpenCrafting: () => setIsCraftingOpen(true),
+        onOpenInventory: () => {
+          setIsInventoryOpen(true);
+          engineRef.current?.emitPrologueEvent({ type: 'open_inventory' });
+        },
+        onOpenCrafting: () => {
+          setIsCraftingOpen(true);
+          engineRef.current?.emitPrologueEvent({ type: 'open_forge' });
+        },
         onOpenShop: () => setIsShopOpen(true),
         onOpenCharacter: () => setIsCharacterOpen(true),
         onOpenMailbox: () => setIsMailboxOpen(true),
         onOpenQuests: () => setIsQuestsOpen(true),
         onOpenProfile: () => setIsProfileOpen(true),
         onOpenSettings: () => setIsSettingsOpen(true),
-        onOpenMap: () => setIsMapOpen((prev) => !prev),
+        onOpenMap: () => {
+          setIsMapOpen((prev) => {
+            const next = !prev;
+            if (next) engineRef.current?.emitPrologueEvent({ type: 'open_map' });
+            return next;
+          });
+        },
         onOpenExchange: () => setIsShopOpen(true),
         onOpenGacha: () => setIsGachaOpen(true),
         onSecretMissionToast: (msg) => showToast(msg),
@@ -446,7 +531,16 @@ export default function App() {
         },
         onCameraPresetChange: (preset) => {
           setCameraPreset(preset);
-        }
+        },
+        onPortalLocked: (access) => {
+          showPortalLockBanner(access);
+        },
+        onPortalTransition: (transition) => {
+          setPortalTransition(transition);
+        },
+        onPrologueUpdate: (nextPrologue) => {
+          setStats((prev) => ({ ...prev, prologue: { ...nextPrologue } }));
+        },
       },
       save
     );
@@ -491,6 +585,18 @@ export default function App() {
       }
       setStats({ ...engineRef.current.player.stats });
       engineRef.current.start();
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') !== '1' && !engineRef.current.player.stats.prologue?.storySeen) {
+        setIsPrologueStoryOpen(true);
+      }
+    }
+  }, []);
+
+  const handleCompletePrologueStory = useCallback(() => {
+    setIsPrologueStoryOpen(false);
+    if (engineRef.current) {
+      engineRef.current.markPrologueStorySeen();
+      setStats({ ...engineRef.current.player.stats });
     }
   }, []);
 
@@ -673,6 +779,41 @@ export default function App() {
     setIsMuted(muted);
   }, []);
 
+  const handleToggleMusic = useCallback(() => {
+    sound.unlock();
+    const muted = sound.toggleMusic();
+    setIsMusicMuted(muted);
+  }, []);
+
+  const openCraftingModal = useCallback(() => {
+    sound.playUiClick();
+    setIsCraftingOpen(true);
+    engineRef.current?.emitPrologueEvent({ type: 'open_forge' });
+  }, []);
+
+  const openInventoryModal = useCallback(() => {
+    sound.playUiClick();
+    setIsInventoryOpen(true);
+    engineRef.current?.emitPrologueEvent({ type: 'open_inventory' });
+  }, []);
+
+  const openMapModal = useCallback(() => {
+    sound.playUiClick();
+    setIsMapOpen(true);
+    engineRef.current?.emitPrologueEvent({ type: 'open_map' });
+  }, []);
+
+  const handleSkipTutorial = useCallback(() => {
+    engineRef.current?.emitPrologueEvent({ type: 'skip' });
+    showToast('Tutorial omitido. Puedes repetirlo desde 📘 Guía.');
+  }, [showToast]);
+
+  const handleRestartTutorial = useCallback(() => {
+    engineRef.current?.emitPrologueEvent({ type: 'restart' });
+    setIsGuideOpen(false);
+    showToast('Tutorial reiniciado desde el Paso 1.');
+  }, [showToast]);
+
   // Tool Selection
   const handleSelectTool = useCallback((tool: 'sword' | 'axe' | 'pickaxe' | 'fishing_rod') => {
     setActiveTool(tool);
@@ -717,7 +858,8 @@ export default function App() {
     if (!engineRef.current) return;
     const swordId = typeof swordInput === 'string' ? swordInput : swordInput.id;
     engineRef.current.player.stats.equippedSwordId = swordId;
-    sound.playLevelUp();
+    engineRef.current.emitPrologueEvent({ type: 'equip_sword' });
+    sound.playEquip();
     setStats({ ...engineRef.current.player.stats });
     persistState(engineRef.current.player.stats, inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime);
   }, [inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState]);
@@ -725,7 +867,7 @@ export default function App() {
   const handleEquipArtifact = useCallback((artId: any) => {
     if (!engineRef.current) return;
     engineRef.current.player.stats.equippedArtifactId = artId;
-    sound.playLevelUp();
+    sound.playEquip();
     setStats({ ...engineRef.current.player.stats });
     persistState(engineRef.current.player.stats, inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime);
   }, [inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState]);
@@ -769,51 +911,18 @@ export default function App() {
     persistState(engineRef.current.player.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime);
   }, [mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState]);
 
-  // Helper to deduct extended crafting costs (incl. dreamEssence & gems)
-  const deductCraftCost = (
-    p: GameEngine['player'],
-    cost?: { wood?: number; stone?: number; iron?: number; gold?: number; gems?: number; essence?: number; dreamEssence?: number }
-  ): boolean => {
-    if (!cost) return false;
-    const totalGems = p.stats.gems.ruby + p.stats.gems.sapphire + p.stats.gems.emerald;
-    if (
-      p.stats.wood < (cost.wood || 0) ||
-      p.stats.stone < (cost.stone || 0) ||
-      p.stats.iron < (cost.iron || 0) ||
-      p.stats.gold < (cost.gold || 0) ||
-      totalGems < (cost.gems || 0) ||
-      p.stats.magicEssence < (cost.essence || 0) ||
-      (p.stats.dreamEssence || 0) < (cost.dreamEssence || 0)
-    ) {
-      return false;
-    }
-    p.stats.wood -= cost.wood || 0;
-    p.stats.stone -= cost.stone || 0;
-    p.stats.iron -= cost.iron || 0;
-    p.stats.gold -= cost.gold || 0;
-    p.stats.magicEssence -= cost.essence || 0;
-    p.stats.dreamEssence = (p.stats.dreamEssence || 0) - (cost.dreamEssence || 0);
-    let rem = cost.gems || 0;
-    for (const key of ['ruby', 'sapphire', 'emerald'] as const) {
-      if (rem <= 0) break;
-      const take = Math.min(p.stats.gems[key], rem);
-      p.stats.gems[key] -= take;
-      rem -= take;
-    }
-    return true;
-  };
-
-  // Crafting Handlers
+  // Crafting & +Nv Upgrade Handlers
   const handleCraftSword = useCallback((sword: SwordItem) => {
     if (!engineRef.current) return;
     const p = engineRef.current.player;
-    if (!deductCraftCost(p, sword.craftCost)) return;
+    if (!deductForgeCostFromStats(p.stats, sword.craftCost)) return;
 
     p.stats.equippedSwordId = sword.id;
     if (!p.stats.unlockedWeapons.includes(sword.id)) p.stats.unlockedWeapons.push(sword.id);
     p.stats.itemsCrafted++;
     engineRef.current.emitQuestEvent('item_crafted', 1);
-    sound.playLevelUp();
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
+    sound.playCraftHammer();
     engineRef.current.particles.emitHitSparks(p.x, p.y, 16, sword.bladeColor);
     engineRef.current.addItemToInventory({
       id: `craft_${Date.now()}`,
@@ -835,10 +944,11 @@ export default function App() {
   const handleUpgradeAxe = useCallback((nextTier: AxeTier) => {
     if (!engineRef.current) return;
     const p = engineRef.current.player;
-    if (!deductCraftCost(p, { wood: nextTier.woodCost, ...nextTier.extraCost })) return;
+    if (!deductForgeCostFromStats(p.stats, { wood: nextTier.woodCost, ...nextTier.extraCost })) return;
     p.stats.axeTierIndex = nextTier.id;
     p.stats.itemsCrafted++;
     engineRef.current.emitQuestEvent('item_crafted', 1);
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
     sound.playLevelUp();
     setStats({ ...p.stats });
     persistState(p.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, engineRef.current.quests);
@@ -847,10 +957,11 @@ export default function App() {
   const handleUpgradePickaxe = useCallback((nextTier: PickaxeTier) => {
     if (!engineRef.current) return;
     const p = engineRef.current.player;
-    if (!deductCraftCost(p, nextTier.cost)) return;
+    if (!deductForgeCostFromStats(p.stats, nextTier.cost)) return;
     p.stats.pickaxeTierIndex = nextTier.id;
     p.stats.itemsCrafted++;
     engineRef.current.emitQuestEvent('item_crafted', 1);
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
     sound.playLevelUp();
     setStats({ ...p.stats });
     persistState(p.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, engineRef.current.quests);
@@ -859,11 +970,12 @@ export default function App() {
   const handleUpgradeFishingRod = useCallback((nextTier: FishingRodTier) => {
     if (!engineRef.current) return;
     const p = engineRef.current.player;
-    if (!deductCraftCost(p, nextTier.cost)) return;
+    if (!deductForgeCostFromStats(p.stats, nextTier.cost)) return;
     p.stats.hasFishingRod = true;
     p.stats.fishingRodTierIndex = nextTier.id;
     p.stats.itemsCrafted++;
     engineRef.current.emitQuestEvent('item_crafted', 1);
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
     sound.playLevelUp();
     showToast(`¡${nextTier.name} equipada!`);
     setStats({ ...p.stats });
@@ -875,10 +987,11 @@ export default function App() {
     const p = engineRef.current.player;
     const owned = p.stats.unlockedArmors.includes(armor.id);
     if (!owned) {
-      if (!deductCraftCost(p, armor.craftCost)) return;
+      if (!deductForgeCostFromStats(p.stats, armor.craftCost)) return;
       p.stats.unlockedArmors.push(armor.id);
       p.stats.itemsCrafted++;
       engineRef.current.emitQuestEvent('item_crafted', 1);
+      engineRef.current.emitPrologueEvent({ type: 'forge' });
       p.stats.maxHp += armor.bonusHp;
       p.stats.hp = Math.min(p.stats.maxHp, p.stats.hp + armor.bonusHp);
     }
@@ -892,10 +1005,11 @@ export default function App() {
   const handleCraftArtifact = useCallback((artifact: ArtifactItem) => {
     if (!engineRef.current) return;
     const p = engineRef.current.player;
-    if (!deductCraftCost(p, artifact.craftCost)) return;
+    if (!deductForgeCostFromStats(p.stats, artifact.craftCost)) return;
     p.stats.equippedArtifactId = artifact.id;
     p.stats.itemsCrafted++;
     engineRef.current.emitQuestEvent('item_crafted', 1);
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
     sound.playLevelUp();
     engineRef.current.addItemToInventory({
       id: `craft_art_${Date.now()}`,
@@ -911,6 +1025,50 @@ export default function App() {
     showToast(`¡${artifact.name} forjada y equipada!`);
     setStats({ ...p.stats });
     setInventory([...engineRef.current.inventory]);
+    persistState(p.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, engineRef.current.quests);
+  }, [mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState, showToast]);
+
+  const handleUpgradeGear = useCallback((kind: 'weapon' | 'armor', id: string) => {
+    if (!engineRef.current) return;
+    const p = engineRef.current.player;
+    if (kind === 'weapon') {
+      const sword = SWORDS_DATABASE.find((s) => s.id === id);
+      if (!sword || !p.stats.unlockedWeapons.includes(id)) return;
+      const curLv = p.stats.weaponUpgrades?.[id] || 0;
+      if (curLv >= MAX_GEAR_UPGRADE_LEVEL) return;
+      const cost = getGearUpgradeCost(sword.tier, curLv, 'weapon');
+      if (!deductForgeCostFromStats(p.stats, cost)) return;
+      p.stats.weaponUpgrades = { ...(p.stats.weaponUpgrades || {}), [id]: curLv + 1 };
+      p.stats.itemsCrafted++;
+      engineRef.current.emitQuestEvent('item_crafted', 1);
+      engineRef.current.emitPrologueEvent({ type: 'forge' });
+      sound.playLevelUp();
+      engineRef.current.particles.emitHitSparks(p.x, p.y, 18, '#22d3ee');
+      showToast(`¡${sword.name} mejorada a +${curLv + 1}!`);
+    } else {
+      const armorIdx = ARMORS_DATABASE.findIndex((a) => a.id === id);
+      const armor = armorIdx >= 0 ? ARMORS_DATABASE[armorIdx] : null;
+      if (!armor || !p.stats.unlockedArmors.includes(id)) return;
+      const curLv = p.stats.armorUpgrades?.[id] || 0;
+      if (curLv >= MAX_GEAR_UPGRADE_LEVEL) return;
+      const cost = getGearUpgradeCost(Math.max(2, armorIdx * 2 + 2), curLv, 'armor');
+      if (!deductForgeCostFromStats(p.stats, cost)) return;
+      const prevBonus = calculateArmorUpgradeBonus(curLv);
+      const nextBonus = calculateArmorUpgradeBonus(curLv + 1);
+      const hpGain = Math.round(armor.bonusHp * nextBonus.hpMult) - Math.round(armor.bonusHp * prevBonus.hpMult);
+      p.stats.armorUpgrades = { ...(p.stats.armorUpgrades || {}), [id]: curLv + 1 };
+      if (hpGain > 0) {
+        p.stats.maxHp += hpGain;
+        p.stats.hp = Math.min(p.stats.maxHp, p.stats.hp + hpGain);
+      }
+      p.stats.itemsCrafted++;
+      engineRef.current.emitQuestEvent('item_crafted', 1);
+      engineRef.current.emitPrologueEvent({ type: 'forge' });
+      sound.playLevelUp();
+      engineRef.current.particles.emitHitSparks(p.x, p.y, 18, '#38bdf8');
+      showToast(`¡${armor.name} mejorada a +${curLv + 1}!`);
+    }
+    setStats({ ...p.stats });
     persistState(p.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, engineRef.current.quests);
   }, [mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState, showToast]);
 
@@ -959,6 +1117,7 @@ export default function App() {
 
     p.stats.itemsCrafted++;
     engineRef.current.emitQuestEvent('item_crafted', 1);
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
     sound.playPickup();
     setStats({ ...p.stats });
     setInventory([...engineRef.current.inventory]);
@@ -1192,6 +1351,31 @@ export default function App() {
         </div>
       )}
 
+      {/* Locked Portal Minimum-Level Warning Banner */}
+      {portalLockWarning && (
+        <div
+          data-testid="portal-lock-warning"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-[65] w-[92vw] max-w-md bg-neutral-950 border-2 border-red-500 rounded-2xl p-3 shadow-2xl flex items-start gap-2.5 text-neutral-100"
+        >
+          <span className="text-xl shrink-0">🔒</span>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs sm:text-sm font-black text-red-400">
+              {portalLockWarning.realmName} · Nivel {portalLockWarning.minLevel} requerido
+            </div>
+            <p className="text-[11px] text-neutral-200 mt-0.5 leading-snug">
+              Tu nivel actual es <strong>Nv.{portalLockWarning.currentLevel}</strong>. {portalLockWarning.recommendedTip}
+            </p>
+          </div>
+          <button
+            onClick={() => setPortalLockWarning(null)}
+            className="text-neutral-400 hover:text-white font-black text-xs px-1 cursor-pointer shrink-0"
+            aria-label="Cerrar aviso de portal"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Landscape Low-Occlusion HUD */}
       {gameState === 'playing' && (
         <>
@@ -1218,14 +1402,20 @@ export default function App() {
             onTogglePause={handleTogglePause}
             onOpenProfile={() => setIsProfileOpen(true)}
             onOpenSettings={() => setIsSettingsOpen(true)}
-            onOpenInventory={() => setIsInventoryOpen(true)}
-            onOpenCrafting={() => setIsCraftingOpen(true)}
+            onOpenInventory={openInventoryModal}
+            onOpenCrafting={openCraftingModal}
             onOpenShop={() => setIsShopOpen(true)}
             onOpenGacha={() => setIsGachaOpen(true)}
             onOpenCharacter={() => setIsCharacterOpen(true)}
             onOpenMailbox={() => setIsMailboxOpen(true)}
             onOpenQuests={() => setIsQuestsOpen(true)}
-            onOpenMap={() => setIsMapOpen(true)}
+            onOpenMap={openMapModal}
+            onOpenGuide={() => {
+              sound.playUiClick();
+              setIsGuideOpen(true);
+            }}
+            isMusicMuted={isMusicMuted}
+            onToggleMusic={handleToggleMusic}
             onClearWaypoint={() => setWaypoint(null)}
             onTrackEventWaypoint={(evt) =>
               setWaypoint({
@@ -1254,8 +1444,8 @@ export default function App() {
             onIceShield={handleIceShield}
             whirlwindCooldownPercent={whirlwindCooldownPercent}
             magicCooldownPercent={magicCooldownPercent}
-            onOpenInventory={() => setIsInventoryOpen(true)}
-            onOpenCrafting={() => setIsCraftingOpen(true)}
+            onOpenInventory={openInventoryModal}
+            onOpenCrafting={openCraftingModal}
             layout={settings.controlsLayout}
             scale={settings.controlsScale}
             visible={settings.showTouchControls}
@@ -1267,6 +1457,21 @@ export default function App() {
             }}
             onResetLayout={handleResetControlsLayout}
           />
+
+          {stats.prologue && !stats.prologue.completed && !stats.prologue.skipped && (
+            <PrologueTracker
+              prologue={stats.prologue}
+              onOpenStory={() => setIsPrologueStoryOpen(true)}
+              onOpenGuide={() => {
+                sound.playUiClick();
+                setIsGuideOpen(true);
+              }}
+              onOpenCrafting={openCraftingModal}
+              onOpenInventory={openInventoryModal}
+              onOpenMap={openMapModal}
+              onSkip={handleSkipTutorial}
+            />
+          )}
         </>
       )}
 
@@ -1346,6 +1551,7 @@ export default function App() {
         onCraftArmor={handleCraftArmor}
         onCraftArtifact={handleCraftArtifact}
         onCraftPotion={handleCraftPotion}
+        onUpgradeGear={handleUpgradeGear}
       />
 
       {/* Quests, Daily/Weekly/Monthly, 4x20 Elemental Chains & Rank Modal */}
@@ -1406,6 +1612,12 @@ export default function App() {
         state={gameState}
         stats={stats}
         fallenInfo={fallenInfo}
+        isMusicMuted={isMusicMuted}
+        onToggleMusic={handleToggleMusic}
+        onOpenGuide={() => {
+          sound.playUiClick();
+          setIsGuideOpen(true);
+        }}
         onStart={handleStart}
         onChangeDifficulty={handleChangeDifficulty}
         onResume={handleTogglePause}
@@ -1413,6 +1625,40 @@ export default function App() {
         onRestart={handleRestart}
         onGoTitle={handleGoTitle}
       />
+
+      {/* Guide & Instructions Manual Modal */}
+      <GuideModal
+        isOpen={isGuideOpen}
+        onClose={() => setIsGuideOpen(false)}
+        stats={stats}
+        onOpenStory={() => {
+          setIsGuideOpen(false);
+          setIsPrologueStoryOpen(true);
+        }}
+        onRestartTutorial={handleRestartTutorial}
+        onSkipTutorial={handleSkipTutorial}
+      />
+
+      {/* Non-blocking Tutorial Spotlight (ONLY active during tutorial) */}
+      {gameState === 'playing' && stats.prologue && !isPrologueStoryOpen && !isGuideOpen && !isEditingControls && bootDone && !portalTransition && (
+        <TutorialSpotlight prologue={stats.prologue} enabled={true} />
+      )}
+
+      {/* Prologue Story Modal (Zar Du & 4 Elemental Rooms) */}
+      <PrologueStoryModal
+        isOpen={isPrologueStoryOpen}
+        onComplete={handleCompletePrologueStory}
+      />
+
+      {/* Thematic Portal Loading Screen */}
+      {portalTransition && (
+        <PortalLoadingOverlay transition={portalTransition} />
+      )}
+
+      {/* Startup Loading Screen */}
+      {!bootDone && (
+        <StartupLoadingScreen progress={bootProgress} stageLabel={bootStage} />
+      )}
     </main>
   );
 }

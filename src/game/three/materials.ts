@@ -48,35 +48,35 @@ export function createMaterialLibrary(
 
   const pineFoliage = track(
     new THREE.MeshStandardMaterial({
-      color: 0x1e6b38,
-      roughness: 0.85,
-      metalness: 0.02,
+      color: 0x1e6e3a,
+      roughness: 0.78,
+      metalness: 0.03,
       flatShading: true,
     })
   );
 
   const oakFoliage = track(
     new THREE.MeshStandardMaterial({
-      color: 0x2f853b,
-      roughness: 0.82,
-      metalness: 0.02,
+      color: 0x318c3c,
+      roughness: 0.75,
+      metalness: 0.03,
       flatShading: true,
     })
   );
 
   const ancientFoliage = track(
     new THREE.MeshStandardMaterial({
-      color: 0x194d2e,
-      roughness: 0.78,
-      metalness: 0.04,
+      color: 0x185232,
+      roughness: 0.7,
+      metalness: 0.06,
       flatShading: true,
     })
   );
 
   const foliageDark = track(
     new THREE.MeshStandardMaterial({
-      color: 0x143d22,
-      roughness: 0.9,
+      color: 0x133e23,
+      roughness: 0.86,
       metalness: 0.0,
       flatShading: true,
     })
@@ -84,30 +84,30 @@ export function createMaterialLibrary(
 
   const stumpTop = track(
     new THREE.MeshStandardMaterial({
-      color: 0xc29560,
-      roughness: 0.88,
+      color: 0xc89a63,
+      roughness: 0.84,
       metalness: 0.0,
     })
   );
 
   const stoneDark = track(
     new THREE.MeshStandardMaterial({
-      color: 0x565e6b,
+      color: 0x525a68,
       bumpMap: textures.stoneWall.bumpMap,
-      bumpScale: 0.05,
+      bumpScale: 0.08,
       roughness: 0.88,
-      metalness: 0.05,
+      metalness: 0.06,
       flatShading: true,
     })
   );
 
   const stoneLight = track(
     new THREE.MeshStandardMaterial({
-      color: 0x8d95a3,
+      color: 0x919aa9,
       bumpMap: textures.stoneWall.bumpMap,
-      bumpScale: 0.04,
-      roughness: 0.82,
-      metalness: 0.06,
+      bumpScale: 0.06,
+      roughness: 0.78,
+      metalness: 0.08,
       flatShading: true,
     })
   );
@@ -205,7 +205,7 @@ export function createMaterialLibrary(
       map: textures.contactShadow,
       transparent: true,
       depthWrite: false,
-      opacity: 0.6,
+      opacity: 0.72,
     })
   );
 

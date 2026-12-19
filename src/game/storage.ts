@@ -6,6 +6,8 @@ import {
 } from './types';
 import { SWORDS_DATABASE } from './rules';
 import { createInitialQuestsState, ensureQuestResets } from './quests';
+import { createInitialPrologueState } from './prologue';
+import { DEFAULT_STARTER_SKINS } from './skins';
 
 const SAVE_KEY = 'lumberjacks_quest_save_v4';
 
@@ -77,10 +79,22 @@ export function createInitialStats(): PlayerStats {
     magicEssence: 0,
     dreamEssence: 0,
     fish: 0,
+    diamonds: 0,
+    stars: 0,
+    bossDrops: {
+      magmaCore: 0,
+      emberScale: 0,
+      frostHeart: 0,
+      soulShard: 0,
+      voidCrystal: 0,
+    },
+    weaponUpgrades: {},
+    armorUpgrades: {},
+    prologue: createInitialPrologueState(),
     difficulty: 'normal',
     playerClass: 'lumberjack',
     unlockedClasses: ['lumberjack', 'dwarf', 'mage'],
-    unlockedSkins: ['classic'],
+    unlockedSkins: [...DEFAULT_STARTER_SKINS],
     unlockedWeapons: ['sword_wood'],
     unlockedArmors: [],
     unlockedAchievements: [],
@@ -237,9 +251,32 @@ export function loadGame(): SaveData {
             emerald: data.stats.gems?.emerald ?? 0
           },
           dreamEssence: data.stats.dreamEssence ?? 0,
+          diamonds: data.stats.diamonds ?? 0,
+          stars: data.stats.stars ?? 0,
+          bossDrops: {
+            magmaCore: data.stats.bossDrops?.magmaCore ?? 0,
+            emberScale: data.stats.bossDrops?.emberScale ?? 0,
+            frostHeart: data.stats.bossDrops?.frostHeart ?? 0,
+            soulShard: data.stats.bossDrops?.soulShard ?? 0,
+            voidCrystal: data.stats.bossDrops?.voidCrystal ?? 0,
+          },
+          weaponUpgrades: data.stats.weaponUpgrades || {},
+          armorUpgrades: data.stats.armorUpgrades || {},
+          prologue: {
+            ...createInitialPrologueState(),
+            ...(data.stats.prologue || {}),
+            storySeen:
+              data.stats.prologue?.storySeen ??
+              ((data.stats.level ?? 1) > 1 || (data.stats.enemiesDefeated ?? 0) >= 2),
+          },
           difficulty: data.stats.difficulty || 'normal',
           unlockedClasses: data.stats.unlockedClasses || ['lumberjack', 'dwarf', 'mage'],
-          unlockedSkins: data.stats.unlockedSkins || ['classic'],
+          unlockedSkins: Array.from(
+            new Set([
+              ...DEFAULT_STARTER_SKINS,
+              ...(Array.isArray(data.stats.unlockedSkins) ? data.stats.unlockedSkins : []),
+            ])
+          ),
           unlockedWeapons: data.stats.unlockedWeapons || ['sword_wood'],
           unlockedArmors: data.stats.unlockedArmors || [],
           unlockedAchievements: data.stats.unlockedAchievements || [],

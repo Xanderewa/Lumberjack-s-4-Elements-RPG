@@ -28,6 +28,7 @@ import {
   worldToShyChunk,
 } from './shyWuZar';
 import { INTELLECTUAL_NPCS } from './events';
+import { PORTAL_MIN_LEVELS } from './prologue';
 
 export const TILE_SIZE = 48;
 export const GRID_COUNT = 25;
@@ -60,7 +61,7 @@ export const OVERWORLD_NPCS: NpcEntity[] = [
   {
     id: 'npc_aurelio',
     name: 'Archimago Aurelio',
-    title: 'Sabio del Valle Esmeralda',
+    title: 'Guía de Zar Du',
     kind: 'old_wizard',
     realm: 'overworld',
     x: 9.8 * TILE_SIZE,
@@ -68,14 +69,14 @@ export const OVERWORLD_NPCS: NpcEntity[] = [
     color: '#4338ca',
     accentColor: '#facc15',
     icon: '🧙‍♂️',
-    greeting: '¡Saludos, joven héroe! Los 4 elementos se agitan bajo tierra y sus cámaras ahora descienden 5 escalones.',
+    greeting: '¡Bienvenido a Zar Du, viajero! Las 4 salas elementales sellan su entrada hasta que alcances el nivel mínimo exigido.',
     lore: [
-      'Cada mazmorra elemental esconde un camino de 5 niveles descendentes hasta el Subterráneo Final.',
-      'Completa las 20 misiones de un elemento en tu Tablero [J] para forjar su Arma Legendaria y ganar el Logro MAX.',
-      'Al norte del camino de piedra se ha abierto el Portal del Reino de la Imaginación.'
+      'Recolecta madera y piedra, mejora tu equipo en La Forja (+1 a +10) y derrota enemigos antes de desafiar la Mina (Nv.2) o Lava (Nv.3).',
+      'Sellos de las 4 Salas: Lava Nv.3 · Fuego Nv.6 · Hielo Nv.10 · Infernal Nv.15. Cada una guarda 5 escalones descendentes.',
+      'Reúne diamantes, estrellas y núcleos de jefes para forjar armas legendarias y reliquias en Zar Du.'
     ],
     advice: 'Si el jefe resulta demasiado duro, ajusta la dificultad (Débil / Normal / Extremo) en Pausa [Esc].',
-    blessingLabel: 'Recibir Bendición Arcana (+80 XP, +5 Esencia)',
+    blessingLabel: 'Recibir Bendición de Zar Du (+80 XP, +5 Esencia)',
     blessingReward: { xp: 80, essence: 5, healFull: true }
   },
   {
@@ -214,10 +215,10 @@ export class WorldManager {
         targetY: 18.5 * TILE_SIZE,
         color: '#f97316',
         theme: '5 Escalones · Magma & Rocas Fundidas',
-        difficulty: 'Nivel rec. 1+',
+        difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.lava}`,
         icon: '🌋',
         bossName: 'Gólem de Magma Ancestral',
-        recommendedLevel: 1
+        recommendedLevel: PORTAL_MIN_LEVELS.lava
       },
       {
         id: 'fire',
@@ -228,10 +229,10 @@ export class WorldManager {
         targetY: 18.5 * TILE_SIZE,
         color: '#dc2626',
         theme: '5 Escalones · Llamas & Brujas de Ceniza',
-        difficulty: 'Nivel rec. 4+',
+        difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.fire}`,
         icon: '🔥',
         bossName: 'Draco Ígneo Volcánico',
-        recommendedLevel: 4
+        recommendedLevel: PORTAL_MIN_LEVELS.fire
       },
       {
         id: 'ice',
@@ -242,10 +243,10 @@ export class WorldManager {
         targetY: 18.5 * TILE_SIZE,
         color: '#06b6d4',
         theme: '5 Escalones · Cripta Helada',
-        difficulty: 'Nivel rec. 8+',
+        difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.ice}`,
         icon: '❄️',
         bossName: 'Yeti de la Ventisca',
-        recommendedLevel: 8
+        recommendedLevel: PORTAL_MIN_LEVELS.ice
       },
       {
         id: 'infernal',
@@ -256,10 +257,10 @@ export class WorldManager {
         targetY: 18.5 * TILE_SIZE,
         color: '#9333ea',
         theme: '5 Escalones · Abismo & Rey Liche',
-        difficulty: 'Nivel rec. 12+',
+        difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.infernal}`,
         icon: '😈',
         bossName: 'El Rey Liche',
-        recommendedLevel: 12
+        recommendedLevel: PORTAL_MIN_LEVELS.infernal
       },
       {
         id: 'imagination',
@@ -270,10 +271,10 @@ export class WorldManager {
         targetY: 19 * TILE_SIZE,
         color: '#ec4899',
         theme: 'Criaturas Místicas, Magos y Héroes Caídos',
-        difficulty: 'Reino Especial',
+        difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.imagination}`,
         icon: '🌈',
         bossName: 'Quimera Prismática',
-        recommendedLevel: 5
+        recommendedLevel: PORTAL_MIN_LEVELS.imagination
       },
       {
         id: 'infernal_lands',
@@ -284,10 +285,10 @@ export class WorldManager {
         targetY: INFERNAL_CHUNK_SIZE / 2,
         color: '#ff4500',
         theme: 'Mapa Extenso por Chunks · Castillos, Aldeas y Dragones',
-        difficulty: 'Mundo Abierto',
+        difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.infernal_lands}`,
         icon: '🔥',
         bossName: 'Dragón Infernal',
-        recommendedLevel: 6
+        recommendedLevel: PORTAL_MIN_LEVELS.infernal_lands
       }
     ];
 

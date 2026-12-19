@@ -97,9 +97,11 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 (slot.type === 'artifact' && slot.itemId === stats.equippedArtifactId)
               );
 
+              const firstSwordIdx = inventory.findIndex((s) => s?.type === 'sword');
               return (
                 <button
                   key={idx}
+                  data-tutorial-target={idx === firstSwordIdx ? 'sword-slot-btn' : undefined}
                   onClick={() => setSelectedIdx(idx)}
                   className={`relative aspect-square rounded-xl border flex flex-col items-center justify-center transition-all ${
                     isSelected
@@ -165,9 +167,10 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 <div className="space-y-2 pt-2">
                   {selectedItem.type === 'sword' && (
                     <button
+                      data-tutorial-target="equip-sword-btn"
                       onClick={() => {
                         onEquipSword(selectedItem.itemId);
-                        sound.playAxeSwing();
+                        sound.playEquip();
                       }}
                       className="w-full py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer"
                     >

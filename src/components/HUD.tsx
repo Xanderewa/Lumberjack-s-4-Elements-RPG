@@ -60,6 +60,9 @@ interface HUDProps {
   onOpenMailbox: () => void;
   onOpenQuests: () => void;
   onOpenMap: () => void;
+  onOpenGuide?: () => void;
+  isMusicMuted?: boolean;
+  onToggleMusic?: () => void;
   onClearWaypoint?: () => void;
   onTrackEventWaypoint?: (evt: WorldEventState) => void;
   onEnterInfernalLands?: () => void;
@@ -105,6 +108,9 @@ export const HUD: React.FC<HUDProps> = ({
   onOpenMailbox,
   onOpenQuests,
   onOpenMap,
+  onOpenGuide,
+  isMusicMuted = false,
+  onToggleMusic,
   onClearWaypoint,
   onTrackEventWaypoint,
   onEnterInfernalLands,
@@ -152,7 +158,7 @@ export const HUD: React.FC<HUDProps> = ({
       case 'castle_interior': return { name: 'Palacio Imperial Shy Wu Zar', icon: '🏯', color: 'text-amber-300' };
       case 'house_interior': return { name: 'Interior de Casa', icon: '🏠', color: 'text-amber-200' };
       case 'cosmic_void': return { name: 'Vacío Cósmico', icon: '🌌', color: 'text-fuchsia-300' };
-      default: return { name: 'Shy Wu Zar · Aldea Esmeralda', icon: '🏡', color: 'text-emerald-400' };
+      default: return { name: 'Zar Du · Aldea Esmeralda', icon: '🏡', color: 'text-emerald-400' };
     }
   };
 
@@ -456,6 +462,26 @@ export const HUD: React.FC<HUDProps> = ({
               >
                 🏪
               </button>
+              {onOpenGuide && (
+                <button
+                  onClick={onOpenGuide}
+                  className="w-8 h-8 rounded-xl bg-sky-950 border border-sky-500/80 flex items-center justify-center text-sky-200 hover:bg-sky-900 cursor-pointer text-sm shadow"
+                  title="Guía e Instrucciones"
+                  aria-label="Abrir Guía e Instrucciones"
+                >
+                  📘
+                </button>
+              )}
+              {onToggleMusic && (
+                <button
+                  onClick={onToggleMusic}
+                  className="w-8 h-8 rounded-xl bg-neutral-900 border border-emerald-600/70 flex items-center justify-center text-emerald-200 hover:bg-neutral-800 cursor-pointer text-sm shadow"
+                  title={isMusicMuted ? 'Activar música' : 'Silenciar música'}
+                  aria-label={isMusicMuted ? 'Activar música' : 'Silenciar música'}
+                >
+                  {isMusicMuted ? '🔇' : '🎵'}
+                </button>
+              )}
               <button
                 onClick={onOpenSettings}
                 className="w-8 h-8 rounded-xl bg-neutral-900 border border-amber-500/60 flex items-center justify-center text-amber-200 hover:bg-neutral-800 cursor-pointer text-sm shadow"
@@ -490,12 +516,18 @@ export const HUD: React.FC<HUDProps> = ({
               <span className="hidden md:inline-block bg-neutral-900 border border-neutral-700 px-1.5 py-0.5 rounded-lg text-pink-400 font-mono text-[10px] tabular-nums">
                 💎{stats.gems.ruby + stats.gems.sapphire + stats.gems.emerald}
               </span>
+              <span className="bg-cyan-950/90 border border-cyan-700/60 px-1.5 py-0.5 rounded-lg text-cyan-300 font-mono font-bold text-[10px] tabular-nums">
+                💠{stats.diamonds || 0}
+              </span>
+              <span className="bg-amber-950/90 border border-amber-600/60 px-1.5 py-0.5 rounded-lg text-amber-200 font-mono font-bold text-[10px] tabular-nums">
+                ⭐{stats.stars || 0}
+              </span>
               <span className="hidden md:inline-block bg-neutral-900 border border-neutral-700 px-1.5 py-0.5 rounded-lg text-purple-300 font-mono text-[10px] tabular-nums">
                 ✨{stats.magicEssence}
               </span>
             </div>
 
-            <div className="mt-0.5">
+            <div className="mt-0.5" data-tutorial-target="minimap-btn">
               <Minimap
                 playerPos={playerPos}
                 currentDungeon={currentDungeon}

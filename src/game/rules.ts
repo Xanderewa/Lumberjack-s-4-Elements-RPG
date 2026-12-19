@@ -13,6 +13,10 @@ import {
 } from './types';
 import { DIFFICULTY_PROFILES } from './quests';
 import { getCompanionBonuses } from './gacha';
+import {
+  calculateArmorUpgradeBonus,
+  calculateWeaponUpgradeBonus,
+} from './prologue';
 
 // Extended Swords Database: 10 Core Tiers + 4 Legendary Elemental Weapons (+ 1 Secret Imagination Blade = 15!)
 export const SWORDS_DATABASE: SwordItem[] = [
@@ -98,7 +102,7 @@ export const SWORDS_DATABASE: SwordItem[] = [
     glowColor: 'rgba(103, 232, 249, 0.6)',
     description: 'Filo cristalino indestructible capaz de quebrar escamas de dragón.',
     sellPrice: 280,
-    craftCost: { wood: 30, iron: 20, gems: 8 }
+    craftCost: { wood: 30, iron: 20, gems: 8, diamonds: 2 }
   },
   {
     id: 'sword_ruby',
@@ -175,7 +179,7 @@ export const SWORDS_DATABASE: SwordItem[] = [
     description: 'Arma legendaria de Lava. Recompensa MAX 20/20 de las misiones de Lava.',
     sellPrice: 2500,
     unlockAchievementId: 'ach_max_lava',
-    craftCost: { stone: 120, iron: 80, gems: 45, essence: 25 }
+    craftCost: { stone: 120, iron: 80, gems: 45, essence: 25, diamonds: 6, stars: 8, bossDrop: { key: 'magmaCore', count: 3 } }
   },
   {
     id: 'legendary_fire',
@@ -195,7 +199,7 @@ export const SWORDS_DATABASE: SwordItem[] = [
     description: 'Arma legendaria de Fuego. Recompensa MAX 20/20 de las misiones de Fuego.',
     sellPrice: 2800,
     unlockAchievementId: 'ach_max_fire',
-    craftCost: { wood: 140, iron: 90, gems: 50, essence: 30 }
+    craftCost: { wood: 140, iron: 90, gems: 50, essence: 30, diamonds: 7, stars: 9, bossDrop: { key: 'emberScale', count: 3 } }
   },
   {
     id: 'legendary_ice',
@@ -215,7 +219,7 @@ export const SWORDS_DATABASE: SwordItem[] = [
     description: 'Arma legendaria de Hielo. Recompensa MAX 20/20 de las misiones de Hielo.',
     sellPrice: 3200,
     unlockAchievementId: 'ach_max_ice',
-    craftCost: { iron: 100, gems: 55, essence: 35, dreamEssence: 12 }
+    craftCost: { iron: 100, gems: 55, essence: 35, dreamEssence: 12, diamonds: 8, stars: 10, bossDrop: { key: 'frostHeart', count: 3 } }
   },
   {
     id: 'legendary_infernal',
@@ -236,7 +240,7 @@ export const SWORDS_DATABASE: SwordItem[] = [
     description: 'Arma legendaria Infernal. Recompensa MAX 20/20 de las misiones Infernales.',
     sellPrice: 4000,
     unlockAchievementId: 'ach_max_infernal',
-    craftCost: { iron: 120, gems: 70, essence: 45, dreamEssence: 20 }
+    craftCost: { iron: 120, gems: 70, essence: 45, dreamEssence: 20, diamonds: 10, stars: 12, bossDrop: { key: 'soulShard', count: 3 } }
   },
   {
     id: 'sword_imagination',
@@ -256,7 +260,7 @@ export const SWORDS_DATABASE: SwordItem[] = [
     lifeSteal: 0.06,
     description: 'Reliquia suprema forjada únicamente con Esencia de Sueños del Reino de la Imaginación.',
     sellPrice: 5000,
-    craftCost: { gems: 80, essence: 50, dreamEssence: 35 }
+    craftCost: { gems: 80, essence: 50, dreamEssence: 35, diamonds: 12, stars: 15, bossDrop: { key: 'voidCrystal', count: 3 } }
   }
 ];
 
@@ -491,7 +495,7 @@ export const ARMORS_DATABASE: ArmorItem[] = [
     icon: '🌋',
     element: 'lava',
     description: 'Reduce el daño en 25%, +90 HP e inmunidad parcial a magma.',
-    craftCost: { iron: 35, stone: 50, gems: 10, essence: 6 }
+    craftCost: { iron: 35, stone: 50, gems: 10, essence: 6, diamonds: 2, bossDrop: { key: 'magmaCore', count: 1 } }
   },
   {
     id: 'armor_ice',
@@ -503,7 +507,7 @@ export const ARMORS_DATABASE: ArmorItem[] = [
     icon: '❄️',
     element: 'ice',
     description: 'Reduce el daño en 30%, +130 HP y tracción en hielo.',
-    craftCost: { iron: 45, gems: 18, essence: 10 }
+    craftCost: { iron: 45, gems: 18, essence: 10, diamonds: 4, stars: 3, bossDrop: { key: 'frostHeart', count: 1 } }
   },
   {
     id: 'armor_infernal',
@@ -515,7 +519,7 @@ export const ARMORS_DATABASE: ArmorItem[] = [
     icon: '😈',
     element: 'infernal',
     description: 'Reduce el daño en 36% y otorga +180 HP máximo.',
-    craftCost: { iron: 65, gems: 28, essence: 18 }
+    craftCost: { iron: 65, gems: 28, essence: 18, diamonds: 6, stars: 5, bossDrop: { key: 'soulShard', count: 2 } }
   },
   {
     id: 'armor_imagination',
@@ -527,7 +531,7 @@ export const ARMORS_DATABASE: ArmorItem[] = [
     icon: '🌈',
     element: 'imagination',
     description: 'Armadura suprema: -44% daño recibido y +250 HP máximo.',
-    craftCost: { gems: 40, essence: 25, dreamEssence: 18 }
+    craftCost: { gems: 40, essence: 25, dreamEssence: 18, diamonds: 8, stars: 8, bossDrop: { key: 'voidCrystal', count: 2 } }
   }
 ];
 
@@ -592,7 +596,7 @@ export const ARTIFACTS_DATABASE: Record<ArtifactId, ArtifactItem> = {
     lavaImmunity: true,
     bonusDamagePct: 0.18,
     hpRegen: 3,
-    craftCost: { stone: 90, gems: 18, essence: 14 }
+    craftCost: { stone: 90, gems: 18, essence: 14, diamonds: 3, stars: 3, bossDrop: { key: 'magmaCore', count: 2 } }
   },
   ice_heart: {
     id: 'ice_heart',
@@ -602,7 +606,7 @@ export const ARTIFACTS_DATABASE: Record<ArtifactId, ArtifactItem> = {
     iceTraction: true,
     bonusCrit: 0.12,
     damageReduction: 0.12,
-    craftCost: { iron: 40, gems: 18, essence: 14 }
+    craftCost: { iron: 40, gems: 18, essence: 14, diamonds: 4, stars: 4, bossDrop: { key: 'frostHeart', count: 2 } }
   },
   soul_lantern: {
     id: 'soul_lantern',
@@ -612,7 +616,7 @@ export const ARTIFACTS_DATABASE: Record<ArtifactId, ArtifactItem> = {
     bonusDamagePct: 0.20,
     hpRegen: 6,
     manaRegen: 10,
-    craftCost: { iron: 45, gems: 22, essence: 20 }
+    craftCost: { iron: 45, gems: 22, essence: 20, diamonds: 5, stars: 6, bossDrop: { key: 'soulShard', count: 2 } }
   },
   dream_crown: {
     id: 'dream_crown',
@@ -622,7 +626,7 @@ export const ARTIFACTS_DATABASE: Record<ArtifactId, ArtifactItem> = {
     bonusDamagePct: 0.25,
     bonusCrit: 0.15,
     bonusSpeed: 30,
-    craftCost: { gems: 25, essence: 18, dreamEssence: 14 }
+    craftCost: { gems: 25, essence: 18, dreamEssence: 14, diamonds: 6, stars: 8, bossDrop: { key: 'voidCrystal', count: 2 } }
   }
 };
 
@@ -801,7 +805,7 @@ export function allocateStat(
   return next;
 }
 
-// Attack Damage calculation including Sword + Legendary Passives + Artifact + Companion + Fuerza + Crits
+// Attack Damage calculation including Sword + Forge Upgrade (+Nv) + Legendary Passives + Artifact + Companion + Fuerza + Crits
 export function calculatePlayerDamage(
   swordId: string,
   stats: PlayerStats,
@@ -809,10 +813,12 @@ export function calculatePlayerDamage(
   targetIsBoss: boolean = false
 ): { damage: number; isCrit: boolean; lifeStealHeal: number; passiveEffect?: SwordItem['passiveEffect'] } {
   const sword = SWORDS_DATABASE.find(s => s.id === swordId) || SWORDS_DATABASE[0];
+  const upgradeLv = stats.weaponUpgrades?.[sword.id] || 0;
+  const upgradeBonus = calculateWeaponUpgradeBonus(upgradeLv);
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
   const compBonus = getCompanionBonuses(stats);
   const fuerzaBonus = stats.fuerza * 4;
-  let baseDmg = sword.damage + fuerzaBonus;
+  let baseDmg = sword.damage * upgradeBonus.damageMult + fuerzaBonus;
 
   if (art?.bonusDamagePct) {
     baseDmg *= 1 + art.bonusDamagePct;
@@ -827,7 +833,10 @@ export function calculatePlayerDamage(
     baseDmg *= 0.75;
   }
 
-  const totalCritChance = Math.min(0.85, sword.critChance + stats.agilidad * 0.015 + (art?.bonusCrit ?? 0) + compBonus.critPct);
+  const totalCritChance = Math.min(
+    0.85,
+    sword.critChance + upgradeBonus.bonusCrit + stats.agilidad * 0.015 + (art?.bonusCrit ?? 0) + compBonus.critPct
+  );
   const isCrit = Math.random() < totalCritChance;
 
   let finalDmg = isCrit ? Math.round(baseDmg * 2.0) : Math.round(baseDmg);
@@ -858,11 +867,68 @@ export function calculateMiningPower(stats: PlayerStats): number {
   return Math.round((pick.miningPower + stats.fuerza * 2.5) * classProf.miningMod);
 }
 
-// Total defense reduction from armor + artifact
+// Total defense reduction from armor + armor upgrade (+Nv) + artifact
 export function calculateDefenseReduction(stats: PlayerStats): number {
   const armor = stats.equippedArmorId ? ARMORS_DATABASE.find(a => a.id === stats.equippedArmorId) : null;
+  const armorUpgradeLv = armor ? (stats.armorUpgrades?.[armor.id] || 0) : 0;
+  const armorUpgradeBonus = calculateArmorUpgradeBonus(armorUpgradeLv);
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
-  return Math.min(0.7, (armor?.defense ?? 0) + (art?.damageReduction ?? 0));
+  return Math.min(0.75, (armor?.defense ?? 0) + armorUpgradeBonus.bonusDefense + (art?.damageReduction ?? 0));
+}
+
+export interface ExtendedForgeCost {
+  wood?: number;
+  stone?: number;
+  iron?: number;
+  gold?: number;
+  gems?: number;
+  essence?: number;
+  dreamEssence?: number;
+  diamonds?: number;
+  stars?: number;
+  bossDrop?: { key: keyof PlayerStats['bossDrops']; count: number };
+}
+
+export function canAffordForgeCost(stats: PlayerStats, cost?: ExtendedForgeCost): boolean {
+  if (!cost) return false;
+  const totalGems = stats.gems.ruby + stats.gems.sapphire + stats.gems.emerald;
+  if (stats.wood < (cost.wood || 0)) return false;
+  if (stats.stone < (cost.stone || 0)) return false;
+  if (stats.iron < (cost.iron || 0)) return false;
+  if (stats.gold < (cost.gold || 0)) return false;
+  if (totalGems < (cost.gems || 0)) return false;
+  if (stats.magicEssence < (cost.essence || 0)) return false;
+  if ((stats.dreamEssence || 0) < (cost.dreamEssence || 0)) return false;
+  if ((stats.diamonds || 0) < (cost.diamonds || 0)) return false;
+  if ((stats.stars || 0) < (cost.stars || 0)) return false;
+  if (cost.bossDrop && (stats.bossDrops?.[cost.bossDrop.key] || 0) < cost.bossDrop.count) return false;
+  return true;
+}
+
+export function deductForgeCostFromStats(stats: PlayerStats, cost?: ExtendedForgeCost): boolean {
+  if (!canAffordForgeCost(stats, cost) || !cost) return false;
+  stats.wood -= cost.wood || 0;
+  stats.stone -= cost.stone || 0;
+  stats.iron -= cost.iron || 0;
+  stats.gold -= cost.gold || 0;
+  stats.magicEssence -= cost.essence || 0;
+  stats.dreamEssence = (stats.dreamEssence || 0) - (cost.dreamEssence || 0);
+  stats.diamonds = (stats.diamonds || 0) - (cost.diamonds || 0);
+  stats.stars = (stats.stars || 0) - (cost.stars || 0);
+  if (cost.bossDrop) {
+    stats.bossDrops = {
+      ...stats.bossDrops,
+      [cost.bossDrop.key]: Math.max(0, (stats.bossDrops?.[cost.bossDrop.key] || 0) - cost.bossDrop.count),
+    };
+  }
+  let rem = cost.gems || 0;
+  for (const key of ['ruby', 'sapphire', 'emerald'] as const) {
+    if (rem <= 0) break;
+    const take = Math.min(stats.gems[key], rem);
+    stats.gems[key] -= take;
+    rem -= take;
+  }
+  return true;
 }
 
 // Roguelite Death Penalty Calculation: loses 20% gold and 10% xp, respawns with 50% HP
@@ -942,15 +1008,15 @@ export function getOreDrops(
     case 'iron':
       return { stone: Math.round(3 * mult), iron: Math.round(2 * mult), goldOre: 0, gold: 8, xp: 25 };
     case 'gold':
-      return { stone: Math.round(2 * mult), iron: 0, goldOre: Math.round(2 * mult), gold: 25, xp: 45 };
+      return { stone: Math.round(2 * mult), iron: 0, goldOre: Math.round(2 * mult), gold: 25, xp: 45, stars: 1 };
     case 'ruby':
-      return { stone: Math.round(2 * mult), ruby: 1, gold: 40, xp: 70 };
+      return { stone: Math.round(2 * mult), ruby: 1, diamonds: 1, gold: 40, xp: 70 };
     case 'sapphire':
-      return { stone: Math.round(2 * mult), sapphire: 1, gold: 40, xp: 70 };
+      return { stone: Math.round(2 * mult), sapphire: 1, diamonds: 1, gold: 40, xp: 70 };
     case 'emerald':
-      return { stone: Math.round(2 * mult), emerald: 1, gold: 40, xp: 70 };
+      return { stone: Math.round(2 * mult), emerald: 1, diamonds: 1, gold: 40, xp: 70 };
     case 'dream_crystal':
-      return { stone: Math.round(1 * mult), dreamEssence: Math.max(1, Math.round(2 * mult)), gold: 55, xp: 90 };
+      return { stone: Math.round(1 * mult), dreamEssence: Math.max(1, Math.round(2 * mult)), diamonds: 1, stars: 2, gold: 55, xp: 90 };
     case 'rock':
     default:
       return { stone: Math.round(4 * mult), iron: 0, goldOre: 0, gold: 3, xp: 12 };
