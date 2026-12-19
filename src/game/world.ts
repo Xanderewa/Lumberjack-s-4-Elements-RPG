@@ -29,6 +29,8 @@ import {
 } from './shyWuZar';
 import { INTELLECTUAL_NPCS } from './events';
 import { PORTAL_MIN_LEVELS } from './prologue';
+import { BASE_WORLD_WIDTH } from './survivalBase';
+import type { RegionalBreakableWall, RegionalWorldBlueprint } from './regionalWorld';
 
 export const TILE_SIZE = 48;
 export const GRID_COUNT = 25;
@@ -167,6 +169,9 @@ export class WorldManager {
   public castleName: string = 'Palacio Imperial Shy Wu Zar';
   public currentHouseName: string = 'Casa de Shy Wu Zar';
   public savedOverworldReturnPos: { x: number; y: number } = { x: 600, y: 600 };
+  public baseExitGate: { x: number; y: number } = { x: 15 * TILE_SIZE, y: 28.2 * TILE_SIZE };
+  public currentRegionalBlueprint: RegionalWorldBlueprint | null = null;
+  public activeRaiderWalls: RegionalBreakableWall[] = [];
 
   constructor(openedChestIds: number[] = []) {
     this.initOverworld(openedChestIds);
@@ -180,6 +185,8 @@ export class WorldManager {
     this.currentDungeonId = 'overworld';
     this.currentFloor = 1;
     this.currentDungeonRoom = null;
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
     this.trees = [];
     this.rocks = [];
     this.oreVeins = [];
@@ -408,6 +415,8 @@ export class WorldManager {
   ): DungeonRoom | null {
     this.currentDungeonId = dungeonId;
     this.currentFloor = Math.max(1, Math.min(5, floor));
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
     this.chests = [];
     this.oreVeins = [];
     this.npcs = [];
@@ -806,6 +815,8 @@ export class WorldManager {
     this.currentDungeonId = 'infernal_lands';
     this.currentFloor = 1;
     this.currentDungeonRoom = null;
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
     this.trees = [];
     this.rocks = [];
     this.oreVeins = [];
@@ -898,6 +909,8 @@ export class WorldManager {
   public enterCastleInterior(castleName = 'Palacio Imperial Shy Wu Zar', openedChestIds: number[] = []): DungeonRoom {
     this.currentDungeonId = 'castle_interior';
     this.currentFloor = 1;
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
     this.castleName = castleName;
     this.trees = [];
     this.rocks = [];
@@ -974,6 +987,8 @@ export class WorldManager {
   public enterHouseInterior(houseProp: ShyProp, openedChestIds: number[] = []): DungeonRoom {
     this.currentDungeonId = 'house_interior';
     this.currentFloor = 1;
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
     this.currentHouseName = houseProp.label || 'Casa de Shy Wu Zar';
     this.savedOverworldReturnPos = {
       x: houseProp.x,
@@ -1036,6 +1051,8 @@ export class WorldManager {
   public enterCosmicVoid(difficulty: DifficultyMode = 'normal', openedChestIds: number[] = []): DungeonRoom {
     this.currentDungeonId = 'cosmic_void';
     this.currentFloor = 1;
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
     this.trees = [];
     this.rocks = [];
     this.oreVeins = [];
@@ -1101,6 +1118,172 @@ export class WorldManager {
       exitPortal: { x: 12.5 * TILE_SIZE, y: 21.5 * TILE_SIZE },
     };
     return this.currentDungeonRoom;
+  }
+
+  public enterSurvivalBase() {
+    this.currentDungeonId = 'survival_base';
+    this.currentFloor = 1;
+    this.currentDungeonRoom = null;
+    this.currentRegionalBlueprint = null;
+    this.activeRaiderWalls = [];
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.chests = [];
+    this.npcs = [];
+    this.waterPond = null;
+    this.portals = [];
+    this.loadedInfernalChunks.clear();
+    this.loadedShyChunks.clear();
+    this.baseExitGate = { x: 15 * TILE_SIZE, y: 28.2 * TILE_SIZE };
+
+    // Perimeter resource ring inside the 30x30 clearing (leaves central plot [5..25] unobstructed)
+    const perimeterTrees: Array<[number, number, 'pine' | 'oak']> = [
+      [2.5, 2.5, 'pine'], [6.5, 2.0, 'oak'], [23.5, 2.2, 'oak'], [27.5, 3.0, 'pine'],
+      [2.0, 10.5, 'pine'], [27.8, 11.2, 'oak'], [2.2, 20.5, 'oak'], [27.6, 21.0, 'pine'],
+      [3.5, 27.2, 'pine'], [26.2, 27.2, 'oak'],
+    ];
+    perimeterTrees.forEach(([gx, gy, tType], i) => {
+      const hp = tType === 'oak' ? 50 : 32;
+      this.trees.push(new Tree({
+        id: 81000 + i,
+        x: gx * TILE_SIZE,
+        y: gy * TILE_SIZE,
+        hp,
+        maxHp: hp,
+        woodYield: tType === 'oak' ? 8 : 5,
+        type: tType,
+        respawnTimer: 0,
+        maxRespawnTimer: 26,
+        shakeTime: 0,
+      }));
+    });
+
+    const perimeterOres: Array<[number, number, 'rock' | 'coal' | 'iron']> = [
+      [3.2, 6.2, 'rock'], [26.8, 6.5, 'coal'],
+      [2.6, 15.2, 'coal'], [27.4, 15.6, 'iron'],
+      [3.0, 24.0, 'rock'], [27.0, 24.2, 'rock'],
+    ];
+    perimeterOres.forEach(([gx, gy, oType], i) => {
+      const hp = oType === 'iron' ? 55 : oType === 'coal' ? 42 : 32;
+      this.oreVeins.push(new OreVein({
+        id: 82000 + i,
+        x: gx * TILE_SIZE,
+        y: gy * TILE_SIZE,
+        radius: 17,
+        type: oType,
+        hp,
+        maxHp: hp,
+        color: oType === 'coal' ? '#334155' : oType === 'iron' ? '#cbd5e1' : '#64748b',
+        sparkleTimer: 0,
+      }));
+    });
+
+    // Keep plot bounds well-defined
+    void BASE_WORLD_WIDTH;
+  }
+
+  public enterRegionalZone(blueprint: RegionalWorldBlueprint, _difficulty: DifficultyMode = 'normal') {
+    this.currentDungeonId = 'regional_zone';
+    this.currentFloor = 1;
+    this.currentDungeonRoom = null;
+    this.currentRegionalBlueprint = blueprint;
+    this.activeRaiderWalls = blueprint.raiderWalls.map((w) => ({ ...w }));
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.chests = [];
+    this.npcs = [];
+    this.waterPond = null;
+    this.portals = [];
+    this.loadedInfernalChunks.clear();
+    this.loadedShyChunks.clear();
+
+    blueprint.trees.forEach((tr, idx) => {
+      const hp = tr.kind === 'mystic' ? 75 : tr.kind === 'autumn' ? 55 : tr.kind === 'oak' ? 50 : 32;
+      this.trees.push(new Tree({
+        id: 710000 + idx,
+        x: tr.x,
+        y: tr.y,
+        hp,
+        maxHp: hp,
+        woodYield: tr.kind === 'mystic' ? 14 : tr.kind === 'oak' ? 8 : 5,
+        type: tr.kind,
+        respawnTimer: 0,
+        maxRespawnTimer: 35,
+        shakeTime: 0,
+      }));
+    });
+
+    blueprint.ores.forEach((ov, idx) => {
+      const hp = ov.kind === 'diamond' ? 95 : ov.kind === 'gold' ? 75 : ov.kind === 'iron' ? 58 : ov.kind === 'coal' ? 42 : 34;
+      const colorMap: Record<string, string> = {
+        rock: '#64748b',
+        coal: '#334155',
+        iron: '#cbd5e1',
+        gold: '#facc15',
+        diamond: '#38bdf8',
+      };
+      this.oreVeins.push(new OreVein({
+        id: 720000 + idx,
+        x: ov.x,
+        y: ov.y,
+        radius: ov.kind === 'diamond' ? 20 : 17,
+        type: ov.kind,
+        hp,
+        maxHp: hp,
+        color: colorMap[ov.kind] || '#64748b',
+        sparkleTimer: 0,
+      }));
+    });
+
+    blueprint.chests.forEach((ch, idx) => {
+      this.chests.push(new Chest({
+        id: 730000 + idx,
+        x: ch.x,
+        y: ch.y,
+        dungeonId: 'regional_zone',
+        isOpen: false,
+        openAnimTimer: 0,
+        lootTable: {
+          gold: ch.loot.gold || 0,
+          wood: ch.loot.wood || 0,
+          stone: ch.loot.stone || 0,
+          coal: ch.loot.coal || 0,
+          ironOre: ch.loot.ironOre || 0,
+          iron: ch.loot.iron || 0,
+          goldOre: ch.loot.goldOre || 0,
+          diamonds: ch.loot.diamonds || 0,
+          stars: ch.loot.stars || 0,
+          magicEssence: ch.loot.magicEssence || 0,
+        },
+      }));
+    });
+
+    if (blueprint.isMerchantZone) {
+      this.npcs = [
+        {
+          id: 'npc_regional_merchant',
+          name: 'Mercader Errante Kael',
+          title: 'Caravana de Suministros',
+          kind: 'scholar',
+          realm: 'regional_zone',
+          x: 15 * TILE_SIZE,
+          y: 11.8 * TILE_SIZE,
+          color: '#b45309',
+          accentColor: '#fbbf24',
+          icon: '🛒',
+          greeting: '¡Bienvenido a nuestra caravana! Traigo pociones, lingotes y reliquias para tu Base 30×30.',
+          lore: [
+            'Acércate al puesto dorado o pulsa [N] para negociar oro, herramientas y pociones.',
+            'Lleva siempre carbón para tu horno antes de explorar los Acantilados de Hierro o saquear bases rivales.',
+          ],
+          advice: 'Guarda los recursos sobrantes en tu Cofre Almacén dentro de la Base.',
+          blessingLabel: 'Recibir Suministro de Viajero (+120 Oro, Cura Total)',
+          blessingReward: { gold: 120, healFull: true },
+        },
+      ];
+    }
   }
 
   // Legacy stubs kept empty so nothing breaks if referenced

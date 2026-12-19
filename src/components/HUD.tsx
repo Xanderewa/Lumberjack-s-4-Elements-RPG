@@ -20,6 +20,7 @@ import {
 import { INFERNAL_BIOME_LABELS, InfernalBiome } from '../game/infernalChunks';
 import { getWaypointGuidance } from '../game/shyWuZar';
 import { getCompanionById } from '../game/gacha';
+import { getRegionalZoneById } from '../game/regionalMap';
 import { Minimap } from './Minimap';
 
 interface InfernalStatusInfo {
@@ -70,6 +71,7 @@ interface HUDProps {
   onTrackEventWaypoint?: (evt: WorldEventState) => void;
   onEnterInfernalLands?: () => void;
   onEnterCastle?: () => void;
+  onEnterSurvivalBase?: () => void;
   onTalkNpc: () => void;
   onInteractNearby?: () => void;
   waypoint?: WaypointTarget | null;
@@ -121,6 +123,7 @@ export const HUD: React.FC<HUDProps> = ({
   onTrackEventWaypoint,
   onEnterInfernalLands,
   onEnterCastle,
+  onEnterSurvivalBase,
   onTalkNpc,
   onInteractNearby,
   waypoint,
@@ -154,6 +157,11 @@ export const HUD: React.FC<HUDProps> = ({
 
   const getDungeonLabel = (id: DungeonId) => {
     switch (id) {
+      case 'survival_base': return { name: 'Base Zar Du · Parcela 30×30', icon: '🏡', color: 'text-emerald-300' };
+      case 'regional_zone': {
+        const z = stats.activeRegionalZoneId ? getRegionalZoneById(stats.activeRegionalZoneId) : null;
+        return { name: z ? z.name : 'Zona Regional', icon: z ? z.icon : '🧭', color: 'text-amber-300' };
+      }
       case 'subterranean': return { name: `Mina · E${currentFloor}/5`, icon: '⛏️', color: 'text-sky-400' };
       case 'lava': return { name: `Lava · E${currentFloor}/5`, icon: '🌋', color: 'text-orange-400' };
       case 'fire': return { name: `Fuego · E${currentFloor}/5`, icon: '🔥', color: 'text-red-400' };
@@ -328,6 +336,14 @@ export const HUD: React.FC<HUDProps> = ({
                   </span>
                 </>
               )}
+              {currentDungeon === 'regional_zone' && (stats.raidNoise || 0) > 0 && (
+                <>
+                  <span className="text-neutral-700">|</span>
+                  <span className={`font-black font-mono shrink-0 ${(stats.raidNoise || 0) >= 80 ? 'text-red-400' : 'text-amber-300'}`}>
+                    🔊 Ruido {Math.min(100, Math.round(stats.raidNoise || 0))}%
+                  </span>
+                </>
+              )}
             </div>
 
             {activeBoss ? (
@@ -419,7 +435,17 @@ export const HUD: React.FC<HUDProps> = ({
                   <span>Mapa</span>
                 </button>
               )}
-              {currentDungeon === 'overworld' && onToggleBuildMode && (
+              {currentDungeon !== 'survival_base' && onEnterSurvivalBase && (
+                <button
+                  onClick={onEnterSurvivalBase}
+                  className="px-2 h-8 rounded-xl bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/80 text-emerald-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
+                  title="Entrar a tu Base de Supervivencia dedicada 30×30"
+                >
+                  <span>🏡</span>
+                  <span className="hidden lg:inline">Base 30×30</span>
+                </button>
+              )}
+              {(currentDungeon === 'overworld' || currentDungeon === 'survival_base') && onToggleBuildMode && (
                 <button
                   onClick={onToggleBuildMode}
                   className={`px-2 h-8 rounded-xl border text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow ${
@@ -431,7 +457,7 @@ export const HUD: React.FC<HUDProps> = ({
                   aria-label="Modo Construcción de Base"
                 >
                   <span>🏗️</span>
-                  <span className="hidden lg:inline">Base</span>
+                  <span className="hidden lg:inline">Construir</span>
                 </button>
               )}
               {currentDungeon === 'overworld' && onEnterCastle && (

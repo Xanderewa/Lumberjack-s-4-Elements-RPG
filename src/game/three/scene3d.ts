@@ -33,6 +33,8 @@ import { SHY_BIOME_META, SHY_CHUNK_SIZE, ShyChunkData } from '../shyWuZar';
 import { checkPortalAccess } from '../prologue';
 import { buildBaseStructureMesh, BaseStructureMeshHandle, disposeBaseStructureCache } from './baseModels';
 import { assetPackManager, getPackIdForDungeon } from '../assetPacks';
+import { BASE_PLOT_SIZE, BASE_WORLD_WIDTH } from '../survivalBase';
+import { RegionalBreakableWall, RegionalWorldBlueprint } from '../regionalWorld';
 
 export const isSoftwareGl = (() => {
   try {
@@ -112,6 +114,11 @@ export class Scene3D {
   private lastBaseSignature = '';
   private buildGhostMesh: THREE.Group | null = null;
   private buildGhostKind: BaseStructureKind | null = null;
+  private raiderWallsGroup = new THREE.Group();
+  private raiderWallHandles = new Map<string, BaseStructureMeshHandle>();
+  private lastRaiderSignature = '';
+  private loadedTexCache = new Map<string, THREE.Texture>();
+  private texLoader = new THREE.TextureLoader();
   private propsGroup = new THREE.Group();
   private dynamicGroup = new THREE.Group();
 
@@ -350,8 +357,35 @@ export class Scene3D {
 
   private getWorldHalfPx(world: WorldManager): number {
     if (world.currentDungeonId === 'overworld') return WORLD_SIZE / 2;
+    if (world.currentDungeonId === 'survival_base') return BASE_WORLD_WIDTH / 2;
+    if (world.currentDungeonId === 'regional_zone') {
+      return (world.currentRegionalBlueprint ? world.currentRegionalBlueprint.widthTiles * world.currentRegionalBlueprint.tileSize : WORLD_SIZE) / 2;
+    }
     if (world.currentDungeonId === 'infernal_lands') return INFERNAL_CHUNK_SIZE / 2;
     return (world.currentDungeonRoom?.width ?? 18 * TILE_SIZE) / 2;
+  }
+
+  private getPackedFloorMaterial(textureUrl: string, fallbackHex: number, repeat = 12): THREE.MeshStandardMaterial {
+    let tex = this.loadedTexCache.get(`${textureUrl}_${repeat}`);
+    if (!tex && typeof window !== 'undefined') {
+      try {
+        tex = this.texLoader.load(textureUrl);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeat, repeat);
+        tex.anisotropy = 4;
+        this.loadedTexCache.set(`${textureUrl}_${repeat}`, tex);
+      } catch {
+        tex = undefined;
+      }
+    }
+    return new THREE.MeshStandardMaterial({
+      color: tex ? 0xffffff : fallbackHex,
+      map: tex || undefined,
+      roughness: 0.88,
+      metalness: 0.04,
+    });
   }
 
   private rebuildEnvironment(world: WorldManager) {
@@ -377,6 +411,10 @@ export class Scene3D {
 
     if (world.currentDungeonId === 'overworld') {
       this.buildOverworldEnv(world, halfPx);
+    } else if (world.currentDungeonId === 'survival_base') {
+      this.buildSurvivalBaseEnv(world, halfPx);
+    } else if (world.currentDungeonId === 'regional_zone' && world.currentRegionalBlueprint) {
+      this.buildRegionalZoneEnv(world, world.currentRegionalBlueprint, halfPx);
     } else if (world.currentDungeonId === 'infernal_lands') {
       this.buildInfernalLandsBase(world, halfPx);
     } else if (world.currentDungeonRoom) {
@@ -388,21 +426,26 @@ export class Scene3D {
     assetPackManager.loadPack(targetPackId);
     assetPackManager.enforceBudget([targetPackId]);
 
-    // Limpiar base structures cache visual si salimos del overworld
-    if (world.currentDungeonId !== 'overworld') {
+    if (world.currentDungeonId !== 'survival_base') {
       this.clearGroup(this.baseStructuresGroup);
       this.baseStructureHandles.clear();
       this.lastBaseSignature = '';
       if (this.buildGhostMesh) this.buildGhostMesh.visible = false;
     }
 
-    this.builtDungeonKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? 'ow'}`;
+    if (world.currentDungeonId !== 'regional_zone') {
+      this.clearGroup(this.raiderWallsGroup);
+      this.raiderWallHandles.clear();
+      this.lastRaiderSignature = '';
+    }
+
+    this.builtDungeonKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? world.currentRegionalBlueprint?.zoneId ?? 'ow'}`;
   }
 
   public syncBaseStructures(
     structures: BaseStructure[],
     halfPx: number,
-    buildGhost: { kind: BaseStructureKind; x: number; y: number; valid: boolean } | null
+    buildGhost: { kind: BaseStructureKind; x: number; y: number; valid: boolean; rotation?: number } | null
   ) {
     if (!this.baseStructuresGroup.parent) {
       this.scene.add(this.baseStructuresGroup);
@@ -472,6 +515,7 @@ export class Scene3D {
     }
     const [gx3, gz3] = toWorld3D(buildGhost.x, buildGhost.y, halfPx);
     this.buildGhostMesh.position.set(gx3, 0.04, gz3);
+    this.buildGhostMesh.rotation.y = buildGhost.rotation || 0;
     this.buildGhostMesh.visible = true;
     const gColor = buildGhost.valid ? 0x22c55e : 0xef4444;
     this.buildGhostMesh.traverse((child) => {
@@ -480,6 +524,220 @@ export class Scene3D {
         if (m && m.color) m.color.setHex(gColor);
       }
     });
+  }
+
+  private syncRaiderWalls(walls: RegionalBreakableWall[], halfPx: number) {
+    if (!this.raiderWallsGroup.parent) {
+      this.scene.add(this.raiderWallsGroup);
+    }
+    const alive = walls.filter((w) => w.hp > 0);
+    const sig = alive.map((w) => `${w.id}:${w.tier}:${w.hp}`).join('|');
+    if (sig === this.lastRaiderSignature) return;
+    this.lastRaiderSignature = sig;
+    this.clearGroup(this.raiderWallsGroup);
+    this.raiderWallHandles.clear();
+    for (const w of alive) {
+      const hasVerticalNeighbor = walls.some((o) => o.gx === w.gx && (o.gy === w.gy - 1 || o.gy === w.gy + 1));
+      const hasHorizontalNeighbor = walls.some((o) => o.gy === w.gy && (o.gx === w.gx - 1 || o.gx === w.gx + 1));
+      const wallRot = hasVerticalNeighbor && !hasHorizontalNeighbor ? Math.PI / 2 : 0;
+      const handle = buildBaseStructureMesh({
+        id: w.id,
+        kind: w.kind,
+        tier: w.tier,
+        gx: w.gx,
+        gy: w.gy,
+        x: w.x,
+        y: w.y,
+        rotation: wallRot,
+        hp: w.hp,
+        maxHp: w.maxHp,
+      });
+      const [wx, wz] = toWorld3D(w.x, w.y, halfPx);
+      handle.group.position.set(wx, 0, wz);
+      handle.group.scale.setScalar(PX_TO_3D);
+      this.raiderWallsGroup.add(handle.group);
+      this.raiderWallHandles.set(w.id, handle);
+    }
+  }
+
+  private buildSurvivalBaseEnv(world: WorldManager, halfPx: number) {
+    const world3D = BASE_WORLD_WIDTH * PX_TO_3D;
+    const meadowMat = this.getPackedFloorMaterial('/textures/packs/tex_forest_meadow.jpg', 0x3b6e3c, 12);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(world3D, world3D), meadowMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.envGroup.add(floor);
+
+    // Clear central 12x12 earthen refuge pad around (15,15)
+    const padSize = 12 * TILE_SIZE * PX_TO_3D;
+    const padMat = this.getPackedFloorMaterial('/textures/packs/tex_cliff_slate.jpg', 0x7a654b, 5);
+    const pad = new THREE.Mesh(
+      new THREE.PlaneGeometry(padSize, padSize),
+      padMat
+    );
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.set(0, 0.015, 0);
+    pad.receiveShadow = true;
+    this.envGroup.add(pad);
+
+    // Corner plot boundary stakes for 30x30 awareness
+    const stakeDist = (BASE_PLOT_SIZE * TILE_SIZE * 0.48) * PX_TO_3D;
+    const stakeMat = this.mats.bark;
+    const lanternMat = this.mats.createOreCrystalMaterial('#fbbf24', 0.9);
+    for (const sx of [-stakeDist, stakeDist]) {
+      for (const sz of [-stakeDist, stakeDist]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.22, 1.8, 7), stakeMat);
+        post.position.set(sx, 0.9, sz);
+        post.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), lanternMat);
+        cap.position.set(sx, 1.95, sz);
+        this.envGroup.add(post, cap);
+      }
+    }
+
+    // Perimeter trees & ore veins
+    for (const t of world.trees) {
+      const [tx, tz] = toWorld3D(t.x, t.y, halfPx);
+      const vis = buildTreeModel(t.data.type, this.mats, t.data.id);
+      vis.group.position.set(tx, 0, tz);
+      this.propsGroup.add(vis.group);
+      this.treeVisuals.set(t.data.id, vis);
+    }
+    for (const ov of world.oreVeins) {
+      const [ox, oz] = toWorld3D(ov.x, ov.y, halfPx);
+      const vis = buildOreVeinModel(ov.data, this.mats);
+      vis.position.set(ox, 0, oz);
+      this.propsGroup.add(vis);
+      this.oreVisuals.set(ov.data.id, vis);
+    }
+
+    // Exit portal back to Aldea Zar Du
+    const [ex, ez] = toWorld3D(world.baseExitGate.x, world.baseExitGate.y, halfPx);
+    const exitPv = buildPortalArch(
+      {
+        id: 'overworld',
+        name: 'Aldea Zar Du',
+        x: 0,
+        y: 0,
+        targetX: 0,
+        targetY: 0,
+        color: '#22c55e',
+        theme: '',
+        difficulty: '',
+        icon: '',
+        bossName: '',
+      },
+      this.mats,
+      this.textures
+    );
+    exitPv.group.position.set(ex, 0, ez);
+    this.envGroup.add(exitPv.group);
+    this.exitPortalMesh = exitPv.group;
+    this.portalVisuals.push(exitPv);
+  }
+
+  private buildRegionalZoneEnv(world: WorldManager, bp: RegionalWorldBlueprint, halfPx: number) {
+    const world3D = bp.widthTiles * bp.tileSize * PX_TO_3D;
+    const floorMat = this.getPackedFloorMaterial(bp.groundTextureUrl, 0x334155, 14);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(world3D, world3D), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.envGroup.add(floor);
+
+    // Subtle stone perimeter border around the playable zone
+    const borderMat = this.mats.stoneDark;
+    const half3D = world3D / 2;
+    const wallH = 1.6;
+    const wallT = 1.2;
+    const nWall = new THREE.Mesh(new THREE.BoxGeometry(world3D + wallT, wallH, wallT), borderMat);
+    nWall.position.set(0, wallH / 2, -half3D);
+    const sWall = nWall.clone();
+    sWall.position.z = half3D;
+    const eWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, world3D + wallT), borderMat);
+    eWall.position.set(half3D, wallH / 2, 0);
+    const wWall = eWall.clone();
+    wWall.position.x = -half3D;
+    this.envGroup.add(nWall, sWall, eWall, wWall);
+
+    // Return gate portal arch back to Base 30x30
+    const [gx, gz] = toWorld3D(bp.returnGateX, bp.returnGateY, halfPx);
+    const retPv = buildPortalArch(
+      {
+        id: 'overworld',
+        name: 'Base 30×30',
+        x: 0,
+        y: 0,
+        targetX: 0,
+        targetY: 0,
+        color: '#22c55e',
+        theme: '',
+        difficulty: '',
+        icon: '',
+        bossName: '',
+      },
+      this.mats,
+      this.textures
+    );
+    retPv.group.position.set(gx, 0, gz);
+    this.envGroup.add(retPv.group);
+    this.exitPortalMesh = retPv.group;
+    this.portalVisuals.push(retPv);
+
+    // Optional Caravan Market Booths if merchant zone
+    if (bp.isMerchantZone) {
+      const [mx, mz] = toWorld3D(15 * TILE_SIZE, 10.6 * TILE_SIZE, halfPx);
+      const stallBuilt = buildShyPropModel(
+        {
+          id: 'reg_merchant_stall',
+          kind: 'market_stall',
+          x: 15 * TILE_SIZE,
+          y: 10.6 * TILE_SIZE,
+          rotation: 0,
+          scale: 1.25,
+          collisionRadius: 28,
+        },
+        this.mats
+      );
+      stallBuilt.group.position.set(mx, 0, mz);
+      this.propsGroup.add(stallBuilt.group);
+    }
+
+    // Playable trees, mineral veins, chests, NPCs & breakable raid walls
+    for (const t of world.trees) {
+      const [tx, tz] = toWorld3D(t.x, t.y, halfPx);
+      const vis = buildTreeModel(t.data.type, this.mats, t.data.id);
+      vis.group.position.set(tx, 0, tz);
+      this.propsGroup.add(vis.group);
+      this.treeVisuals.set(t.data.id, vis);
+    }
+    for (const ov of world.oreVeins) {
+      const [ox, oz] = toWorld3D(ov.x, ov.y, halfPx);
+      const vis = buildOreVeinModel(ov.data, this.mats);
+      vis.position.set(ox, 0, oz);
+      this.propsGroup.add(vis);
+      this.oreVisuals.set(ov.data.id, vis);
+    }
+    for (const c of world.chests) {
+      const [cx, cz] = toWorld3D(c.x, c.y, halfPx);
+      const cv = buildChestModel(this.mats);
+      cv.group.position.set(cx, 0, cz);
+      this.propsGroup.add(cv.group);
+      this.chestVisuals.set(c.data.id, cv);
+    }
+    world.npcs.forEach((npc, idx) => {
+      const [nx, nz] = toWorld3D(npc.x, npc.y, halfPx);
+      const nv = buildNpcModel(npc, this.mats);
+      nv.group.position.set(nx, 0, nz);
+      this.propsGroup.add(nv.group);
+      this.npcVisuals.push({
+        body: nv.body,
+        halo: nv.halo,
+        isSpirit: false,
+        phase: idx * 1.4,
+      });
+    });
+
+    this.syncRaiderWalls(world.activeRaiderWalls, halfPx);
   }
 
   private buildInfernalLandsBase(world: WorldManager, halfPx: number) {
@@ -1290,7 +1548,7 @@ export class Scene3D {
     tutorialTarget: { x: number; y: number } | null = null
   ) {
     this.timeAccum += dt;
-    const expectedKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? 'ow'}`;
+    const expectedKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? world.currentRegionalBlueprint?.zoneId ?? 'ow'}`;
     if (expectedKey !== this.builtDungeonKey) {
       this.rebuildEnvironment(world);
     }
@@ -1301,7 +1559,12 @@ export class Scene3D {
     } else if (world.currentDungeonId === 'overworld') {
       this.syncShyChunks(world, halfPx);
       this.syncWorldEventVisual(activeEvent, halfPx);
+    } else if (world.currentDungeonId === 'survival_base') {
+      this.syncWorldEventVisual(null, halfPx);
       this.syncBaseStructures(player.stats.baseStructures || [], halfPx, (player as any).buildGhost || null);
+    } else if (world.currentDungeonId === 'regional_zone') {
+      this.syncWorldEventVisual(null, halfPx);
+      this.syncRaiderWalls(world.activeRaiderWalls, halfPx);
     } else {
       this.syncWorldEventVisual(null, halfPx);
     }
@@ -1767,6 +2030,39 @@ export class Scene3D {
       this.sunLight.position.set(plx + 14, 22, plz + 12);
       this.sunLight.target.position.set(plx, 0, plz);
       this.sunLight.target.updateMatrixWorld();
+    } else if (world.currentDungeonId === 'survival_base') {
+      const fogScale = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality].fogDensityScale;
+      const bg = new THREE.Color('#8ecae6');
+      (this.scene.background as THREE.Color).copy(bg);
+      (this.scene.fog as THREE.FogExp2).color.copy(bg);
+      (this.scene.fog as THREE.FogExp2).density = 0.011 * fogScale;
+      this.sunLight.color.set('#fff3d1');
+      this.sunLight.intensity = 1.82;
+      this.hemiLight.color.set('#c2e6ff');
+      this.hemiLight.groundColor.set('#354728');
+      this.hemiLight.intensity = 0.72;
+      this.playerTorch.intensity = 0;
+      this.sunLight.position.set(plx + 18, 28, plz + 14);
+      this.sunLight.target.position.set(plx, 0, plz);
+      this.sunLight.target.updateMatrixWorld();
+    } else if (world.currentDungeonId === 'regional_zone' && world.currentRegionalBlueprint) {
+      const bp = world.currentRegionalBlueprint;
+      const fogScale = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality].fogDensityScale;
+      const bg = new THREE.Color(bp.skyColor);
+      (this.scene.background as THREE.Color).copy(bg);
+      (this.scene.fog as THREE.FogExp2).color.set(bp.fogColor);
+      (this.scene.fog as THREE.FogExp2).density = (bp.theme === 'mansion' || bp.theme === 'twilight' ? 0.017 : 0.013) * fogScale;
+      this.sunLight.color.set(bp.ambientColor);
+      this.sunLight.intensity = bp.theme === 'mansion' ? 1.05 : bp.theme === 'twilight' ? 1.25 : 1.72;
+      this.hemiLight.color.set(bp.ambientColor);
+      this.hemiLight.groundColor.set('#1e293b');
+      this.hemiLight.intensity = bp.theme === 'mansion' ? 0.55 : 0.75;
+      this.playerTorch.color.set(bp.theme === 'twilight' ? '#c084fc' : '#ffcb7d');
+      this.playerTorch.intensity = bp.theme === 'mansion' || bp.theme === 'twilight' ? 12 : 0;
+      this.playerTorch.distance = 22;
+      this.sunLight.position.set(plx + 16, 26, plz + 14);
+      this.sunLight.target.position.set(plx, 0, plz);
+      this.sunLight.target.updateMatrixWorld();
     } else if (world.currentDungeonRoom) {
       const room = world.currentDungeonRoom;
       const isDarkMine = room.hasDarkness === true;
@@ -1922,6 +2218,10 @@ export class Scene3D {
     this.textures.dispose();
     this.mats.dispose();
     disposeBaseStructureCache();
+    for (const tex of this.loadedTexCache.values()) {
+      tex.dispose();
+    }
+    this.loadedTexCache.clear();
     this.envMap.dispose();
     this.projGeo.dispose();
     this.projCoreGeo.dispose();

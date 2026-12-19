@@ -22,6 +22,9 @@ class SoundEngine {
   private musicVol: number = 0.85;
   private sfxVol: number = 0.92;
   private musicScale: number = 1.0;
+  private activeAudioEl: HTMLAudioElement | null = null;
+  private activeTrackUrl: string = '';
+  private trackFailed: boolean = false;
 
   constructor() {
     try {
@@ -51,6 +54,9 @@ class SoundEngine {
     }
     if (this.musicGain) {
       this.musicGain.gain.setTargetAtTime(this.getEffectiveMusicGain(), now, 0.14);
+    }
+    if (this.activeAudioEl) {
+      this.activeAudioEl.volume = Math.max(0, Math.min(1, this.getEffectiveMusicGain() * 1.45));
     }
   }
 
@@ -123,6 +129,50 @@ class SoundEngine {
     if (this.musicTheme === theme) return;
     this.musicTheme = theme;
     this.musicStep = 0;
+    const defaultUrl =
+      theme === 'boss'
+        ? '/audio/packs/theme_raid_combat.wav'
+        : theme === 'dungeon'
+          ? '/audio/packs/theme_cliffs_mine.wav'
+          : theme === 'forest'
+            ? '/audio/packs/theme_forest_valley.wav'
+            : '/audio/packs/theme_base_hearth.wav';
+    this.playTrackUrl(defaultUrl);
+  }
+
+  public playTrackUrl(url: string) {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+    if (this.activeTrackUrl === url && this.activeAudioEl) {
+      this.activeAudioEl.volume = Math.max(0, Math.min(1, this.getEffectiveMusicGain() * 1.45));
+      if (!this.isMuted && !this.isMusicMuted && this.activeAudioEl.paused) {
+        void this.activeAudioEl.play().catch(() => {});
+      }
+      return;
+    }
+    this.activeTrackUrl = url;
+    this.trackFailed = false;
+    try {
+      if (this.activeAudioEl) {
+        this.activeAudioEl.pause();
+        this.activeAudioEl.src = '';
+        this.activeAudioEl = null;
+      }
+      const el = new Audio(url);
+      el.loop = true;
+      el.preload = 'metadata';
+      el.volume = Math.max(0, Math.min(1, this.getEffectiveMusicGain() * 1.45));
+      el.addEventListener('error', () => {
+        this.trackFailed = true;
+      });
+      this.activeAudioEl = el;
+      if (!this.isMuted && !this.isMusicMuted) {
+        void el.play().catch(() => {
+          // Will unlock smoothly on next user gesture
+        });
+      }
+    } catch {
+      this.trackFailed = true;
+    }
   }
 
   public setMusicVolumeScale(scale: number) {
@@ -132,11 +182,28 @@ class SoundEngine {
 
   public startMusic(theme: MusicTheme = 'village') {
     this.musicTheme = theme;
+    if (this.activeTrackUrl) {
+      this.playTrackUrl(this.activeTrackUrl);
+    } else {
+      const defaultUrl =
+        theme === 'boss'
+          ? '/audio/packs/theme_raid_combat.wav'
+          : theme === 'dungeon'
+            ? '/audio/packs/theme_cliffs_mine.wav'
+            : theme === 'forest'
+              ? '/audio/packs/theme_forest_valley.wav'
+              : '/audio/packs/theme_base_hearth.wav';
+      this.playTrackUrl(defaultUrl);
+    }
     if (this.musicPlaying) return;
     if (typeof window === 'undefined') return;
     this.musicPlaying = true;
     this.musicTimer = window.setInterval(() => {
       if (this.isMuted || this.isMusicMuted || !this.ctx || !this.musicGain || this.ctx.state !== 'running') {
+        return;
+      }
+      // Si la pista WAV estéreo real está sonando sin errores, evitar duplicar el sintetizador
+      if (this.activeAudioEl && !this.activeAudioEl.paused && !this.trackFailed) {
         return;
       }
       this.playMusicBeat();
@@ -773,6 +840,24 @@ class SoundEngine {
       osc.start(startTime);
       osc.stop(startTime + 0.36);
     });
+  }
+
+  public playWallBreak() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    [135, 92, 66].forEach((f, i) => {
+      this.playTone(f, 0.24, 'sawtooth', 0.32, this.masterGain!, i * 0.045);
+    });
+  }
+
+  public playNoiseAlert() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(520, 0.14, 'square', 0.22, this.masterGain, 0);
+    this.playTone(390, 0.2, 'square', 0.24, this.masterGain, 0.14);
   }
 }
 

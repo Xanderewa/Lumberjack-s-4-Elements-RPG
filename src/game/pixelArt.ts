@@ -393,7 +393,7 @@ export class PixelArtRenderer {
     x: number,
     y: number,
     radius: number,
-    type: 'rock' | 'iron' | 'gold' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal',
+    type: 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal',
     hpRatio: number = 1.0
   ) {
     ctx.save();
@@ -412,8 +412,10 @@ export class PixelArtRenderer {
 
     // Mineral Deposits & Crystals
     let crystalColor = '#94a3b8';
+    if (type === 'coal') crystalColor = '#1e293b';
     if (type === 'iron') crystalColor = '#e2e8f0';
     if (type === 'gold') crystalColor = '#facc15';
+    if (type === 'diamond') crystalColor = '#38bdf8';
     if (type === 'ruby') crystalColor = '#fb7185';
     if (type === 'sapphire') crystalColor = '#60a5fa';
     if (type === 'emerald') crystalColor = '#4ade80';

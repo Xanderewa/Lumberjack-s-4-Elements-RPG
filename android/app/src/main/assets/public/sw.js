@@ -80,31 +80,19 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "url": "registerSW.js",
     "revision": "1872c500de691dce40960bb85481de07"
   }, {
-    "url": "pwa-maskable-512x512.png",
-    "revision": "607e4d8b4e0e4044dacdb5709a52f295"
-  }, {
-    "url": "pwa-512x512.png",
-    "revision": "b90c362a166c507cb0bac0bd69e4f0c7"
-  }, {
-    "url": "pwa-192x192.png",
-    "revision": "0a2711d05474560d317d63e103904119"
-  }, {
     "url": "index.html",
-    "revision": "f472185d6382a107abef053f2d661bf4"
+    "revision": "7a9b4f9b6e852b32a5d079d985e8ec8d"
   }, {
     "url": "icon.svg",
     "revision": "fd7d6bb88fd440e2fd8bfb6ce2bf1317"
   }, {
-    "url": "apple-touch-icon.png",
-    "revision": "04381640262d6362af3ccf3807b06f0f"
-  }, {
-    "url": "assets/web-C6I3hgF-.js",
+    "url": "assets/web-BE9lU1Dp.js",
     "revision": null
   }, {
-    "url": "assets/index-rR4q9fLR.js",
+    "url": "assets/index-bfi8LU6X.js",
     "revision": null
   }, {
-    "url": "assets/index-mLeOLdMQ.css",
+    "url": "assets/index-DC7m3ViN.css",
     "revision": null
   }, {
     "url": "apple-touch-icon.png",

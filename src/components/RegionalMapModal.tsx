@@ -59,7 +59,7 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
   const handleTravel = () => {
     const res = onTravelToZone(selectedZone);
     setFeedback({ text: res.message, ok: res.ok });
-    if (res.ok && selectedZone.targetDungeon) {
+    if (res.ok) {
       setTimeout(() => onClose(), 180);
     }
   };
@@ -232,7 +232,7 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
                     {selectedZone.icon} {selectedZone.name}
                   </div>
                   <div className="text-[10px] font-bold" style={{ color: selectedZone.color }}>
-                    {selectedZone.dangerLabel} · {selectedZone.distanceKm} km desde Base
+                    {selectedZone.riskTag} · {selectedZone.dangerLabel} · {selectedZone.distanceKm} km
                   </div>
                 </div>
               </div>
@@ -249,7 +249,7 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
               </div>
 
               <div>
-                <div className="text-[10px] uppercase font-bold text-neutral-500 mb-1">Botín / Contenido</div>
+                <div className="text-[10px] uppercase font-bold text-neutral-500 mb-1">Qué encontrarás al explorar</div>
                 <div className="flex flex-wrap gap-1">
                   {selectedZone.lootPreview.map((item) => (
                     <span
@@ -286,14 +286,14 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
                 className="mt-auto w-full py-2.5 rounded-xl font-black text-xs uppercase bg-amber-500 hover:bg-amber-400 disabled:bg-neutral-800 disabled:text-neutral-500 text-neutral-950 cursor-pointer shadow-lg"
               >
                 {selectedZone.id === 'zar_du_base'
-                  ? 'Ir a Base Zar Du'
-                  : selectedZone.kind === 'raider_base'
-                    ? `Saquear Base (⚡${selectedZone.energyCost})`
+                  ? 'Entrar a Base 30×30'
+                  : selectedZone.kind === 'raider_base' || selectedZone.kind === 'mansion'
+                    ? `Infiltrar / Saquear Base (⚡${selectedZone.energyCost})`
                     : selectedZone.kind === 'merchant'
                       ? `Visitar Mercader (⚡${selectedZone.energyCost})`
                       : selectedZone.kind === 'portal'
-                        ? `Entrar al Portal (⚡${selectedZone.energyCost})`
-                        : `Explorar Zona (⚡${selectedZone.energyCost})`}
+                        ? `Cruzar Portal (⚡${selectedZone.energyCost})`
+                        : `Viajar a Zona Jugable (⚡${selectedZone.energyCost})`}
               </button>
             </div>
           </div>

@@ -19,8 +19,9 @@ import {
   NearbyInteractable,
   BaseStructureKind,
 } from './types';
-import { computeEnergyRegen, MAX_ENERGY } from './regionalMap';
-import { BASE_STRUCTURE_DEFS } from './survivalBase';
+import { computeEnergyRegen, MAX_ENERGY, RegionalZone } from './regionalMap';
+import { BASE_STRUCTURE_DEFS, BASE_WORLD_WIDTH, normalizeBaseStructuresToPlot } from './survivalBase';
+import { generateRegionalWorld, RegionalEnemySpawn } from './regionalWorld';
 import { Player, Enemy, Tree, Chest, OreVein } from './entities';
 import { WorldManager, WORLD_SIZE, TILE_SIZE, DungeonRoom } from './world';
 import { ParticlePool } from './particles';
@@ -38,6 +39,7 @@ import {
   calculateMiningPower,
   calculateDeathPenalty,
   getDifficultyRewardMult,
+  applyDifficultyToEnemy,
   FISHING_ROD_TIERS,
   SWORDS_DATABASE,
   ARTIFACTS_DATABASE,
@@ -104,6 +106,9 @@ export interface GameEngineCallbacks {
   onPortalLocked?: (info: PortalAccessResult) => void;
   onPortalTransition?: (state: PortalTransitionState | null) => void;
   onPrologueUpdate?: (prologue: PlayerStats['prologue'], justCompleted?: boolean) => void;
+  onOpenFurnace?: () => void;
+  onOpenStorage?: () => void;
+  onOpenRecipes?: () => void;
 }
 
 export class GameEngine {
@@ -166,6 +171,7 @@ export class GameEngine {
   private survivalTickTimer: number = 0;
   private notifiedSmeltIds = new Set<string>();
   private lastMusicTheme: string = '';
+  private lastTrackUrl: string = '';
   public isModalOpen: boolean = false;
 
   private boundKeyDown?: (e: KeyboardEvent) => void;
@@ -355,12 +361,17 @@ export class GameEngine {
     return false;
   }
 
-  private transitionToRealm(dungeonId: DungeonId, floor: number, buildFn: () => void) {
+  private transitionToRealm(
+    dungeonId: DungeonId,
+    floor: number,
+    buildFn: () => void,
+    overlay?: { bannerArt?: string; titleOverride?: string; subtitleOverride?: string }
+  ) {
     if (this.isPortalTransitioning) return;
     this.isPortalTransitioning = true;
     this.portalCooldown = 1.6;
     const emit = (progress: number, stageLabel: string) =>
-      this.callbacks.onPortalTransition?.({ dungeonId, floor, progress, stageLabel });
+      this.callbacks.onPortalTransition?.({ dungeonId, floor, progress, stageLabel, ...overlay });
 
     emit(15, 'Preparando sello dimensional...');
     window.setTimeout(() => {
@@ -370,7 +381,7 @@ export class GameEngine {
         emit(82, 'Invocando guardianes y recursos...');
         this.scene3d.prepareRealmAssets(this.world, this.player.stats.level);
         window.setTimeout(() => {
-          emit(100, '¡Portal abierto!');
+          emit(100, '¡Zona lista!');
           window.setTimeout(() => {
             this.isPortalTransitioning = false;
             this.callbacks.onPortalTransition?.(null);
@@ -425,6 +436,65 @@ export class GameEngine {
           id: 'house_exit',
           label: 'Salir al Exterior',
           icon: '🚪',
+          color: '#4ade80',
+        };
+      }
+      return null;
+    }
+
+    // 3b. Physical Base Stations in Survival Base or Overworld (Furnace, Storage Chest, Workbench)
+    if (this.world.currentDungeonId === 'survival_base') {
+      const structs = this.player.stats.baseStructures || [];
+      let bestStation: { item: NearbyInteractable; dist: number } | null = null;
+      for (const s of structs) {
+        if (s.kind !== 'furnace' && s.kind !== 'storage_chest' && s.kind !== 'workbench') continue;
+        const d = getDistance(this.player.x, this.player.y, s.x, s.y);
+        if (d <= 66 && (!bestStation || d < bestStation.dist)) {
+          const item: NearbyInteractable =
+            s.kind === 'furnace'
+              ? { kind: 'furnace', id: s.id, label: 'Abrir Horno de Fundición', icon: '🔥', color: '#fb923c' }
+              : s.kind === 'storage_chest'
+                ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Almacén', icon: '📦', color: '#fbbf24' }
+                : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
+          bestStation = { item, dist: d };
+        }
+      }
+      if (bestStation) return bestStation.item;
+    }
+
+    // 3c. Survival Base 30x30 Return Gate to Aldea Zar Du
+    if (this.world.currentDungeonId === 'survival_base') {
+      const g = this.world.baseExitGate;
+      if (getDistance(this.player.x, this.player.y, g.x, g.y) <= 68) {
+        return {
+          kind: 'base_gate',
+          id: 'base_gate',
+          label: 'Regresar a Aldea Zar Du',
+          icon: '🏡',
+          color: '#4ade80',
+        };
+      }
+      return null;
+    }
+
+    // 3d. Regional Zone Return Gate & Merchant Caravan Booth
+    if (this.world.currentDungeonId === 'regional_zone' && this.world.currentRegionalBlueprint) {
+      const bp = this.world.currentRegionalBlueprint;
+      if (bp.isMerchantZone && getDistance(this.player.x, this.player.y, 15 * TILE_SIZE, 10.6 * TILE_SIZE) <= 74) {
+        return {
+          kind: 'merchant_stall',
+          id: 'merchant_stall',
+          label: 'Negociar con el Mercader',
+          icon: '🛒',
+          color: '#fbbf24',
+        };
+      }
+      if (getDistance(this.player.x, this.player.y, bp.returnGateX, bp.returnGateY) <= 68) {
+        return {
+          kind: 'regional_exit',
+          id: 'regional_exit',
+          label: 'Regresar a Base 30×30',
+          icon: '🏡',
           color: '#4ade80',
         };
       }
@@ -536,6 +606,25 @@ export class GameEngine {
 
     if (item.kind === 'npc') {
       this.talkToNearestNpc();
+    } else if (item.kind === 'furnace') {
+      sound.playUiClick();
+      if (this.callbacks.onOpenFurnace) this.callbacks.onOpenFurnace();
+      else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'storage_chest') {
+      sound.playChestOpen();
+      if (this.callbacks.onOpenStorage) this.callbacks.onOpenStorage();
+      else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'workbench') {
+      sound.playUiClick();
+      if (this.callbacks.onOpenRecipes) this.callbacks.onOpenRecipes();
+      else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'base_gate') {
+      this.enterDungeonFromMap('overworld', 1);
+    } else if (item.kind === 'regional_exit') {
+      this.enterSurvivalBase();
+    } else if (item.kind === 'merchant_stall') {
+      sound.playPickup();
+      this.callbacks.onOpenShop();
     } else if (item.kind === 'house_door' && item.prop) {
       this.enterHouseInteriorNow(item.prop as ShyProp);
     } else if (item.kind === 'house_exit') {
@@ -846,11 +935,15 @@ export class GameEngine {
             this.player.stats.stone += drops.stone;
             this.spawnPickup(vein.x, vein.y, 'stone_drop', drops.stone);
             // Cadena de supervivencia: extraer Carbón al picar rocas y vetas
-            const coalGain = vein.data.type === 'rock' ? (Math.random() < 0.6 ? 1 : 0) : 1;
+            const coalGain = vein.data.type === 'coal' ? 0 : vein.data.type === 'rock' ? (Math.random() < 0.6 ? 1 : 0) : 1;
             if (coalGain > 0) {
               this.player.stats.coal = (this.player.stats.coal ?? 0) + coalGain;
               this.addFloatingText(`+${coalGain} Carbón ⚫`, vein.x, vein.y - 36, '#94a3b8');
             }
+          }
+          if ((drops as any).coal && (drops as any).coal > 0) {
+            this.player.stats.coal = (this.player.stats.coal ?? 0) + (drops as any).coal;
+            this.addFloatingText(`+${(drops as any).coal} Carbón ⚫`, vein.x, vein.y - 38, '#cbd5e1');
           }
           if (drops.iron && drops.iron > 0) {
             // El mineral de hierro en bruto alimenta el Horno (fundir con carbón/madera -> lingote)
@@ -1004,6 +1097,34 @@ export class GameEngine {
 
         if (died) {
           this.handleEnemyKilled(enemy);
+        }
+      }
+    }
+
+    // 3. Check smashing breakable raider compound walls/doors in regional_zone
+    if (this.world.currentDungeonId === 'regional_zone' && this.world.activeRaiderWalls.length > 0) {
+      const reach = isWhirlwind ? 82 : 68;
+      for (const w of this.world.activeRaiderWalls) {
+        if (w.hp <= 0) continue;
+        const dist = getDistance(this.player.x, this.player.y, w.x, w.y);
+        if (dist <= reach) {
+          w.hp = Math.max(0, w.hp - baseHit.damage);
+          sound.playTreeChop();
+          this.particles.emitStoneDust(w.x, w.y, 10, '#f97316');
+          this.addFloatingText(`-${baseHit.damage}`, w.x, w.y - 26, '#fb923c');
+          if (w.hp <= 0) {
+            sound.playWallBreak();
+            this.particles.emitStoneDust(w.x, w.y, 20, '#f59e0b');
+            const prevNoise = this.player.stats.raidNoise || 0;
+            const nextNoise = Math.min(100, prevNoise + w.noiseOnBreak);
+            this.player.stats.raidNoise = nextNoise;
+            this.addFloatingText(`💥 Muro derribado (+${w.noiseOnBreak} Ruido)`, w.x, w.y - 40, '#f87171', true);
+            if (nextNoise >= 100 && prevNoise < 100) {
+              sound.playNoiseAlert();
+              this.callbacks.onSecretMissionToast?.('🚨 ¡RUIDO AL 100%! Los guardias del recinto te están buscando.');
+            }
+          }
+          break;
         }
       }
     }
@@ -1303,7 +1424,7 @@ export class GameEngine {
     }
   }
 
-  public setBuildGhost(ghost: { kind: BaseStructureKind; x: number; y: number; valid: boolean } | null) {
+  public setBuildGhost(ghost: { kind: BaseStructureKind; x: number; y: number; valid: boolean; rotation?: number } | null) {
     (this.player as any).buildGhost = ghost;
   }
 
@@ -1314,6 +1435,92 @@ export class GameEngine {
       y: this.player.y + Math.sin(this.player.facingAngle) * dist,
       facingAngle: this.player.facingAngle,
     };
+  }
+
+  private createRegionalEnemyConfig(spec: RegionalEnemySpawn): EnemyConfig {
+    const baseMap: Record<RegionalEnemySpawn['kind'], EnemyConfig> = {
+      slime: { type: 'forest_slime', name: 'Slime del Claro', hp: 50, maxHp: 50, damage: 7, speed: 62, color: '#22c55e', size: 15, xpValue: 24, goldDrop: 14, woodDrop: 4, behavior: 'chase', attackRange: 24, attackCooldown: 1.7 },
+      goblin: { type: 'goblin', name: 'Saqueador Goblin', hp: 72, maxHp: 72, damage: 11, speed: 88, color: '#65a30d', size: 15, xpValue: 38, goldDrop: 24, woodDrop: 6, behavior: 'dash', attackRange: 26, attackCooldown: 1.5 },
+      wolf: { type: 'wolf', name: 'Lobo Salvaje', hp: 82, maxHp: 82, damage: 13, speed: 108, color: '#64748b', size: 16, xpValue: 44, goldDrop: 18, woodDrop: 2, behavior: 'dash', attackRange: 26, attackCooldown: 1.6 },
+      skeleton: { type: 'skeleton', name: 'Centinela Óseo', hp: 105, maxHp: 105, damage: 16, speed: 78, color: '#cbd5e1', size: 16, xpValue: 55, goldDrop: 32, stoneDrop: 3, woodDrop: 0, behavior: 'chase', attackRange: 26, attackCooldown: 1.55 },
+      bandit: { type: 'bandit', name: 'Bandido del Camino', hp: 135, maxHp: 135, damage: 20, speed: 94, color: '#991b1b', size: 17, xpValue: 78, goldDrop: 46, ironDrop: 2, woodDrop: 4, behavior: 'dash', attackRange: 28, attackCooldown: 1.45 },
+      golem: { type: 'golem', name: 'Gólem de Risco', hp: 195, maxHp: 195, damage: 24, speed: 58, color: '#475569', size: 22, xpValue: 110, goldDrop: 64, stoneDrop: 6, ironDrop: 3, woodDrop: 0, behavior: 'chase', attackRange: 30, attackCooldown: 2.0 },
+      witch: { type: 'witch', name: 'Bruja de la Mansión', hp: 165, maxHp: 165, damage: 22, speed: 76, color: '#7e22ce', size: 17, xpValue: 120, goldDrop: 75, essenceDrop: 2, woodDrop: 0, behavior: 'witch', attackRange: 170, attackCooldown: 2.2 },
+      knight: { type: 'knight', name: 'Caballero Custodio', hp: 250, maxHp: 250, damage: 28, speed: 88, color: '#94a3b8', size: 20, xpValue: 160, goldDrop: 110, ironDrop: 4, woodDrop: 0, isMiniBoss: true, behavior: 'chase', attackRange: 30, attackCooldown: 1.4 },
+    };
+    const tpl = baseMap[spec.kind] || baseMap.bandit;
+    const scaledHp = Math.max(25, Math.round(tpl.hp * spec.hpMult));
+    const scaledDamage = Math.max(4, Math.round(tpl.damage * spec.dmgMult));
+    return applyDifficultyToEnemy(
+      {
+        ...tpl,
+        hp: scaledHp,
+        maxHp: scaledHp,
+        damage: scaledDamage,
+      },
+      this.player.stats.difficulty
+    );
+  }
+
+  public enterSurvivalBase() {
+    this.transitionToRealm(
+      'survival_base',
+      1,
+      () => {
+        sound.playPortalEnter();
+        this.enemies = [];
+        this.activeBoss = null;
+        this.player.stats.baseStructures = normalizeBaseStructuresToPlot(this.player.stats.baseStructures || []);
+        this.player.stats.activeRegionalZoneId = undefined;
+        this.player.stats.raidNoise = 0;
+        this.callbacks.onBossStatusUpdate(null);
+        this.callbacks.onInfernalStatusChange?.(null);
+        this.world.enterSurvivalBase();
+        this.player.x = 15 * TILE_SIZE;
+        this.player.y = 17.6 * TILE_SIZE;
+        this.player.facingAngle = -Math.PI / 2;
+        this.callbacks.onFloorChange?.('survival_base', 1);
+        this.addFloatingText('Base de Supervivencia 30×30', this.player.x, this.player.y - 36, '#4ade80', true);
+        this.saveCurrentGame();
+      },
+      {
+        bannerArt: '/art/survival_base_30x30_art.jpg',
+        titleOverride: 'Base Zar Du · Terreno 30×30',
+        subtitleOverride: 'Refugio propio con construcción libre, horno y almacén',
+      }
+    );
+  }
+
+  public enterRegionalZone(zone: RegionalZone) {
+    const blueprint = generateRegionalWorld(zone.id, zone.name);
+    this.transitionToRealm(
+      'regional_zone',
+      1,
+      () => {
+        sound.playTravelHorn();
+        this.enemies = [];
+        this.activeBoss = null;
+        this.callbacks.onBossStatusUpdate(null);
+        this.callbacks.onInfernalStatusChange?.(null);
+        this.world.enterRegionalZone(blueprint, this.player.stats.difficulty);
+        this.player.stats.activeRegionalZoneId = zone.id;
+        this.player.stats.raidNoise = zone.raidCooldownMs ? 10 : 0;
+        this.player.x = blueprint.spawnX;
+        this.player.y = blueprint.spawnY;
+        this.player.facingAngle = -Math.PI / 2;
+        for (const sp of blueprint.enemies) {
+          this.enemies.push(new Enemy(Math.random(), sp.x, sp.y, this.createRegionalEnemyConfig(sp)));
+        }
+        this.callbacks.onFloorChange?.('regional_zone', 1);
+        this.addFloatingText(`${zone.icon} ${zone.name}`, this.player.x, this.player.y - 38, zone.color, true);
+        this.saveCurrentGame();
+      },
+      {
+        bannerArt: zone.bannerArt,
+        titleOverride: zone.name,
+        subtitleOverride: zone.description,
+      }
+    );
   }
 
   public enterInfernalLandsNow() {
@@ -1620,6 +1827,13 @@ export class GameEngine {
         this.lastShyChunkKey = sKey;
         this.world.ensureShyChunksAround(this.player.x, this.player.y, this.player.stats.difficulty, 1);
       }
+    } else if (this.world.currentDungeonId === 'survival_base') {
+      this.player.x = clamp(this.player.x, 30, BASE_WORLD_WIDTH - 30);
+      this.player.y = clamp(this.player.y, 30, BASE_WORLD_WIDTH - 30);
+    } else if (this.world.currentDungeonId === 'regional_zone' && this.world.currentRegionalBlueprint) {
+      const bp = this.world.currentRegionalBlueprint;
+      this.player.x = clamp(this.player.x, 32, bp.widthTiles * bp.tileSize - 32);
+      this.player.y = clamp(this.player.y, 32, bp.heightTiles * bp.tileSize - 32);
     } else if (this.world.currentDungeonId !== 'infernal_lands') {
       const boundW = this.world.currentDungeonRoom?.width ?? 800;
       const boundH = this.world.currentDungeonRoom?.height ?? 800;
@@ -1680,14 +1894,45 @@ export class GameEngine {
           }
         }
       }
-
-      // Colisiones sólidas con estructuras construidas por el jugador en la Base
-      const baseList = this.player.stats.baseStructures || [];
-      for (const s of baseList) {
+    } else if (this.world.currentDungeonId === 'survival_base') {
+      for (const tree of this.world.trees) {
+        if (tree.isFelled) continue;
+        const dx = this.player.x - tree.x;
+        const dy = this.player.y - tree.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.001 && d < 24) {
+          this.player.x = tree.x + (dx / d) * 24;
+          this.player.y = tree.y + (dy / d) * 24;
+        }
+      }
+      for (const s of this.player.stats.baseStructures || []) {
         if (!BASE_STRUCTURE_DEFS[s.kind].blocksMovement) continue;
         const dx = this.player.x - s.x;
         const dy = this.player.y - s.y;
-        const minD = s.kind === 'wall' ? 24 : 28;
+        const minD = s.kind === 'wall' || s.kind === 'window' ? 24 : 28;
+        if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
+          const ox = minD - Math.abs(dx);
+          const oy = minD - Math.abs(dy);
+          if (ox < oy) this.player.x += dx >= 0 ? ox : -ox;
+          else this.player.y += dy >= 0 ? oy : -oy;
+        }
+      }
+    } else if (this.world.currentDungeonId === 'regional_zone') {
+      for (const tree of this.world.trees) {
+        if (tree.isFelled) continue;
+        const dx = this.player.x - tree.x;
+        const dy = this.player.y - tree.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.001 && d < 24) {
+          this.player.x = tree.x + (dx / d) * 24;
+          this.player.y = tree.y + (dy / d) * 24;
+        }
+      }
+      for (const w of this.world.activeRaiderWalls) {
+        if (w.hp <= 0) continue;
+        const dx = this.player.x - w.x;
+        const dy = this.player.y - w.y;
+        const minD = 25;
         if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
           const ox = minD - Math.abs(dx);
           const oy = minD - Math.abs(dy);
@@ -1697,7 +1942,7 @@ export class GameEngine {
       }
     }
 
-    // Tick de Energía (+10/min), regeneración por Hoguera en la Base y aviso del Horno
+    // Tick de Energía (+10/min), regeneración por Hoguera/Cama en la Base y aviso del Horno
     this.survivalTickTimer += dt;
     if (this.survivalTickTimer >= 1.5) {
       this.survivalTickTimer = 0;
@@ -1712,12 +1957,12 @@ export class GameEngine {
       this.player.stats.maxEnergy = energyRes.maxEnergy;
       this.player.stats.energyUpdatedAt = energyRes.energyUpdatedAt;
 
-      if (this.world.currentDungeonId === 'overworld' && this.player.stats.hp < this.player.stats.maxHp) {
-        const nearFire = (this.player.stats.baseStructures || []).some(
-          (s) => s.kind === 'campfire' && getDistance(this.player.x, this.player.y, s.x, s.y) < 110
+      if ((this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'survival_base') && this.player.stats.hp < this.player.stats.maxHp) {
+        const nearRest = (this.player.stats.baseStructures || []).some(
+          (s) => (s.kind === 'campfire' || s.kind === 'bed') && getDistance(this.player.x, this.player.y, s.x, s.y) < 115
         );
-        if (nearFire) {
-          this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + 3);
+        if (nearRest) {
+          this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + 4);
         }
       }
 
@@ -1904,6 +2149,26 @@ export class GameEngine {
       // Track closest dragon boss if alive
       const dragon = this.enemies.find((e) => !e.isDead && e.config.isBoss && getDistance(this.player.x, this.player.y, e.x, e.y) < 520) || null;
       this.activeBoss = dragon;
+    } else if (this.world.currentDungeonId === 'survival_base') {
+      const g = this.world.baseExitGate;
+      if (this.portalCooldown <= 0 && !this.isPortalTransitioning && getDistance(this.player.x, this.player.y, g.x, g.y) < 34) {
+        this.enterDungeonFromMap('overworld', 1);
+        return;
+      }
+    } else if (this.world.currentDungeonId === 'regional_zone' && this.world.currentRegionalBlueprint) {
+      const bp = this.world.currentRegionalBlueprint;
+      if (this.portalCooldown <= 0 && !this.isPortalTransitioning && getDistance(this.player.x, this.player.y, bp.returnGateX, bp.returnGateY) < 36) {
+        this.enterSurvivalBase();
+        return;
+      }
+      // If raid noise reaches 100%, remaining raid guards aggro from anywhere in the zone
+      if ((this.player.stats.raidNoise || 0) >= 100) {
+        for (const e of this.enemies) {
+          if (!e.isDead) {
+            e.isAggro = true;
+          }
+        }
+      }
     } else if (this.world.currentDungeonRoom) {
       const room = this.world.currentDungeonRoom;
       const exit = room.exitPortal;
@@ -2174,7 +2439,9 @@ export class GameEngine {
       if (!c.isOpen && getDistance(this.player.x, this.player.y, c.x, c.y) < 38) {
         const opened = c.open();
         if (opened) {
-          this.openedChestIds.push(c.data.id);
+          if (this.world.currentDungeonId !== 'regional_zone') {
+            this.openedChestIds.push(c.data.id);
+          }
           this.player.stats.chestsOpened++;
           this.emitQuestEvent('chest_opened', 1);
           this.applyChestLoot(c.data.lootTable);
@@ -2314,14 +2581,18 @@ export class GameEngine {
     this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + loot.gold;
     this.player.stats.wood += loot.wood;
     if (loot.stone) this.player.stats.stone += loot.stone;
+    if (loot.coal) this.player.stats.coal = (this.player.stats.coal ?? 0) + loot.coal;
+    if (loot.ironOre) this.player.stats.ironOre = (this.player.stats.ironOre ?? 0) + loot.ironOre;
     if (loot.iron) this.player.stats.iron += loot.iron;
+    if (loot.goldOre) this.player.stats.goldOre = (this.player.stats.goldOre || 0) + loot.goldOre;
+    if (loot.magicEssence) this.player.stats.magicEssence += loot.magicEssence;
     if (loot.gems) {
       this.player.stats.gems.ruby += loot.gems;
       this.player.stats.gems.sapphire += Math.max(1, Math.floor(loot.gems / 2));
     }
     if (loot.dreamEssence) this.player.stats.dreamEssence += loot.dreamEssence;
-    const bonusDiamonds = loot.gems ? Math.max(1, Math.floor(loot.gems / 2)) : 1;
-    const bonusStars = loot.gold >= 150 ? 2 : 1;
+    const bonusDiamonds = loot.diamonds !== undefined ? loot.diamonds : loot.gems ? Math.max(1, Math.floor(loot.gems / 2)) : 1;
+    const bonusStars = loot.stars !== undefined ? loot.stars : loot.gold >= 150 ? 2 : 1;
     this.player.stats.diamonds = (this.player.stats.diamonds || 0) + bonusDiamonds;
     this.player.stats.stars = (this.player.stats.stars || 0) + bonusStars;
     if (loot.gold > 0) this.emitQuestEvent('gold_earned', loot.gold);
@@ -2592,12 +2863,28 @@ export class GameEngine {
     const hasBoss = this.enemies.some((e) => e.hp > 0 && e.config.isBoss);
     const theme = hasBoss
       ? 'boss'
-      : this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'house_interior'
+      : this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'house_interior' || this.world.currentDungeonId === 'survival_base'
         ? 'village'
-        : 'dungeon';
+        : this.world.currentDungeonId === 'regional_zone'
+          ? 'forest'
+          : 'dungeon';
     if (theme !== this.lastMusicTheme) {
       this.lastMusicTheme = theme;
       sound.setMusicTheme(theme);
+    }
+    const desiredTrack =
+      this.world.currentDungeonId === 'regional_zone' && this.world.currentRegionalBlueprint
+        ? this.world.currentRegionalBlueprint.audioTrackUrl
+        : hasBoss
+          ? '/audio/packs/theme_raid_combat.wav'
+          : this.world.currentDungeonId === 'survival_base'
+            ? '/audio/packs/theme_base_hearth.wav'
+            : this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'house_interior'
+              ? '/audio/packs/theme_forest_valley.wav'
+              : '/audio/packs/theme_cliffs_mine.wav';
+    if (desiredTrack !== this.lastTrackUrl) {
+      this.lastTrackUrl = desiredTrack;
+      sound.playTrackUrl(desiredTrack);
     }
     sound.setMusicVolumeScale(this.state === 'playing' && !this.isModalOpen ? 1 : 0.35);
 

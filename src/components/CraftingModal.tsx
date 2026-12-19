@@ -57,7 +57,22 @@ interface CraftingModalProps {
   onDepositChestItem?: (invIndex: number) => void;
   onWithdrawChestItem?: (chestIndex: number) => void;
   onOpenBuildMode?: () => void;
+  initialTab?: 'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy';
+  openKey?: number;
 }
+
+type RecipeFilterCategory = 'todas' | EssentialRecipe['category'];
+
+const RECIPE_CATEGORY_LABELS: Array<{ id: RecipeFilterCategory; label: string }> = [
+  { id: 'todas', label: 'Todas' },
+  { id: 'herramientas', label: 'Herramientas' },
+  { id: 'armas', label: 'Armas' },
+  { id: 'armaduras', label: 'Ropa y Armadura' },
+  { id: 'mochila', label: 'Mochila' },
+  { id: 'estaciones', label: 'Estaciones' },
+  { id: 'defensas', label: 'Defensas' },
+  { id: 'muebles', label: 'Muebles' },
+];
 
 export const CraftingModal: React.FC<CraftingModalProps> = ({
   isOpen,
@@ -78,9 +93,18 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   onDepositChestItem,
   onWithdrawChestItem,
   onOpenBuildMode,
+  initialTab,
+  openKey = 0,
 }) => {
-  const [tab, setTab] = useState<'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy'>('recipes');
+  const [tab, setTab] = useState<'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy'>(initialTab || 'recipes');
+  const [recipeCategory, setRecipeCategory] = useState<RecipeFilterCategory>('todas');
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  React.useEffect(() => {
+    if (isOpen && initialTab) {
+      setTab(initialTab);
+    }
+  }, [isOpen, initialTab, openKey]);
 
   React.useEffect(() => {
     if (!isOpen || tab !== 'furnace') return;
@@ -160,7 +184,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/82 select-none">
-      <div className="relative w-full max-w-3xl bg-neutral-950 border-2 border-amber-600/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-2xl flex flex-col gap-2 sm:gap-3 text-neutral-100 max-h-[96vh] sm:max-h-[92vh] overflow-hidden">
+      <div className="relative w-full max-w-4xl bg-neutral-950 border-2 border-amber-600/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-2xl flex flex-col gap-2 sm:gap-3 text-neutral-100 max-h-[96vh] sm:max-h-[92vh] overflow-hidden">
         {/* Header */}
         <div className="flex justify-between items-center border-b border-neutral-800 pb-1.5 sm:pb-2.5 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -218,7 +242,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         <div className="flex items-center gap-1 overflow-x-auto border-b border-neutral-800 pb-1.5 shrink-0 whitespace-nowrap">
           <button
             onClick={() => setTab('recipes')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'recipes' ? 'bg-emerald-600 text-white' : 'bg-neutral-900 text-emerald-300 hover:text-white border border-emerald-800/60'
             }`}
           >
@@ -226,7 +250,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           </button>
           <button
             onClick={() => setTab('furnace')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 flex items-center gap-1 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 flex items-center gap-1 ${
               tab === 'furnace' ? 'bg-orange-600 text-white' : 'bg-neutral-900 text-orange-300 hover:text-white border border-orange-800/60'
             }`}
           >
@@ -239,7 +263,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           </button>
           <button
             onClick={() => setTab('storage')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'storage' ? 'bg-amber-700 text-white' : 'bg-neutral-900 text-amber-200 hover:text-white'
             }`}
           >
@@ -247,7 +271,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           </button>
           <button
             onClick={() => setTab('swords')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'swords' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
             }`}
           >
@@ -255,7 +279,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           </button>
           <button
             onClick={() => setTab('tools')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'tools' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
             }`}
           >
@@ -263,7 +287,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           </button>
           <button
             onClick={() => setTab('gear')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'gear' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
             }`}
           >
@@ -272,7 +296,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           <button
             data-tutorial-target="upgrade-tab-btn"
             onClick={() => setTab('upgrade')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'upgrade' ? 'bg-cyan-600 text-white' : 'bg-neutral-900 text-cyan-300 hover:text-white border border-cyan-800/60'
             }`}
           >
@@ -280,7 +304,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           </button>
           <button
             onClick={() => setTab('alchemy')}
-            className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold cursor-pointer shrink-0 ${
+            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
               tab === 'alchemy' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
             }`}
           >
@@ -307,7 +331,22 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                 </button>
               )}
             </div>
-            {ESSENTIAL_RECIPES.map((rec) => {
+            <div className="flex items-center gap-1 overflow-x-auto pb-1">
+              {RECIPE_CATEGORY_LABELS.map((cat) => (
+                <button
+                  key={cat.id}
+                  onClick={() => setRecipeCategory(cat.id)}
+                  className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer ${
+                    recipeCategory === cat.id
+                      ? 'bg-emerald-500 text-neutral-950'
+                      : 'bg-neutral-900 text-neutral-300 hover:text-white border border-neutral-800'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            {ESSENTIAL_RECIPES.filter((r) => recipeCategory === 'todas' || r.category === recipeCategory).map((rec) => {
               const cost = rec.cost;
               const affordable =
                 (!cost.wood || stats.wood >= cost.wood) &&
@@ -348,6 +387,8 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                     <div className="flex flex-wrap justify-end gap-1 text-[10px] font-mono">
                       {cost.wood ? <span className={stats.wood >= cost.wood ? 'text-amber-300' : 'text-red-400'}>{cost.wood}🪵</span> : null}
                       {cost.stone ? <span className={stats.stone >= cost.stone ? 'text-slate-300' : 'text-red-400'}>{cost.stone}🪨</span> : null}
+                      {cost.coal ? <span className={coalCount >= cost.coal ? 'text-neutral-200' : 'text-red-400'}>{cost.coal}⚫</span> : null}
+                      {cost.ironOre ? <span className={ironOreCount >= cost.ironOre ? 'text-orange-300' : 'text-red-400'}>{cost.ironOre}⛏️</span> : null}
                       {cost.iron ? <span className={stats.iron >= cost.iron ? 'text-zinc-200' : 'text-red-400'}>{cost.iron}🔩</span> : null}
                       {cost.gold ? <span className={stats.gold >= cost.gold ? 'text-yellow-300' : 'text-red-400'}>{cost.gold}🪙</span> : null}
                       {cost.diamonds ? <span className={(stats.diamonds || 0) >= cost.diamonds ? 'text-cyan-300' : 'text-red-400'}>{cost.diamonds}💠</span> : null}

@@ -983,13 +983,21 @@ export function calculateHazardDamage(
 }
 
 // Tree Drops calculation
-export function getTreeDrops(treeType: 'pine' | 'oak' | 'ancient', axeTierIndex: number, playerClass: PlayerClass = 'lumberjack') {
+export function getTreeDrops(
+  treeType: 'pine' | 'oak' | 'ancient' | 'autumn' | 'mystic',
+  axeTierIndex: number,
+  playerClass: PlayerClass = 'lumberjack'
+) {
   const bonus = axeTierIndex * 3;
   const classMod = CLASS_PROFILES[playerClass].woodChopMod;
 
   switch (treeType) {
     case 'oak':
       return { wood: Math.round((8 + bonus) * classMod), gold: 5, xp: 22 };
+    case 'autumn':
+      return { wood: Math.round((10 + bonus) * classMod), gold: 7, xp: 28 };
+    case 'mystic':
+      return { wood: Math.round((14 + bonus * 1.5) * classMod), gold: 12, xp: 45 };
     case 'ancient':
       return { wood: Math.round((18 + bonus * 2) * classMod), gold: 15, xp: 55 };
     case 'pine':
@@ -1000,15 +1008,19 @@ export function getTreeDrops(treeType: 'pine' | 'oak' | 'ancient', axeTierIndex:
 
 // Ore drops calculation
 export function getOreDrops(
-  type: 'rock' | 'iron' | 'gold' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal',
+  type: 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal',
   playerClass: PlayerClass = 'lumberjack'
 ) {
   const mult = CLASS_PROFILES[playerClass].miningMod;
   switch (type) {
+    case 'coal':
+      return { stone: Math.round(2 * mult), coal: Math.round(3 * mult), iron: 0, goldOre: 0, gold: 6, xp: 18 };
     case 'iron':
       return { stone: Math.round(3 * mult), iron: Math.round(2 * mult), goldOre: 0, gold: 8, xp: 25 };
     case 'gold':
       return { stone: Math.round(2 * mult), iron: 0, goldOre: Math.round(2 * mult), gold: 25, xp: 45, stars: 1 };
+    case 'diamond':
+      return { stone: Math.round(1 * mult), iron: 0, goldOre: 0, diamonds: Math.max(1, Math.round(1 * mult)), gold: 45, xp: 85 };
     case 'ruby':
       return { stone: Math.round(2 * mult), ruby: 1, diamonds: 1, gold: 40, xp: 70 };
     case 'sapphire':

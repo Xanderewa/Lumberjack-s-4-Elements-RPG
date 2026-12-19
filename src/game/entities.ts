@@ -433,6 +433,7 @@ export class Enemy {
   public facingAngle: number = 0;
   public hopTimer: number = 0;
   public phase: number = 1;
+  public isAggro: boolean = false;
 
   constructor(id: number, x: number, y: number, config: EnemyConfig) {
     this.id = id;
@@ -483,7 +484,7 @@ export class Enemy {
       this.y += this.vy * dt;
       return;
     } else if (this.config.behavior === 'chase') {
-      if (dist < 480) {
+      if (dist < 480 || this.isAggro) {
         const nx = dx / (dist || 1);
         const ny = dy / (dist || 1);
         this.vx += (nx * this.config.speed - this.vx) * 0.16;
@@ -872,8 +873,17 @@ export class Tree {
     ctx.fillRect(-6, -4, 12, 18);
 
     // Foliage layers
-    const foliageColor = this.data.type === 'ancient' ? '#14532d' : (this.data.type === 'oak' ? '#166534' : '#15803d');
-    const radius = this.data.type === 'ancient' ? 30 : (this.data.type === 'oak' ? 24 : 20);
+    const foliageColor =
+      this.data.type === 'ancient'
+        ? '#14532d'
+        : this.data.type === 'mystic'
+          ? '#7e22ce'
+          : this.data.type === 'autumn'
+            ? '#d97706'
+            : this.data.type === 'oak'
+              ? '#166534'
+              : '#15803d';
+    const radius = this.data.type === 'ancient' || this.data.type === 'mystic' ? 30 : (this.data.type === 'oak' || this.data.type === 'autumn' ? 24 : 20);
 
     ctx.fillStyle = foliageColor;
     ctx.beginPath();
@@ -912,8 +922,10 @@ export class OreVein {
     sound.playEnemyHit();
 
     let mineralColor = '#cbd5e1';
+    if (this.data.type === 'coal') mineralColor = '#475569';
     if (this.data.type === 'iron') mineralColor = '#e2e8f0';
     if (this.data.type === 'gold') mineralColor = '#facc15';
+    if (this.data.type === 'diamond') mineralColor = '#38bdf8';
     if (this.data.type === 'ruby') mineralColor = '#fb7185';
     if (this.data.type === 'sapphire') mineralColor = '#60a5fa';
     if (this.data.type === 'emerald') mineralColor = '#4ade80';

@@ -8,7 +8,7 @@ import { SWORDS_DATABASE } from './rules';
 import { createInitialQuestsState, ensureQuestResets } from './quests';
 import { createInitialPrologueState } from './prologue';
 import { DEFAULT_STARTER_SKINS } from './skins';
-import { createDefaultBaseStructures } from './survivalBase';
+import { createDefaultBaseStructures, normalizeBaseStructuresToPlot } from './survivalBase';
 import { MAX_ENERGY, computeEnergyRegen } from './regionalMap';
 import { getBackpackCapacity } from './smelting';
 
@@ -162,7 +162,9 @@ export function createInitialStats(): PlayerStats {
       infernal_lands: false,
       castle_interior: false,
       house_interior: false,
-      cosmic_void: false
+      cosmic_void: false,
+      survival_base: false,
+      regional_zone: false
     },
     appearance: {
       skinColor: '#fbcfe8',
@@ -326,7 +328,7 @@ export function loadGame(): SaveData {
           ironOre: data.stats.ironOre ?? 4,
           backpackLevel: data.stats.backpackLevel ?? 0,
           baseStructures: Array.isArray(data.stats.baseStructures) && data.stats.baseStructures.length > 0
-            ? data.stats.baseStructures
+            ? normalizeBaseStructuresToPlot(data.stats.baseStructures)
             : createDefaultBaseStructures(),
           furnaceQueue: Array.isArray(data.stats.furnaceQueue) ? data.stats.furnaceQueue : [],
           storageChest: Array.isArray(data.stats.storageChest) ? data.stats.storageChest : new Array(16).fill(null),
@@ -393,7 +395,9 @@ export function loadGame(): SaveData {
       infernal_lands: false,
       castle_interior: false,
       house_interior: false,
-      cosmic_void: false
+      cosmic_void: false,
+      survival_base: false,
+      regional_zone: false
     },
     redeemedCodes: [],
     lastDailyClaimTime: 0,

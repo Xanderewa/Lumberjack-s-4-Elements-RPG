@@ -75,7 +75,25 @@ export const Minimap: React.FC<MinimapProps> = ({
       <div className="relative flex-1 w-full bg-emerald-950/90 overflow-hidden">
         <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full block">
           {/* Radar Background */}
-          <rect x={0} y={0} width={size} height={size} fill={isContinent ? '#143322' : currentDungeon === 'cosmic_void' ? '#1e1033' : currentDungeon === 'castle_interior' ? '#3b2416' : '#231c24'} />
+          <rect
+            x={0}
+            y={0}
+            width={size}
+            height={size}
+            fill={
+              isContinent
+                ? '#143322'
+                : currentDungeon === 'survival_base'
+                  ? '#193b25'
+                  : currentDungeon === 'regional_zone'
+                    ? '#232d22'
+                    : currentDungeon === 'cosmic_void'
+                      ? '#1e1033'
+                      : currentDungeon === 'castle_interior'
+                        ? '#3b2416'
+                        : '#231c24'
+            }
+          />
 
           {/* Continental grid & roads */}
           {isContinent && (
@@ -179,7 +197,15 @@ export const Minimap: React.FC<MinimapProps> = ({
             <g>
               <rect x={12} y={12} width={76} height={76} rx={10} fill="none" stroke="rgba(255,255,255,0.2)" strokeWidth={1.2} strokeDasharray="4 3" />
               <text x={half} y={half - 10} textAnchor="middle" fill="#fde047" fontSize="9" fontWeight="bold">
-                {currentDungeon === 'castle_interior' ? 'PALACIO' : currentDungeon === 'house_interior' ? 'CASA' : currentDungeon === 'cosmic_void' ? 'VACÍO' : 'ZONA'}
+                {currentDungeon === 'survival_base'
+                  ? 'BASE 30×30'
+                  : currentDungeon === 'castle_interior'
+                    ? 'PALACIO'
+                    : currentDungeon === 'house_interior'
+                      ? 'CASA'
+                      : currentDungeon === 'cosmic_void'
+                        ? 'VACÍO'
+                        : 'ZONA'}
               </text>
             </g>
           )}

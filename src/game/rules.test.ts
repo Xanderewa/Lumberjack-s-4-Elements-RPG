@@ -123,6 +123,8 @@ function createMockStats(overrides: Partial<PlayerStats> = {}): PlayerStats {
     visitedHouseIds: [],
     dungeonsCleared: {
       overworld: false,
+      survival_base: false,
+      regional_zone: false,
       subterranean: false,
       lava: false,
       fire: false,

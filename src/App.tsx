@@ -56,6 +56,7 @@ import {
   getDemolishRefund,
   getStructureMaxHp,
   getStructureUpgradeCost,
+  moveStructureInBase,
   snapToBaseGrid,
 } from './game/survivalBase';
 import {
@@ -87,6 +88,7 @@ import {
   MAX_GEAR_UPGRADE_LEVEL,
   PortalAccessResult,
   calculateArmorUpgradeBonus,
+  checkPortalAccess,
   getGearUpgradeCost,
 } from './game/prologue';
 import {
@@ -165,6 +167,10 @@ export default function App() {
   // Modals state
   const [isInventoryOpen, setIsInventoryOpen] = useState(false);
   const [isCraftingOpen, setIsCraftingOpen] = useState(false);
+  const [craftingInitialTab, setCraftingInitialTab] = useState<
+    'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy' | undefined
+  >(undefined);
+  const [craftingOpenKey, setCraftingOpenKey] = useState(0);
   const [isShopOpen, setIsShopOpen] = useState(false);
   const [isCharacterOpen, setIsCharacterOpen] = useState(false);
   const [isMailboxOpen, setIsMailboxOpen] = useState(false);
@@ -176,6 +182,7 @@ export default function App() {
   const [isBuildMode, setIsBuildMode] = useState(false);
   const [buildKind, setBuildKind] = useState<BaseStructureKind>('wall');
   const [buildRotation, setBuildRotation] = useState(0);
+  const [movingStructureId, setMovingStructureId] = useState<string | null>(null);
   const [isGachaOpen, setIsGachaOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [waypoint, setWaypoint] = useState<WaypointTarget | null>(null);
@@ -384,10 +391,11 @@ export default function App() {
     });
   }, [settings.soundVolume, settings.musicVolume, settings.sfxVolume]);
 
-  // Keep 3D build placement ghost synced while Build Mode is active in Zar Du
+  // Keep 3D build placement ghost synced while Build Mode is active in dedicated 30x30 Survival Base
   useEffect(() => {
-    if (!isBuildMode || currentDungeon !== 'overworld' || gameState !== 'playing') {
+    if (!isBuildMode || currentDungeon !== 'survival_base' || gameState !== 'playing') {
       engineRef.current?.setBuildGhost(null);
+      if (currentDungeon !== 'survival_base' || !isBuildMode) setMovingStructureId(null);
       return;
     }
     const updateGhost = () => {
@@ -395,8 +403,14 @@ export default function App() {
       if (!eng) return;
       const pt = eng.getPlayerPlacementPoint();
       const snap = snapToBaseGrid(pt.x, pt.y);
-      const check = canPlaceStructure(eng.player.stats.baseStructures || [], snap.gx, snap.gy, buildKind);
-      eng.setBuildGhost({ kind: buildKind, x: snap.x, y: snap.y, valid: check.ok });
+      const list = eng.player.stats.baseStructures || [];
+      const movingTarget = movingStructureId ? list.find((s) => s.id === movingStructureId) : null;
+      const ghostKind = movingTarget ? movingTarget.kind : buildKind;
+      const check = canPlaceStructure(list, snap.gx, snap.gy, ghostKind, {
+        enforcePlotBounds: true,
+        ignoreStructureId: movingTarget?.id,
+      });
+      eng.setBuildGhost({ kind: ghostKind, x: snap.x, y: snap.y, valid: check.ok, rotation: buildRotation });
     };
     updateGhost();
     const id = window.setInterval(updateGhost, 120);
@@ -404,7 +418,7 @@ export default function App() {
       window.clearInterval(id);
       engineRef.current?.setBuildGhost(null);
     };
-  }, [isBuildMode, buildKind, currentDungeon, gameState]);
+  }, [isBuildMode, buildKind, buildRotation, movingStructureId, currentDungeon, gameState]);
 
   const applyStatsSync = useCallback((next: PlayerStats, nextInv?: (InventorySlot | null)[]) => {
     if (engineRef.current) {
@@ -461,6 +475,7 @@ export default function App() {
       ...baseStats,
       wood: baseStats.wood - (def.buildCost.wood || 0),
       stone: baseStats.stone - (def.buildCost.stone || 0),
+      coal: Math.max(0, (baseStats.coal ?? 0) - (def.buildCost.coal || 0)),
       iron: baseStats.iron - (def.buildCost.iron || 0),
       gold: baseStats.gold - (def.buildCost.gold || 0),
       itemsCrafted: (baseStats.itemsCrafted || 0) + 1,
@@ -471,6 +486,33 @@ export default function App() {
     showToast(`¡${def.name} construido en tu Base (Nv.1 Madera)!`);
     return true;
   }, [stats, buildKind, buildRotation, playerPos.x, playerPos.y, applyStatsSync, showToast]);
+
+  const handleConfirmMoveStructure = useCallback(() => {
+    if (!movingStructureId) return false;
+    const eng = engineRef.current;
+    const baseStats = eng ? eng.player.stats : stats;
+    const pt = eng ? eng.getPlayerPlacementPoint() : { x: playerPos.x + 48, y: playerPos.y };
+    const snap = snapToBaseGrid(pt.x, pt.y);
+    const moved = moveStructureInBase(
+      baseStats.baseStructures || [],
+      movingStructureId,
+      snap.gx,
+      snap.gy,
+      buildRotation
+    );
+    if (!moved.ok) {
+      sound.playEnergyError();
+      showToast(moved.reason || 'No puedes mover la estructura aquí.');
+      return false;
+    }
+    const target = (baseStats.baseStructures || []).find((s) => s.id === movingStructureId);
+    const defName = target ? BASE_STRUCTURE_DEFS[target.kind].name : 'Estructura';
+    sound.playBuildPlace();
+    setMovingStructureId(null);
+    applyStatsSync({ ...baseStats, baseStructures: moved.list });
+    showToast(`↔️ ${defName} movido sin perder su contenido.`);
+    return true;
+  }, [movingStructureId, stats, playerPos.x, playerPos.y, buildRotation, applyStatsSync, showToast]);
 
   const handleUpgradeStructure = useCallback((target: BaseStructure) => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
@@ -613,6 +655,8 @@ export default function App() {
     if (
       (cost.wood && baseStats.wood < cost.wood) ||
       (cost.stone && baseStats.stone < cost.stone) ||
+      (cost.coal && (baseStats.coal ?? 0) < cost.coal) ||
+      (cost.ironOre && (baseStats.ironOre ?? 0) < cost.ironOre) ||
       (cost.iron && baseStats.iron < cost.iron) ||
       (cost.gold && baseStats.gold < cost.gold) ||
       (cost.diamonds && (baseStats.diamonds || 0) < cost.diamonds)
@@ -625,6 +669,9 @@ export default function App() {
       const ok = handlePlaceStructure(rec.targetId as BaseStructureKind);
       if (ok) {
         setIsCraftingOpen(false);
+        if (currentDungeon !== 'survival_base') {
+          engineRef.current?.enterSurvivalBase();
+        }
         setIsBuildMode(true);
       }
       return;
@@ -633,6 +680,8 @@ export default function App() {
       ...baseStats,
       wood: baseStats.wood - (cost.wood || 0),
       stone: baseStats.stone - (cost.stone || 0),
+      coal: Math.max(0, (baseStats.coal ?? 0) - (cost.coal || 0)),
+      ironOre: Math.max(0, (baseStats.ironOre ?? 0) - (cost.ironOre || 0)),
       iron: baseStats.iron - (cost.iron || 0),
       gold: baseStats.gold - (cost.gold || 0),
       diamonds: (baseStats.diamonds || 0) - (cost.diamonds || 0),
@@ -660,7 +709,8 @@ export default function App() {
       while (currInv.length < cap) currInv.push(null);
       showToast(`🎒 ¡Mochila ampliada a ${cap} ranuras!`);
     } else if (rec.actionKind === 'craft_sword' && rec.targetId) {
-      const sw = SWORDS_DATABASE.find((s) => s.id === rec.targetId);
+      const resolvedSwordId = rec.targetId === 'sword_stone' ? 'sword_copper' : rec.targetId;
+      const sw = SWORDS_DATABASE.find((s) => s.id === resolvedSwordId);
       if (sw) {
         if (!nextStats.unlockedWeapons.includes(sw.id)) {
           nextStats.unlockedWeapons = [...nextStats.unlockedWeapons, sw.id];
@@ -672,6 +722,12 @@ export default function App() {
     sound.playCraftHammer();
     applyStatsSync(nextStats, currInv);
   }, [stats, inventory, handlePlaceStructure, applyStatsSync, showToast]);
+
+  const handleEnterSurvivalBase = useCallback(() => {
+    setIsRegionalMapOpen(false);
+    setIsMapOpen(false);
+    engineRef.current?.enterSurvivalBase();
+  }, []);
 
   const handleTravelToRegionalZone = useCallback((zone: RegionalZone): { ok: boolean; message: string } => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
@@ -688,6 +744,15 @@ export default function App() {
       return { ok: false, message: check.reason || 'No puedes viajar todavía.' };
     }
 
+    if (zone.kind === 'portal' && zone.targetDungeon) {
+      const access = checkPortalAccess(zone.targetDungeon, baseStats.level);
+      if (!access.allowed) {
+        sound.playEnergyError();
+        showPortalLockBanner(access);
+        return { ok: false, message: access.reason };
+      }
+    }
+
     const nextEnergy = Math.max(0, energyRes.energy - zone.energyCost);
     const nextStats: PlayerStats = {
       ...baseStats,
@@ -700,16 +765,8 @@ export default function App() {
       sound.playTravelHorn();
       applyStatsSync(nextStats);
       setIsRegionalMapOpen(false);
-      return { ok: true, message: 'De vuelta en Base Zar Du.' };
-    }
-
-    if (zone.kind === 'merchant') {
-      sound.playTravelHorn();
-      applyStatsSync(nextStats);
-      setIsRegionalMapOpen(false);
-      setIsShopOpen(true);
-      showToast(`🛒 Llegaste al Mercader (-${zone.energyCost} ⚡).`);
-      return { ok: true, message: `Has visitado al Mercader (-${zone.energyCost} ⚡).` };
+      engineRef.current?.enterSurvivalBase();
+      return { ok: true, message: 'Viajando a tu Base Zar Du (30×30)...' };
     }
 
     if (zone.kind === 'portal' && zone.targetDungeon) {
@@ -717,28 +774,10 @@ export default function App() {
       applyStatsSync(nextStats);
       setIsRegionalMapOpen(false);
       engineRef.current?.enterDungeonFromMap(zone.targetDungeon, 1);
-      showToast(`🌀 Entrando a ${zone.name} (-${zone.energyCost} ⚡).`);
+      showToast(`🌀 Cruzando hacia ${zone.name} (-${zone.energyCost} ⚡).`);
       return { ok: true, message: `Viajando a ${zone.name}...` };
     }
 
-    // Expedición / Saqueo regional (Bosques, Acantilados, Mansión Vieja, Bases para Saquear)
-    const loot = zone.expeditionLoot || {};
-    nextStats.wood += loot.wood || 0;
-    nextStats.stone += loot.stone || 0;
-    nextStats.coal = (nextStats.coal ?? 0) + (loot.coal || 0);
-    nextStats.ironOre = (nextStats.ironOre ?? 0) + (loot.ironOre || 0);
-    nextStats.iron += loot.iron || 0;
-    nextStats.goldOre = (nextStats.goldOre || 0) + (loot.goldOre || 0);
-    nextStats.gold += loot.gold || 0;
-    nextStats.diamonds = (nextStats.diamonds || 0) + (loot.diamonds || 0);
-    nextStats.stars = (nextStats.stars || 0) + (loot.stars || 0);
-    nextStats.magicEssence += loot.magicEssence || 0;
-    if (loot.xp) {
-      nextStats.xp += loot.xp;
-    }
-    if (loot.hpCost) {
-      nextStats.hp = Math.max(10, nextStats.hp - loot.hpCost);
-    }
     if (zone.raidCooldownMs) {
       nextStats.raidedBases = {
         ...(nextStats.raidedBases || {}),
@@ -746,24 +785,14 @@ export default function App() {
       };
     }
 
-    sound.playChestOpen();
+    sound.playTravelHorn();
     applyStatsSync(nextStats);
-
-    const summary = [
-      loot.wood ? `+${loot.wood}🪵` : '',
-      loot.stone ? `+${loot.stone}🪨` : '',
-      loot.coal ? `+${loot.coal}⚫` : '',
-      loot.ironOre ? `+${loot.ironOre} Mineral Hierro` : '',
-      loot.iron ? `+${loot.iron}🔩` : '',
-      loot.gold ? `+${loot.gold}🪙` : '',
-      loot.diamonds ? `+${loot.diamonds}💠` : '',
-      loot.stars ? `+${loot.stars}⭐` : '',
-    ].filter(Boolean).join(' · ');
-
-    const msg = `${zone.icon} ¡${zone.name} saqueada! ${summary} (-${zone.energyCost} ⚡)`;
+    setIsRegionalMapOpen(false);
+    engineRef.current?.enterRegionalZone(zone);
+    const msg = `${zone.icon} Viajando a ${zone.name} (-${zone.energyCost} ⚡)...`;
     showToast(msg);
     return { ok: true, message: msg };
-  }, [stats, applyStatsSync, showToast]);
+  }, [stats, applyStatsSync, showToast, showPortalLockBanner]);
 
   const handleResetControlsLayout = useCallback(() => {
     const clean: ControlsLayout = {
@@ -904,8 +933,24 @@ export default function App() {
           engineRef.current?.emitPrologueEvent({ type: 'open_inventory' });
         },
         onOpenCrafting: () => {
+          setCraftingInitialTab(undefined);
           setIsCraftingOpen(true);
           engineRef.current?.emitPrologueEvent({ type: 'open_forge' });
+        },
+        onOpenFurnace: () => {
+          setCraftingInitialTab('furnace');
+          setCraftingOpenKey((k) => k + 1);
+          setIsCraftingOpen(true);
+        },
+        onOpenStorage: () => {
+          setCraftingInitialTab('storage');
+          setCraftingOpenKey((k) => k + 1);
+          setIsCraftingOpen(true);
+        },
+        onOpenRecipes: () => {
+          setCraftingInitialTab('recipes');
+          setCraftingOpenKey((k) => k + 1);
+          setIsCraftingOpen(true);
         },
         onOpenShop: () => setIsShopOpen(true),
         onOpenCharacter: () => setIsCharacterOpen(true),
@@ -1210,6 +1255,7 @@ export default function App() {
 
   const openCraftingModal = useCallback(() => {
     sound.playUiClick();
+    setCraftingInitialTab(undefined);
     setIsCraftingOpen(true);
     engineRef.current?.emitPrologueEvent({ type: 'open_forge' });
   }, []);
@@ -1839,7 +1885,12 @@ export default function App() {
             }}
             onToggleBuildMode={() => {
               sound.playUiClick();
-              setIsBuildMode((v) => !v);
+              if (currentDungeon !== 'survival_base') {
+                engineRef.current?.enterSurvivalBase();
+                setIsBuildMode(true);
+              } else {
+                setIsBuildMode((v) => !v);
+              }
             }}
             isBuildMode={isBuildMode}
             onOpenGuide={() => {
@@ -1862,6 +1913,7 @@ export default function App() {
             }
             onEnterInfernalLands={handleEnterInfernalLands}
             onEnterCastle={() => handleEnterCastle('Palacio Imperial Shy Wu Zar')}
+            onEnterSurvivalBase={handleEnterSurvivalBase}
             onTalkNpc={() => engineRef.current?.talkToNearestNpc()}
             onInteractNearby={() => engineRef.current?.interactWithNearby()}
             waypoint={waypoint}
@@ -1908,7 +1960,7 @@ export default function App() {
       )}
 
       {/* Base Survival Builder Bar (3 Tiers: Madera / Roble / Salón de Piedra) */}
-      {gameState === 'playing' && currentDungeon === 'overworld' && isBuildMode && !anyModalOpen && (
+      {gameState === 'playing' && currentDungeon === 'survival_base' && isBuildMode && !anyModalOpen && (
         <BaseBuilderBar
           stats={stats}
           selectedKind={buildKind}
@@ -1926,12 +1978,22 @@ export default function App() {
             }
             return best;
           })()}
+          movingStructure={movingStructureId ? (stats.baseStructures || []).find((s) => s.id === movingStructureId) || null : null}
           onSelectKind={setBuildKind}
           onRotate={() => setBuildRotation((r) => (r + Math.PI / 2) % (Math.PI * 2))}
-          onPlace={() => handlePlaceStructure()}
+          onPlace={() => (movingStructureId ? handleConfirmMoveStructure() : handlePlaceStructure())}
           onUpgradeNearby={handleUpgradeStructure}
           onDemolishNearby={handleDemolishStructure}
-          onClose={() => setIsBuildMode(false)}
+          onStartMove={(s) => {
+            setMovingStructureId(s.id);
+            setBuildRotation(s.rotation || 0);
+          }}
+          onConfirmMove={handleConfirmMoveStructure}
+          onCancelMove={() => setMovingStructureId(null)}
+          onClose={() => {
+            setMovingStructureId(null);
+            setIsBuildMode(false);
+          }}
         />
       )}
 
@@ -2034,7 +2096,14 @@ export default function App() {
         onCollectSmelt={handleCollectSmelt}
         onDepositChestItem={handleDepositChestItem}
         onWithdrawChestItem={handleWithdrawChestItem}
-        onOpenBuildMode={() => setIsBuildMode(true)}
+        onOpenBuildMode={() => {
+          if (currentDungeon !== 'survival_base') {
+            engineRef.current?.enterSurvivalBase();
+          }
+          setIsBuildMode(true);
+        }}
+        initialTab={craftingInitialTab}
+        openKey={craftingOpenKey}
       />
 
       {/* Quests, Daily/Weekly/Monthly, 4x20 Elemental Chains & Rank Modal */}

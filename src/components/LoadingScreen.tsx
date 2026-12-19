@@ -156,9 +156,15 @@ export const PortalLoadingOverlay: React.FC<PortalLoadingOverlayProps> = ({
   transition,
 }) => {
   const [bgFailed, setBgFailed] = useState(false);
+  useEffect(() => {
+    setBgFailed(false);
+  }, [transition.bannerArt]);
   const theme = PORTAL_LOADING_THEMES[transition.dungeonId] || PORTAL_LOADING_THEMES.overworld;
   const minLevel = PORTAL_MIN_LEVELS[transition.dungeonId] ?? 1;
   const clamped = Math.max(0, Math.min(100, Math.round(transition.progress)));
+  const bgSrc = transition.bannerArt || '/art/loading_portal_art.jpg';
+  const displayTitle = transition.titleOverride || theme.title;
+  const displaySubtitle = transition.subtitleOverride || theme.subtitle;
 
   const portalLayers = [
     { label: 'Sello dimensional y terreno', done: clamped >= 28 },
@@ -174,11 +180,11 @@ export const PortalLoadingOverlay: React.FC<PortalLoadingOverlayProps> = ({
       {/* Layer 1: Portal key art */}
       {!bgFailed && (
         <img
-          src="/art/loading_portal_art.jpg"
-          alt="Portal ancestral de Shy Wu Zar"
+          src={bgSrc}
+          alt={displayTitle}
           referrerPolicy="no-referrer"
           onError={() => setBgFailed(true)}
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-50 scale-105"
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-55 scale-105"
         />
       )}
 
@@ -205,15 +211,15 @@ export const PortalLoadingOverlay: React.FC<PortalLoadingOverlayProps> = ({
         <div className="text-center space-y-1">
           <div className="flex items-center justify-center gap-2 text-[10px] font-mono uppercase tracking-[0.2em] font-bold">
             <span style={{ color: theme.accentColor }}>
-              {transition.floor > 0 ? `Escalón ${transition.floor}` : 'Portal Dimensional'}
+              {transition.floor > 0 ? `Escalón ${transition.floor}` : 'Viaje Regional'}
             </span>
             <span className="text-neutral-500">·</span>
             <span className="text-neutral-200">Nivel mín. {minLevel}</span>
           </div>
           <h2 className="text-lg sm:text-2xl font-black uppercase tracking-tight text-white">
-            {theme.title}
+            {displayTitle}
           </h2>
-          <p className="text-[11px] sm:text-xs text-neutral-300">{theme.subtitle}</p>
+          <p className="text-[11px] sm:text-xs text-neutral-300">{displaySubtitle}</p>
         </div>
 
         <div

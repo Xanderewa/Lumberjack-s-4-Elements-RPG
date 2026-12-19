@@ -11,7 +11,9 @@ export type DungeonId =
   | 'infernal_lands'
   | 'castle_interior'
   | 'house_interior'
-  | 'cosmic_void';
+  | 'cosmic_void'
+  | 'survival_base'
+  | 'regional_zone';
 
 export interface WaypointTarget {
   id: string;
@@ -185,11 +187,18 @@ export type BaseStructureKind =
   | 'floor'
   | 'wall'
   | 'door'
+  | 'window'
   | 'defense_spike'
   | 'furnace'
   | 'storage_chest'
   | 'campfire'
-  | 'workbench';
+  | 'workbench'
+  | 'bed'
+  | 'table'
+  | 'chair'
+  | 'torch'
+  | 'rug'
+  | 'banner';
 
 export type BaseStructureTier = 1 | 2 | 3; // 1: Madera, 2: Madera de Roble, 3: Salón de Piedra
 
@@ -219,13 +228,18 @@ export interface FurnaceJob {
 export type RegionalZoneId =
   | 'zar_du_base'
   | 'pine_forest'
+  | 'echo_valley'
+  | 'emerald_valley'
   | 'merchant_camp'
   | 'coal_cliffs'
   | 'iron_cliffs'
+  | 'quartz_canyon'
   | 'abandoned_base'
   | 'ancient_forest'
   | 'old_mansion'
   | 'bandit_fortress'
+  | 'iron_bastion'
+  | 'twilight_dimension'
   | 'portal_lava'
   | 'portal_fire'
   | 'portal_ice'
@@ -254,6 +268,9 @@ export interface PortalTransitionState {
   floor: number;
   progress: number;
   stageLabel: string;
+  bannerArt?: string;
+  titleOverride?: string;
+  subtitleOverride?: string;
 }
 
 // Consumable & Material Items in Inventory
@@ -469,6 +486,12 @@ export interface NearbyInteractable {
     | 'house_door'
     | 'house_exit'
     | 'castle_gate'
+    | 'base_gate'
+    | 'regional_exit'
+    | 'furnace'
+    | 'storage_chest'
+    | 'workbench'
+    | 'merchant_stall'
     | 'altar'
     | 'gacha_altar'
     | 'shop_stall'
@@ -620,6 +643,8 @@ export interface PlayerStats {
   furnaceQueue?: FurnaceJob[];
   storageChest?: (InventorySlot | null)[];
   raidedBases?: Record<string, number>;
+  activeRegionalZoneId?: RegionalZoneId;
+  raidNoise?: number;
 }
 
 export interface OreVeinEntity {
@@ -627,7 +652,7 @@ export interface OreVeinEntity {
   x: number;
   y: number;
   radius: number;
-  type: 'rock' | 'iron' | 'gold' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal';
+  type: 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal';
   hp: number;
   maxHp: number;
   color: string;
@@ -655,7 +680,13 @@ export interface ChestEntity {
     gold: number;
     wood: number;
     stone?: number;
+    coal?: number;
+    ironOre?: number;
     iron?: number;
+    goldOre?: number;
+    diamonds?: number;
+    stars?: number;
+    magicEssence?: number;
     gems?: number;
     dreamEssence?: number;
     swordId?: string;
@@ -697,7 +728,7 @@ export interface TreeEntity {
   hp: number;
   maxHp: number;
   woodYield: number;
-  type: 'pine' | 'oak' | 'ancient';
+  type: 'pine' | 'oak' | 'ancient' | 'autumn' | 'mystic';
   respawnTimer: number;
   maxRespawnTimer: number;
   shakeTime: number;

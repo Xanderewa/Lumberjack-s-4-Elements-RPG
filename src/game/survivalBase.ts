@@ -1,6 +1,7 @@
 /**
- * Sistema de Base de Supervivencia (estilo Last Day on Earth) con construcción libre
- * y mejora progresiva de 3 niveles:
+ * Sistema de Base de Supervivencia dedicada 30x30 (estilo Last Day on Earth)
+ * con construcción libre, ventanas, estaciones físicas, muebles, movimiento sin pérdida
+ * de contenido y mejora progresiva de 3 niveles:
  *   Nivel 1: Madera
  *   Nivel 2: Madera de Roble
  *   Nivel 3: Salón de Piedra
@@ -9,6 +10,15 @@
 import { BaseStructure, BaseStructureKind, BaseStructureTier } from './types';
 
 export const BASE_GRID_SIZE = 48; // Alineado con TILE_SIZE del mundo
+export const BASE_PLOT_SIZE = 30; // Parcela dedicada 30x30
+export const BASE_PLOT_MIN = 0;
+export const BASE_PLOT_MAX = BASE_PLOT_SIZE - 1; // 29
+export const BASE_PLOT_CENTER_GX = 15;
+export const BASE_PLOT_CENTER_GY = 15;
+export const BASE_WORLD_WIDTH = BASE_PLOT_SIZE * BASE_GRID_SIZE; // 1440 px
+export const BASE_WORLD_HEIGHT = BASE_PLOT_SIZE * BASE_GRID_SIZE; // 1440 px
+
+export type BaseStructureCategory = 'estructuras' | 'estaciones' | 'defensas' | 'muebles';
 
 export interface StructureResourceCost {
   wood?: number;
@@ -26,6 +36,7 @@ export interface StructureTierMeta {
   color: string;
   trimColor: string;
   accentColor: string;
+  textureUrl: string;
 }
 
 export const STRUCTURE_TIERS: Record<BaseStructureTier, StructureTierMeta> = {
@@ -37,24 +48,27 @@ export const STRUCTURE_TIERS: Record<BaseStructureTier, StructureTierMeta> = {
     color: '#b07b4f',
     trimColor: '#7c4d25',
     accentColor: '#d4a373',
+    textureUrl: '/textures/packs/tex_base_wood_t1.jpg',
   },
   2: {
     tier: 2,
     name: 'Madera de Roble',
     shortLabel: 'Nv.2 Roble',
-    hpMult: 2.2,
+    hpMult: 2.3,
     color: '#7c4d2b',
     trimColor: '#4e2f1a',
     accentColor: '#d97706',
+    textureUrl: '/textures/packs/tex_base_oak_t2.jpg',
   },
   3: {
     tier: 3,
     name: 'Salón de Piedra',
     shortLabel: 'Nv.3 Piedra',
-    hpMult: 4.5,
+    hpMult: 4.8,
     color: '#7b8794',
     trimColor: '#475569',
     accentColor: '#f59e0b',
+    textureUrl: '/textures/packs/tex_base_stone_t3.jpg',
   },
 };
 
@@ -62,10 +76,12 @@ export interface BaseStructureDefinition {
   kind: BaseStructureKind;
   name: string;
   icon: string;
+  category: BaseStructureCategory;
   description: string;
   baseHp: number;
   blocksMovement: boolean;
   isStation?: boolean;
+  isFloorLike?: boolean; // floor / rug sit underneath walls or furniture
   upgradable: boolean;
   buildCost: StructureResourceCost;
   upgradeCosts: Record<2 | 3, StructureResourceCost>;
@@ -76,9 +92,11 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
     kind: 'floor',
     name: 'Suelo',
     icon: '🟫',
-    description: 'Cimiento de la base para apoyar estaciones y muros.',
+    category: 'estructuras',
+    description: 'Cimiento de la base para construir habitaciones y apoyar estaciones.',
     baseHp: 120,
     blocksMovement: false,
+    isFloorLike: true,
     upgradable: true,
     buildCost: { wood: 4 },
     upgradeCosts: {
@@ -90,6 +108,7 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
     kind: 'wall',
     name: 'Muro',
     icon: '🧱',
+    category: 'estructuras',
     description: 'Protege la base de incursiones y delimita habitaciones.',
     baseHp: 220,
     blocksMovement: true,
@@ -104,6 +123,7 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
     kind: 'door',
     name: 'Puerta',
     icon: '🚪',
+    category: 'estructuras',
     description: 'Acceso seguro para entrar y salir de tu fortaleza.',
     baseHp: 180,
     blocksMovement: false,
@@ -114,12 +134,28 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
       3: { stone: 14, iron: 4 },
     },
   },
+  window: {
+    kind: 'window',
+    name: 'Ventana',
+    icon: '🪟',
+    category: 'estructuras',
+    description: 'Muro con ventanal iluminado que deja pasar la luz del claro.',
+    baseHp: 165,
+    blocksMovement: true,
+    upgradable: true,
+    buildCost: { wood: 6, stone: 2 },
+    upgradeCosts: {
+      2: { wood: 10, iron: 2 },
+      3: { stone: 14, iron: 3 },
+    },
+  },
   defense_spike: {
     kind: 'defense_spike',
-    name: 'Defensa de Estacas',
+    name: 'Estacas',
     icon: '🛡️',
+    category: 'defensas',
     description: 'Empalizada con púas que frena y daña enemigos cercanos.',
-    baseHp: 190,
+    baseHp: 195,
     blocksMovement: true,
     upgradable: true,
     buildCost: { wood: 10, stone: 2 },
@@ -130,8 +166,9 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
   },
   furnace: {
     kind: 'furnace',
-    name: 'Horno de Fundición',
+    name: 'Horno',
     icon: '🔥',
+    category: 'estaciones',
     description: 'Funde mineral de hierro y oro usando carbón o madera.',
     baseHp: 260,
     blocksMovement: true,
@@ -145,9 +182,10 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
   },
   storage_chest: {
     kind: 'storage_chest',
-    name: 'Cofre Almacén',
+    name: 'Cofre',
     icon: '📦',
-    description: 'Guarda botín, minerales y armas de forma permanente.',
+    category: 'estaciones',
+    description: 'Almacén seguro persistente. Puedes moverlo sin perder su contenido.',
     baseHp: 200,
     blocksMovement: true,
     isStation: true,
@@ -162,6 +200,7 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
     kind: 'campfire',
     name: 'Hoguera',
     icon: '🏕️',
+    category: 'estaciones',
     description: 'Da luz cálida y regenera salud al descansar cerca.',
     baseHp: 140,
     blocksMovement: false,
@@ -175,9 +214,10 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
   },
   workbench: {
     kind: 'workbench',
-    name: 'Mesa de Trabajo',
+    name: 'Mesa Trabajo',
     icon: '🛠️',
-    description: 'Estación de crafteo rápido para armas, ropa y mochilas.',
+    category: 'estaciones',
+    description: 'Estación física de crafteo rápido para armas, ropa y mochilas.',
     baseHp: 220,
     blocksMovement: true,
     isStation: true,
@@ -188,17 +228,115 @@ export const BASE_STRUCTURE_DEFS: Record<BaseStructureKind, BaseStructureDefinit
       3: { stone: 20, iron: 8, gold: 35 },
     },
   },
+  bed: {
+    kind: 'bed',
+    name: 'Cama',
+    icon: '🛏️',
+    category: 'muebles',
+    description: 'Cama acogedora de supervivencia que acelera el descanso en casa.',
+    baseHp: 130,
+    blocksMovement: true,
+    upgradable: true,
+    buildCost: { wood: 10, gold: 10 },
+    upgradeCosts: {
+      2: { wood: 14, iron: 2, gold: 25 },
+      3: { wood: 18, iron: 4, gold: 60 },
+    },
+  },
+  table: {
+    kind: 'table',
+    name: 'Mesa',
+    icon: '🪑',
+    category: 'muebles',
+    description: 'Mesa robusta de madera para decorar tu comedor o sala de mapas.',
+    baseHp: 110,
+    blocksMovement: true,
+    upgradable: true,
+    buildCost: { wood: 8 },
+    upgradeCosts: {
+      2: { wood: 12, iron: 1 },
+      3: { stone: 10, iron: 2 },
+    },
+  },
+  chair: {
+    kind: 'chair',
+    name: 'Silla',
+    icon: '🪑',
+    category: 'muebles',
+    description: 'Asiento tallado artesanal para acompañar tu mesa o chimenea.',
+    baseHp: 90,
+    blocksMovement: false,
+    upgradable: true,
+    buildCost: { wood: 4 },
+    upgradeCosts: {
+      2: { wood: 8 },
+      3: { wood: 10, iron: 1 },
+    },
+  },
+  torch: {
+    kind: 'torch',
+    name: 'Antorcha',
+    icon: '🕯️',
+    category: 'muebles',
+    description: 'Ilumina los rincones de tu parcela 30x30 con luz cálida de noche.',
+    baseHp: 80,
+    blocksMovement: false,
+    upgradable: true,
+    buildCost: { wood: 3, coal: 1 },
+    upgradeCosts: {
+      2: { wood: 5, iron: 1 },
+      3: { iron: 3, gold: 15 },
+    },
+  },
+  rug: {
+    kind: 'rug',
+    name: 'Alfombra',
+    icon: '🧶',
+    category: 'muebles',
+    description: 'Tapete tejido que da calidez sobre cualquier suelo de la base.',
+    baseHp: 60,
+    blocksMovement: false,
+    isFloorLike: true,
+    upgradable: true,
+    buildCost: { wood: 4, gold: 8 },
+    upgradeCosts: {
+      2: { gold: 24 },
+      3: { gold: 55 },
+    },
+  },
+  banner: {
+    kind: 'banner',
+    name: 'Estandarte',
+    icon: '🚩',
+    category: 'muebles',
+    description: 'Insignia de Zar Du que marca el prestigio de tu fortaleza.',
+    baseHp: 95,
+    blocksMovement: false,
+    upgradable: true,
+    buildCost: { wood: 5, gold: 12 },
+    upgradeCosts: {
+      2: { wood: 8, iron: 2, gold: 25 },
+      3: { iron: 4, gold: 60 },
+    },
+  },
 };
 
 export const BASE_STRUCTURE_ORDER: BaseStructureKind[] = [
   'floor',
   'wall',
   'door',
+  'window',
   'defense_spike',
   'furnace',
   'storage_chest',
   'campfire',
   'workbench',
+  'bed',
+  'table',
+  'chair',
+  'torch',
+  'rug',
+  'banner',
 ];
 
 export interface BaseResourcePool {
@@ -207,6 +345,10 @@ export interface BaseResourcePool {
   iron: number;
   coal?: number;
   gold?: number;
+}
+
+export function isInsideBasePlot(gx: number, gy: number): boolean {
+  return gx >= BASE_PLOT_MIN && gx <= BASE_PLOT_MAX && gy >= BASE_PLOT_MIN && gy <= BASE_PLOT_MAX;
 }
 
 export function getStructureMaxHp(kind: BaseStructureKind, tier: BaseStructureTier): number {
@@ -245,20 +387,67 @@ export function canPlaceStructure(
   existing: BaseStructure[],
   gx: number,
   gy: number,
-  kind: BaseStructureKind
+  kind: BaseStructureKind,
+  opts?: { enforcePlotBounds?: boolean; ignoreStructureId?: string }
 ): { ok: boolean; reason?: string } {
-  const occupied = existing.filter((s) => s.gx === gx && s.gy === gy);
+  if (opts?.enforcePlotBounds !== false && !isInsideBasePlot(gx, gy)) {
+    return { ok: false, reason: 'Fuera de tu parcela 30×30.' };
+  }
+  const occupied = existing.filter(
+    (s) => s.gx === gx && s.gy === gy && s.id !== opts?.ignoreStructureId
+  );
   if (kind === 'floor') {
     if (occupied.some((s) => s.kind === 'floor')) {
       return { ok: false, reason: 'Ya hay un suelo aquí.' };
     }
     return { ok: true };
   }
-  // No-floor structures can sit on top of a floor, but not overlap each other
-  if (occupied.some((s) => s.kind !== 'floor')) {
+  if (kind === 'rug') {
+    if (occupied.some((s) => s.kind === 'rug')) {
+      return { ok: false, reason: 'Ya hay una alfombra aquí.' };
+    }
+    return { ok: true };
+  }
+  // Estructuras normales / estaciones / muebles se apoyan encima de suelo o alfombra
+  if (occupied.some((s) => !BASE_STRUCTURE_DEFS[s.kind]?.isFloorLike)) {
     return { ok: false, reason: 'Casilla ocupada por otra estructura.' };
   }
   return { ok: true };
+}
+
+/**
+ * Mueve una estructura/estación/mueble dentro de la parcela 30x30
+ * preservando su nivel, HP y cualquier contenido vinculado (ej. Cofre Almacén).
+ */
+export function moveStructureInBase(
+  existing: BaseStructure[],
+  structureId: string,
+  targetGx: number,
+  targetGy: number,
+  rotation?: number
+): { ok: boolean; reason?: string; list: BaseStructure[] } {
+  const target = existing.find((s) => s.id === structureId);
+  if (!target) return { ok: false, reason: 'Estructura no encontrada.', list: existing };
+
+  const check = canPlaceStructure(existing, targetGx, targetGy, target.kind, {
+    enforcePlotBounds: true,
+    ignoreStructureId: structureId,
+  });
+  if (!check.ok) return { ok: false, reason: check.reason, list: existing };
+
+  const list = existing.map((s) =>
+    s.id === structureId
+      ? {
+          ...s,
+          gx: targetGx,
+          gy: targetGy,
+          x: targetGx * BASE_GRID_SIZE,
+          y: targetGy * BASE_GRID_SIZE,
+          rotation: typeof rotation === 'number' ? rotation : s.rotation,
+        }
+      : s
+  );
+  return { ok: true, list };
 }
 
 export function getDemolishRefund(structure: BaseStructure): StructureResourceCost {
@@ -278,13 +467,13 @@ export function hasBaseStation(structures: BaseStructure[] | undefined, kind: Ba
 }
 
 /**
- * Pequeño refugio inicial en la zona de Base Zar Du (cerca del centro del claro),
- * con suelo de madera, dos muros de esquina, puerta, hoguera, cofre almacén y mesa.
- * El jugador puede expandirlo y mejorarlo a Roble (Nv.2) y Salón de Piedra (Nv.3).
+ * Refugio inicial acogedor en el centro de la parcela dedicada 30x30 (15, 15).
+ * Incluye cimientos, muros, ventanas, puerta, estacas, hoguera, cofre, mesa de trabajo,
+ * cama, mesa, antorchas y estandarte.
  */
 export function createDefaultBaseStructures(): BaseStructure[] {
-  const cx = 24; // ~1152 px (al este/sur del claro principal de Zar Du)
-  const cy = 26; // ~1248 px
+  const cx = BASE_PLOT_CENTER_GX; // 15
+  const cy = BASE_PLOT_CENTER_GY; // 15
   const make = (
     id: string,
     kind: BaseStructureKind,
@@ -308,24 +497,65 @@ export function createDefaultBaseStructures(): BaseStructure[] {
     };
   };
 
+  const floors: BaseStructure[] = [];
+  for (let gx = cx - 2; gx <= cx + 2; gx++) {
+    for (let gy = cy - 2; gy <= cy + 1; gy++) {
+      floors.push(make(`base_f_${gx}_${gy}`, 'floor', gx, gy, 1));
+    }
+  }
+
   return [
-    // Plataforma inicial 3x3 de madera (Nv.1)
-    make('base_f_1', 'floor', cx - 1, cy - 1, 1),
-    make('base_f_2', 'floor', cx, cy - 1, 1),
-    make('base_f_3', 'floor', cx + 1, cy - 1, 1),
-    make('base_f_4', 'floor', cx - 1, cy, 1),
-    make('base_f_5', 'floor', cx, cy, 1),
-    make('base_f_6', 'floor', cx + 1, cy, 1),
-    // Muros protectores y puerta (sin solapar con estaciones)
-    make('base_w_1', 'wall', cx - 1, cy - 1, 1),
-    make('base_w_2', 'wall', cx, cy - 1, 1),
-    make('base_w_3', 'wall', cx + 1, cy - 1, 1),
-    make('base_w_4', 'wall', cx - 1, cy + 1, 1),
-    make('base_d_1', 'door', cx, cy + 1, 1),
-    // Estaciones de supervivencia iniciales
-    make('base_st_chest', 'storage_chest', cx - 1, cy, 1),
-    make('base_st_bench', 'workbench', cx + 1, cy, 1),
-    make('base_st_fire', 'campfire', cx + 2, cy + 1, 1),
-    make('base_def_1', 'defense_spike', cx - 2, cy + 1, 1),
+    ...floors,
+    // Alfombra interior
+    make('base_rug_1', 'rug', cx, cy - 1, 1),
+    make('base_rug_2', 'rug', cx, cy, 1),
+    // Muros perimetrales con ventanas y puerta frontal
+    make('base_w_n1', 'wall', cx - 2, cy - 2, 1),
+    make('base_win_n2', 'window', cx - 1, cy - 2, 1),
+    make('base_w_n3', 'wall', cx, cy - 2, 1),
+    make('base_win_n4', 'window', cx + 1, cy - 2, 1),
+    make('base_w_n5', 'wall', cx + 2, cy - 2, 1),
+    make('base_w_l1', 'wall', cx - 2, cy - 1, 1, Math.PI / 2),
+    make('base_w_l2', 'wall', cx - 2, cy, 1, Math.PI / 2),
+    make('base_w_r1', 'wall', cx + 2, cy - 1, 1, Math.PI / 2),
+    make('base_w_r2', 'wall', cx + 2, cy, 1, Math.PI / 2),
+    make('base_w_s1', 'wall', cx - 2, cy + 1, 1),
+    make('base_w_s2', 'wall', cx - 1, cy + 1, 1),
+    make('base_d_main', 'door', cx, cy + 1, 1),
+    make('base_w_s3', 'wall', cx + 1, cy + 1, 1),
+    make('base_w_s4', 'wall', cx + 2, cy + 1, 1),
+    // Estaciones de supervivencia iniciales (sin solapar)
+    make('base_st_chest', 'storage_chest', cx - 1, cy - 1, 1),
+    make('base_st_bench', 'workbench', cx + 1, cy - 1, 1),
+    make('base_st_bed', 'bed', cx - 1, cy, 1),
+    make('base_st_table', 'table', cx + 1, cy, 1),
+    // Patio exterior: Hoguera, antorchas, estandarte y defensas
+    make('base_st_fire', 'campfire', cx, cy + 3, 1),
+    make('base_torch_1', 'torch', cx - 1, cy + 2, 1),
+    make('base_torch_2', 'torch', cx + 1, cy + 2, 1),
+    make('base_banner_1', 'banner', cx + 3, cy + 1, 1),
+    make('base_def_1', 'defense_spike', cx - 3, cy + 2, 1),
+    make('base_def_2', 'defense_spike', cx + 3, cy + 2, 1),
   ];
+}
+
+/**
+ * Migra guardados anteriores (donde la base estaba cerca de 24,26) al centro de la parcela 30x30 (15,15).
+ */
+export function normalizeBaseStructuresToPlot(structures?: BaseStructure[]): BaseStructure[] {
+  if (!structures || structures.length === 0) return createDefaultBaseStructures();
+  const anyOutside = structures.some((s) => !isInsideBasePlot(s.gx, s.gy));
+  if (!anyOutside) return structures;
+  const xs = structures.map((s) => s.gx);
+  const ys = structures.map((s) => s.gy);
+  const avgX = Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
+  const avgY = Math.round(ys.reduce((a, b) => a + b, 0) / ys.length);
+  const dx = BASE_PLOT_CENTER_GX - avgX;
+  const dy = BASE_PLOT_CENTER_GY - avgY;
+  const shifted = structures.map((s) => {
+    const gx = Math.max(BASE_PLOT_MIN, Math.min(BASE_PLOT_MAX, s.gx + dx));
+    const gy = Math.max(BASE_PLOT_MIN, Math.min(BASE_PLOT_MAX, s.gy + dy));
+    return { ...s, gx, gy, x: gx * BASE_GRID_SIZE, y: gy * BASE_GRID_SIZE };
+  });
+  return shifted;
 }

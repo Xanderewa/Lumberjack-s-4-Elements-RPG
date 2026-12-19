@@ -18,6 +18,8 @@ import {
   getStructureMaxHp,
   getStructureUpgradeCost,
   hasBaseStation,
+  isInsideBasePlot,
+  moveStructureInBase,
   snapToBaseGrid,
 } from './survivalBase';
 import {
@@ -98,25 +100,45 @@ test('survivalBase: refugio inicial sin solapamientos y estaciones clave', () =>
   }
 });
 
-test('survivalBase: colocación, 3 niveles (Madera -> Roble -> Piedra) y reembolso', () => {
+test('survivalBase: parcela 30x30, movimiento sin pérdida, 3 niveles (Madera -> Roble -> Piedra) y reembolso', () => {
   assert.ok(BASE_STRUCTURE_ORDER.includes('furnace'));
+  assert.ok(BASE_STRUCTURE_ORDER.includes('window'));
+  assert.ok(BASE_STRUCTURE_ORDER.includes('bed'));
   const snapped = snapToBaseGrid(BASE_GRID_SIZE * 3 + 10, BASE_GRID_SIZE * 4 - 8);
   assert.equal(snapped.gx, 3);
   assert.equal(snapped.gy, 4);
 
+  assert.equal(isInsideBasePlot(0, 0), true);
+  assert.equal(isInsideBasePlot(29, 29), true);
+  assert.equal(isInsideBasePlot(35, 35), false);
+
   const list = createDefaultBaseStructures();
-  // Se puede colocar muro sobre un suelo vacío? Verificamos en casilla nueva
-  assert.equal(canPlaceStructure(list, 100, 100, 'floor').ok, true);
+  // Fuera de la parcela 30x30 debe rechazarse
+  assert.equal(canPlaceStructure(list, 35, 35, 'floor').ok, false);
+  // Dentro de la parcela 30x30 (5,5) se permite suelo -> muro -> no doble muro
+  assert.equal(canPlaceStructure(list, 5, 5, 'floor').ok, true);
   const withFloor = [
     ...list,
-    { id: 't1', kind: 'floor' as const, tier: 1 as const, gx: 100, gy: 100, x: 4800, y: 4800, rotation: 0, hp: 120, maxHp: 120 },
+    { id: 't1', kind: 'floor' as const, tier: 1 as const, gx: 5, gy: 5, x: 5 * BASE_GRID_SIZE, y: 5 * BASE_GRID_SIZE, rotation: 0, hp: 120, maxHp: 120 },
   ];
-  assert.equal(canPlaceStructure(withFloor, 100, 100, 'floor').ok, false);
-  assert.equal(canPlaceStructure(withFloor, 100, 100, 'wall').ok, true);
+  assert.equal(canPlaceStructure(withFloor, 5, 5, 'floor').ok, false);
+  assert.equal(canPlaceStructure(withFloor, 5, 5, 'wall').ok, true);
 
-  const wallT1 = { id: 'w1', kind: 'wall' as const, tier: 1 as const, gx: 100, gy: 100, x: 4800, y: 4800, rotation: 0, hp: 220, maxHp: 220 };
+  const wallT1 = { id: 'w1', kind: 'wall' as const, tier: 1 as const, gx: 5, gy: 5, x: 5 * BASE_GRID_SIZE, y: 5 * BASE_GRID_SIZE, rotation: 0, hp: 220, maxHp: 220 };
   const withWall = [...withFloor, wallT1];
-  assert.equal(canPlaceStructure(withWall, 100, 100, 'furnace').ok, false);
+  assert.equal(canPlaceStructure(withWall, 5, 5, 'furnace').ok, false);
+
+  // Mover una estación existente preserva su ID y tier sin solapar casillas ocupadas
+  const chest = list.find((s) => s.kind === 'storage_chest')!;
+  const blockedMove = moveStructureInBase(withWall, chest.id, 5, 5);
+  assert.equal(blockedMove.ok, false);
+  const validMove = moveStructureInBase(withWall, chest.id, 6, 6, Math.PI / 2);
+  assert.equal(validMove.ok, true);
+  const movedChest = validMove.list.find((s) => s.id === chest.id)!;
+  assert.equal(movedChest.gx, 6);
+  assert.equal(movedChest.gy, 6);
+  assert.equal(movedChest.tier, chest.tier);
+  assert.equal(movedChest.rotation, Math.PI / 2);
 
   // Escalado de HP entre Nv.1, Nv.2 y Nv.3
   const hp1 = getStructureMaxHp('wall', 1);
@@ -174,11 +196,14 @@ test('smelting: recetas esenciales, mochilas y cadena de Horno + Fundición', ()
   assert.equal(done.totals.iron, 1);
 });
 
-test('regionalMap: energía 500 máx (+10/min offline) y reglas de viaje', () => {
+test('regionalMap: energía 500 máx (+10/min offline), sin botín automático y reglas de viaje', () => {
   assert.equal(MAX_ENERGY, 500);
   assert.equal(ENERGY_REGEN_PER_MIN, 10);
-  assert.ok(REGIONAL_ZONES.length >= 10);
+  assert.ok(REGIONAL_ZONES.length >= 16);
   assert.ok(REGIONAL_ZONES.some((z) => z.distanceKm >= 28));
+  for (const zone of REGIONAL_ZONES) {
+    assert.equal('expeditionLoot' in zone, false, `${zone.id} must not grant instant auto-loot`);
+  }
 
   const t0 = 1_000_000;
   // 10 minutos offline = +100 energía

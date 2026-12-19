@@ -1,8 +1,8 @@
 /**
- * Modelos 3D optimizados para las estructuras de la Base de Supervivencia (3 Niveles):
- *   Nivel 1: Madera (troncos y tablones cálidos)
- *   Nivel 2: Madera de Roble (tablas oscuras reforzadas con hierro)
- *   Nivel 3: Salón de Piedra (mampostería tallada con ribetes dorados)
+ * Modelos 3D PBR para la Base de Supervivencia dedicada 30x30 (15 piezas, 3 Niveles):
+ *   Nivel 1: Madera (textura seamless de tablones de pino)
+ *   Nivel 2: Madera de Roble (textura seamless de roble oscuro con herrajes de hierro)
+ *   Nivel 3: Salón de Piedra (textura seamless de sillares tallados con musgo y ribetes dorados)
  */
 import * as THREE from 'three';
 import { BaseStructure, BaseStructureKind, BaseStructureTier } from '../types';
@@ -17,6 +17,28 @@ export interface BaseStructureMeshHandle {
 }
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
+const texCache = new Map<string, THREE.Texture>();
+let sharedLoader: THREE.TextureLoader | null = null;
+
+function getLoadedTexture(url: string, repeatX = 1, repeatY = 1): THREE.Texture | null {
+  if (typeof window === 'undefined') return null;
+  const key = `${url}_${repeatX}_${repeatY}`;
+  const cached = texCache.get(key);
+  if (cached) return cached;
+  try {
+    if (!sharedLoader) sharedLoader = new THREE.TextureLoader();
+    const tex = sharedLoader.load(url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 4;
+    texCache.set(key, tex);
+    return tex;
+  } catch {
+    return null;
+  }
+}
 
 function getCachedMat(
   key: string,
@@ -24,12 +46,15 @@ function getCachedMat(
   roughness = 0.78,
   metalness = 0.08,
   emissive?: string | number,
-  emissiveIntensity = 0
+  emissiveIntensity = 0,
+  textureUrl?: string
 ): THREE.MeshStandardMaterial {
   const existing = matCache.get(key);
   if (existing) return existing;
+  const map = textureUrl ? getLoadedTexture(textureUrl, 1, 1) : null;
   const mat = new THREE.MeshStandardMaterial({
-    color,
+    color: map ? 0xffffff : color,
+    map: map || undefined,
     roughness,
     metalness,
     emissive: emissive !== undefined ? emissive : 0x000000,
@@ -44,6 +69,10 @@ export function disposeBaseStructureCache() {
     mat.dispose();
   }
   matCache.clear();
+  for (const tex of texCache.values()) {
+    tex.dispose();
+  }
+  texCache.clear();
 }
 
 export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureMeshHandle {
@@ -53,112 +82,131 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
 
   const tierMeta = getStructureTierMeta(structure.tier);
   const mainMat = getCachedMat(
-    `base_main_t${structure.tier}`,
+    `base_main_t${structure.tier}_pbr`,
     tierMeta.color,
-    structure.tier === 3 ? 0.65 : 0.82,
-    structure.tier === 3 ? 0.16 : 0.04
+    structure.tier === 3 ? 0.68 : 0.8,
+    structure.tier === 3 ? 0.14 : 0.05,
+    undefined,
+    0,
+    tierMeta.textureUrl
   );
   const trimMat = getCachedMat(
     `base_trim_t${structure.tier}`,
     tierMeta.trimColor,
-    structure.tier === 3 ? 0.55 : 0.85,
-    structure.tier === 3 ? 0.25 : 0.06
+    structure.tier === 3 ? 0.56 : 0.84,
+    structure.tier === 3 ? 0.24 : 0.06
   );
   const ironMat = getCachedMat('base_iron', '#4b5563', 0.35, 0.78);
   const goldMat = getCachedMat('base_gold_accent', '#f59e0b', 0.28, 0.75, '#78350f', 0.22);
-  const stoneMat = getCachedMat('base_stone_body', '#64748b', 0.8, 0.08);
+  const stoneMat = getCachedMat('base_stone_body', '#64748b', 0.8, 0.08, undefined, 0, '/textures/packs/tex_base_stone_t3.jpg');
   const darkStoneMat = getCachedMat('base_stone_dark', '#334155', 0.85, 0.1);
+  const glassMat = getCachedMat('base_window_glass', '#fde68a', 0.15, 0.2, '#fbbf24', 0.75);
+  const clothRedMat = getCachedMat('base_cloth_red', '#b91c1c', 0.9, 0.02);
+  const clothCreamMat = getCachedMat('base_cloth_cream', '#fef3c7', 0.92, 0.02);
+  const clothEmeraldMat = getCachedMat('base_cloth_emerald', '#047857', 0.88, 0.04);
 
   const S = BASE_GRID_SIZE;
   let flameMesh: THREE.Object3D | undefined;
   let emberLight: THREE.PointLight | undefined;
 
   if (structure.kind === 'floor') {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(S - 1, 5, S - 1), mainMat);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(S - 0.5, 5, S - 0.5), mainMat);
     slab.position.y = 2.5;
     slab.receiveShadow = true;
-    slab.castShadow = false;
     group.add(slab);
 
-    // Tablas / losas decorativas para distinguir los 3 niveles al instante
-    const plankCount = structure.tier === 3 ? 3 : 4;
-    for (let i = 0; i < plankCount; i++) {
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(S - 4, 1.2, 2.2),
-        structure.tier === 3 ? trimMat : trimMat
-      );
-      strip.position.set(0, 5.1, -S * 0.35 + (i * S * 0.7) / (plankCount - 1));
-      strip.receiveShadow = true;
-      group.add(strip);
-    }
-
     if (structure.tier >= 2) {
-      // Esquinas reforzadas en Roble (hierro) o Piedra (dorado)
       const cornerMat = structure.tier === 3 ? goldMat : ironMat;
-      const offsets = [-S / 2 + 4, S / 2 - 4];
+      const offsets = [-S / 2 + 3.5, S / 2 - 3.5];
       for (const ox of offsets) {
         for (const oz of offsets) {
-          const cap = new THREE.Mesh(new THREE.BoxGeometry(6, 1.8, 6), cornerMat);
-          cap.position.set(ox, 5.2, oz);
+          const cap = new THREE.Mesh(new THREE.BoxGeometry(5.5, 1.4, 5.5), cornerMat);
+          cap.position.set(ox, 5.3, oz);
           group.add(cap);
         }
       }
     }
   } else if (structure.kind === 'wall') {
     const h = structure.tier === 1 ? 38 : structure.tier === 2 ? 44 : 50;
-    const base = new THREE.Mesh(new THREE.BoxGeometry(S - 2, h, 12), mainMat);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(S - 1, h, 12), mainMat);
     base.position.y = h / 2;
     base.castShadow = true;
     base.receiveShadow = true;
     group.add(base);
 
-    // Postes laterales robustos
     for (const side of [-1, 1]) {
-      const pillar = new THREE.Mesh(
-        new THREE.BoxGeometry(10, h + 4, 15),
-        trimMat
-      );
-      pillar.position.set(side * (S / 2 - 5), (h + 4) / 2, 0);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(9, h + 4, 14.5), trimMat);
+      pillar.position.set(side * (S / 2 - 4.5), (h + 4) / 2, 0);
       pillar.castShadow = true;
       group.add(pillar);
     }
 
-    // Bandas de refuerzo según nivel
     if (structure.tier === 2) {
-      const brace = new THREE.Mesh(new THREE.BoxGeometry(S - 4, 4, 14), ironMat);
+      const brace = new THREE.Mesh(new THREE.BoxGeometry(S - 2, 4, 14.2), ironMat);
       brace.position.y = h * 0.55;
       group.add(brace);
     } else if (structure.tier === 3) {
-      // Almenas del Salón de Piedra + friso dorado
       for (let i = -1; i <= 1; i++) {
         const merlon = new THREE.Mesh(new THREE.BoxGeometry(10, 7, 13), stoneMat);
         merlon.position.set(i * 15, h + 3.5, 0);
         merlon.castShadow = true;
         group.add(merlon);
       }
-      const frieze = new THREE.Mesh(new THREE.BoxGeometry(S - 2, 3, 14.2), goldMat);
+      const frieze = new THREE.Mesh(new THREE.BoxGeometry(S - 1, 3, 14.5), goldMat);
       frieze.position.y = h - 4;
       group.add(frieze);
     }
+  } else if (structure.kind === 'window') {
+    const h = structure.tier === 1 ? 38 : structure.tier === 2 ? 44 : 50;
+    // Parte inferior sólida
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(S - 1, 15, 12), mainMat);
+    lower.position.y = 7.5;
+    lower.castShadow = true;
+    group.add(lower);
+    // Dintel superior
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(S - 1, 9, 12.5), mainMat);
+    upper.position.y = h - 4.5;
+    upper.castShadow = true;
+    group.add(upper);
+    // Columnas laterales
+    for (const side of [-1, 1]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(10, h + 3, 14), trimMat);
+      col.position.set(side * (S / 2 - 5), (h + 3) / 2, 0);
+      col.castShadow = true;
+      group.add(col);
+    }
+    // Ventanal iluminado y cruceta
+    const paneH = h - 24;
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(S - 20, paneH, 2.5), glassMat);
+    pane.position.set(0, 15 + paneH / 2, 0);
+    group.add(pane);
+    const barMat = structure.tier === 3 ? goldMat : structure.tier === 2 ? ironMat : trimMat;
+    const vBar = new THREE.Mesh(new THREE.BoxGeometry(2.2, paneH, 4.5), barMat);
+    vBar.position.set(0, 15 + paneH / 2, 0);
+    group.add(vBar);
+    const hBar = new THREE.Mesh(new THREE.BoxGeometry(S - 18, 2.2, 4.5), barMat);
+    hBar.position.set(0, 15 + paneH / 2, 0);
+    group.add(hBar);
+    // Alféizar
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(S - 12, 3, 16), structure.tier === 3 ? stoneMat : trimMat);
+    sill.position.y = 15.5;
+    group.add(sill);
   } else if (structure.kind === 'door') {
     const h = structure.tier === 3 ? 48 : 42;
-    // Marco lateral
     for (const side of [-1, 1]) {
       const frame = new THREE.Mesh(new THREE.BoxGeometry(10, h, 14), trimMat);
       frame.position.set(side * (S / 2 - 5), h / 2, 0);
       frame.castShadow = true;
       group.add(frame);
     }
-    // Dintel superior
     const lintel = new THREE.Mesh(new THREE.BoxGeometry(S, 9, 15), structure.tier === 3 ? stoneMat : trimMat);
     lintel.position.y = h - 4.5;
     lintel.castShadow = true;
     group.add(lintel);
 
-    // Hoja de puerta entreabierta / estilizada
     const leaf = new THREE.Mesh(new THREE.BoxGeometry(S - 22, h - 10, 5), mainMat);
     leaf.position.set(-4, (h - 10) / 2, 5);
-    leaf.rotation.y = 0.35;
+    leaf.rotation.y = 0.38;
     leaf.castShadow = true;
     group.add(leaf);
 
@@ -170,69 +218,49 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     plinth.position.y = 4;
     plinth.castShadow = true;
     group.add(plinth);
-
     const spikeMat = structure.tier === 1 ? mainMat : structure.tier === 2 ? ironMat : goldMat;
-    const count = 4;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < 4; i++) {
       const spike = new THREE.Mesh(new THREE.ConeGeometry(4.2, 26 + structure.tier * 4, 6), spikeMat);
       spike.position.set(-14 + i * 9.5, 16, 0);
-      spike.rotation.x = 0.15;
+      spike.rotation.x = 0.16;
       spike.castShadow = true;
       group.add(spike);
     }
   } else if (structure.kind === 'furnace') {
-    // Horno de piedra esculpida con boca incandescente y chimenea
     const body = new THREE.Mesh(new THREE.BoxGeometry(34, 28, 30), stoneMat);
     body.position.y = 14;
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
-
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(10, 14, 12, 8), darkStoneMat);
     cap.position.y = 33;
     cap.castShadow = true;
     group.add(cap);
-
     const chimney = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 7, 16, 8), darkStoneMat);
     chimney.position.set(0, 44, -4);
     chimney.castShadow = true;
     group.add(chimney);
-
-    const mouthFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(18, 14, 4),
-      structure.tier === 3 ? goldMat : ironMat
-    );
+    const mouthFrame = new THREE.Mesh(new THREE.BoxGeometry(18, 14, 4), structure.tier === 3 ? goldMat : ironMat);
     mouthFrame.position.set(0, 11, 14.5);
     group.add(mouthFrame);
-
-    const magmaMat = getCachedMat('furnace_glow', '#ff6b00', 0.2, 0, '#ff4500', 1.8);
+    const magmaMat = getCachedMat('furnace_glow', '#ff6b00', 0.2, 0, '#ff4500', 1.9);
     const glow = new THREE.Mesh(new THREE.BoxGeometry(13, 9, 2), magmaMat);
     glow.position.set(0, 10.5, 16.2);
     group.add(glow);
     flameMesh = glow;
-
-    if (structure.tier >= 2) {
-      const sidePipe = new THREE.Mesh(new THREE.CylinderGeometry(2.5, 2.5, 20, 6), ironMat);
-      sidePipe.position.set(17, 18, 0);
-      group.add(sidePipe);
-    }
-
-    emberLight = new THREE.PointLight('#ff7722', 1.3 + structure.tier * 0.2, 160);
+    emberLight = new THREE.PointLight('#ff7722', 1.3 + structure.tier * 0.2, 165);
     emberLight.position.set(0, 18, 22);
     group.add(emberLight);
   } else if (structure.kind === 'storage_chest') {
     const chestBody = new THREE.Mesh(new THREE.BoxGeometry(30, 18, 22), mainMat);
     chestBody.position.y = 9;
     chestBody.castShadow = true;
-    chestBody.receiveShadow = true;
     group.add(chestBody);
-
     const lid = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 30, 10, 1, false, 0, Math.PI), trimMat);
     lid.rotation.z = Math.PI / 2;
     lid.position.y = 18;
     lid.castShadow = true;
     group.add(lid);
-
     const bandMat = structure.tier === 3 ? goldMat : ironMat;
     for (const bx of [-10, 10]) {
       const band = new THREE.Mesh(new THREE.BoxGeometry(3, 19, 23), bandMat);
@@ -243,7 +271,6 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     lock.position.set(0, 15, 11.5);
     group.add(lock);
   } else if (structure.kind === 'campfire') {
-    // Anillo de piedras + troncos cruzados + llama animada
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;
       const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(4.5, 0), stoneMat);
@@ -262,18 +289,14 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     flame.position.y = 13;
     group.add(flame);
     flameMesh = flame;
-
-    emberLight = new THREE.PointLight('#ff9a33', 1.5, 210);
+    emberLight = new THREE.PointLight('#ff9a33', 1.55, 220);
     emberLight.position.set(0, 22, 0);
     group.add(emberLight);
   } else if (structure.kind === 'workbench') {
-    // Mesa robusta con yunque lateral y tablón de herramientas
     const top = new THREE.Mesh(new THREE.BoxGeometry(36, 5, 24), mainMat);
     top.position.y = 20;
     top.castShadow = true;
-    top.receiveShadow = true;
     group.add(top);
-
     for (const lx of [-14, 14]) {
       for (const lz of [-9, 9]) {
         const leg = new THREE.Mesh(new THREE.BoxGeometry(4.5, 20, 4.5), trimMat);
@@ -284,16 +307,109 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     }
     const anvil = new THREE.Mesh(new THREE.BoxGeometry(10, 6, 6), structure.tier === 3 ? goldMat : ironMat);
     anvil.position.set(-8, 25, 0);
-    anvil.castShadow = true;
     group.add(anvil);
-
-    const scroll = new THREE.Mesh(
-      new THREE.CylinderGeometry(2.2, 2.2, 12, 8),
-      getCachedMat('bench_scroll', '#fef3c7', 0.85, 0)
-    );
+    const scroll = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 12, 8), clothCreamMat);
     scroll.rotation.z = Math.PI / 2;
     scroll.position.set(9, 24.5, 2);
     group.add(scroll);
+  } else if (structure.kind === 'bed') {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(28, 8, 40), mainMat);
+    frame.position.y = 6;
+    frame.castShadow = true;
+    group.add(frame);
+    const headboard = new THREE.Mesh(new THREE.BoxGeometry(30, 18, 4), trimMat);
+    headboard.position.set(0, 12, -19);
+    headboard.castShadow = true;
+    group.add(headboard);
+    const mattress = new THREE.Mesh(new THREE.BoxGeometry(24, 5, 35), clothCreamMat);
+    mattress.position.set(0, 12, 1);
+    group.add(mattress);
+    const blanket = new THREE.Mesh(new THREE.BoxGeometry(25, 5.6, 22), structure.tier === 3 ? clothEmeraldMat : clothRedMat);
+    blanket.position.set(0, 12.6, 7.5);
+    group.add(blanket);
+    const pillow = new THREE.Mesh(new THREE.BoxGeometry(16, 4.5, 9), clothCreamMat);
+    pillow.position.set(0, 15.5, -11);
+    group.add(pillow);
+  } else if (structure.kind === 'table') {
+    const top = new THREE.Mesh(new THREE.BoxGeometry(34, 4.5, 24), mainMat);
+    top.position.y = 18;
+    top.castShadow = true;
+    group.add(top);
+    for (const lx of [-13, 13]) {
+      for (const lz of [-8.5, 8.5]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(3.8, 18, 3.8), trimMat);
+        leg.position.set(lx, 9, lz);
+        group.add(leg);
+      }
+    }
+    const runner = new THREE.Mesh(new THREE.BoxGeometry(10, 0.8, 25), structure.tier === 3 ? goldMat : clothRedMat);
+    runner.position.y = 20.5;
+    group.add(runner);
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.4, 5, 8), goldMat);
+    mug.position.set(7, 22.8, -2);
+    group.add(mug);
+  } else if (structure.kind === 'chair') {
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(16, 3, 16), mainMat);
+    seat.position.y = 11;
+    seat.castShadow = true;
+    group.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(16, 16, 3), trimMat);
+    back.position.set(0, 20, -6.5);
+    back.castShadow = true;
+    group.add(back);
+    for (const lx of [-6, 6]) {
+      for (const lz of [-6, 6]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(2.5, 11, 2.5), trimMat);
+        leg.position.set(lx, 5.5, lz);
+        group.add(leg);
+      }
+    }
+  } else if (structure.kind === 'torch') {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.6, 30, 6), trimMat);
+    pole.position.y = 15;
+    pole.castShadow = true;
+    group.add(pole);
+    const sconce = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 2.2, 5, 6), ironMat);
+    sconce.position.y = 30;
+    group.add(sconce);
+    const flameMat = getCachedMat('campfire_flame', '#ffae00', 0.15, 0, '#ff6600', 2.2);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(3.8, 10, 6), flameMat);
+    flame.position.y = 36;
+    group.add(flame);
+    flameMesh = flame;
+    emberLight = new THREE.PointLight('#ffaa33', 1.1, 150);
+    emberLight.position.set(0, 36, 0);
+    group.add(emberLight);
+  } else if (structure.kind === 'rug') {
+    const rugOuter = new THREE.Mesh(
+      new THREE.BoxGeometry(S - 6, 1.4, S - 6),
+      structure.tier === 3 ? clothEmeraldMat : clothRedMat
+    );
+    rugOuter.position.y = 5.6;
+    rugOuter.receiveShadow = true;
+    group.add(rugOuter);
+    const rugInner = new THREE.Mesh(new THREE.BoxGeometry(S - 18, 1.6, S - 18), goldMat);
+    rugInner.position.y = 5.7;
+    group.add(rugInner);
+  } else if (structure.kind === 'banner') {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.2, 52, 8), structure.tier === 3 ? goldMat : ironMat);
+    pole.position.y = 26;
+    pole.castShadow = true;
+    group.add(pole);
+    const crossbar = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 22, 6), goldMat);
+    crossbar.rotation.z = Math.PI / 2;
+    crossbar.position.y = 48;
+    group.add(crossbar);
+    const cloth = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 26, 1.2),
+      structure.tier === 3 ? clothEmeraldMat : clothRedMat
+    );
+    cloth.position.set(0, 35, 1.4);
+    cloth.castShadow = true;
+    group.add(cloth);
+    const crest = new THREE.Mesh(new THREE.OctahedronGeometry(4.2, 0), goldMat);
+    crest.position.set(0, 38, 2.6);
+    group.add(crest);
   }
 
   group.position.set(structure.x, 0, structure.y);

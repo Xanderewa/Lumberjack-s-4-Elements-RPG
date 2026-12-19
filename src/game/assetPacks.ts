@@ -242,7 +242,10 @@ export function getPackIdForDungeon(dungeonId: string): AssetPackId {
     case 'overworld':
     case 'house_interior':
     case 'castle_interior':
+    case 'survival_base':
       return 'zar_du_base';
+    case 'regional_zone':
+      return 'forest_zones';
     case 'subterranean':
       return 'cliffs_mines';
     case 'lava':

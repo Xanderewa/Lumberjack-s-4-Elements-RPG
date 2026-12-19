@@ -14,6 +14,8 @@ export const PORTAL_MIN_LEVELS: Record<DungeonId, number> = {
   infernal_lands: 10,
   infernal: 15,
   cosmic_void: 100,
+  survival_base: 1,
+  regional_zone: 1,
 };
 
 export interface PortalAccessResult {
@@ -37,6 +39,8 @@ export const REALM_DISPLAY_NAMES: Record<DungeonId, string> = {
   castle_interior: 'Palacio Imperial Shy Wu Zar',
   house_interior: 'Refugio de la Aldea',
   cosmic_void: 'Vacío Cósmico',
+  survival_base: 'Base Zar Du (30×30)',
+  regional_zone: 'Zona Regional',
 };
 
 export function checkPortalAccess(dungeonId: DungeonId, playerLevel: number): PortalAccessResult {
@@ -583,6 +587,28 @@ export const PORTAL_LOADING_THEMES: Record<DungeonId, PortalLoadingTheme> = {
     bgFrom: '#1e1b4b',
     bgTo: '#020617',
     tip: 'Lleva tu arma y armadura a +10 antes de desafiar la eternidad.',
+  },
+  survival_base: {
+    id: 'survival_base',
+    title: 'Base Zar Du (30×30)',
+    subtitle: 'Tu parcela privada de supervivencia y construcción libre',
+    bossName: 'Zona segura',
+    icon: '🏡',
+    accentColor: '#4ade80',
+    bgFrom: '#14532d',
+    bgTo: '#09090b',
+    tip: 'Coloca muros, ventanas, horno, cofres y muebles y mejóralos a Roble y Salón de Piedra.',
+  },
+  regional_zone: {
+    id: 'regional_zone',
+    title: 'Expedición en Zar Du',
+    subtitle: 'Explorando una zona real del continente',
+    bossName: 'Botín y peligros reales',
+    icon: '🗺️',
+    accentColor: '#fbbf24',
+    bgFrom: '#451a03',
+    bgTo: '#09090b',
+    tip: 'Recolecta carbón y mineral de hierro para fundir lingotes en tu Horno de la Base.',
   },
 };
 

@@ -786,14 +786,14 @@ export function buildHeroRig(
 }
 
 export function buildTreeModel(
-  type: 'pine' | 'oak' | 'ancient',
+  type: 'pine' | 'oak' | 'ancient' | 'autumn' | 'mystic',
   mats: MaterialLibrary,
   seed: number
 ): { group: THREE.Group; canopy: THREE.Group; stump: THREE.Group } {
   const group = new THREE.Group();
   const sVar = 0.88 + ((seed * 17) % 25) / 100;
 
-  group.add(makeShadowDisc(mats, type === 'ancient' ? 1.75 : 1.25, 0.44));
+  group.add(makeShadowDisc(mats, type === 'ancient' || type === 'mystic' ? 1.75 : 1.25, 0.44));
 
   // Stump shown when felled
   const stump = new THREE.Group();
@@ -840,11 +840,19 @@ export function buildTreeModel(
       cone.receiveShadow = true;
       canopy.add(cone);
     }
-  } else if (type === 'oak') {
+  } else if (type === 'oak' || type === 'autumn') {
+    const isAutumn = type === 'autumn';
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.38, 1.8, 8), mats.bark);
     trunk.position.y = 0.9;
     trunk.castShadow = true;
     canopy.add(trunk);
+
+    const autumnPrimary = isAutumn
+      ? new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.82, flatShading: true })
+      : mats.oakFoliage;
+    const autumnSecondary = isAutumn
+      ? new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.84, flatShading: true })
+      : mats.pineFoliage;
 
     const puffs = [
       { x: 0, y: 2.55, z: 0, r: 1.15 },
@@ -857,7 +865,7 @@ export function buildTreeModel(
       const p = puffs[i];
       const m = new THREE.Mesh(
         new THREE.DodecahedronGeometry(p.r, 0),
-        i % 2 === 0 ? mats.oakFoliage : mats.pineFoliage
+        i % 2 === 0 ? autumnPrimary : autumnSecondary
       );
       m.position.set(p.x, p.y, p.z);
       m.rotation.set(seed + i, i * 0.5, 0);
@@ -866,7 +874,8 @@ export function buildTreeModel(
       canopy.add(m);
     }
   } else {
-    // Ancient gnarled giant oak
+    // Ancient gnarled giant oak or Mystic crystalline canopy
+    const isMystic = type === 'mystic';
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.62, 2.5, 9), mats.bark);
     trunk.position.y = 1.25;
     trunk.castShadow = true;
@@ -882,6 +891,13 @@ export function buildTreeModel(
       canopy.add(root);
     }
 
+    const mysticOuter = isMystic
+      ? mats.createOreCrystalMaterial('#7e22ce', 0.35)
+      : mats.ancientFoliage;
+    const mysticTop = isMystic
+      ? mats.createOreCrystalMaterial('#22d3ee', 0.45)
+      : mats.oakFoliage;
+
     const crown = [
       { x: 0, y: 3.35, z: 0, r: 1.55 },
       { x: -0.95, y: 2.95, z: 0.45, r: 1.02 },
@@ -893,7 +909,7 @@ export function buildTreeModel(
       const p = crown[i];
       const m = new THREE.Mesh(
         new THREE.DodecahedronGeometry(p.r, 0),
-        i === 4 ? mats.oakFoliage : mats.ancientFoliage
+        i === 4 ? mysticTop : mysticOuter
       );
       m.position.set(p.x, p.y, p.z);
       m.castShadow = true;
@@ -926,19 +942,26 @@ export function buildOreVeinModel(data: OreVeinEntity, mats: MaterialLibrary): T
 
   if (data.type !== 'rock') {
     const colorMap: Record<string, string> = {
+      coal: '#334155',
       iron: '#e2e8f0',
       gold: '#facc15',
+      diamond: '#38bdf8',
       ruby: '#fb7185',
       sapphire: '#60a5fa',
       emerald: '#4ade80',
       dream_crystal: '#e879f9',
     };
-    const mat = mats.createOreCrystalMaterial(
-      colorMap[data.type] || '#cbd5e1',
-      data.type === 'iron' ? 0.15 : 0.72
-    );
+    const emissive =
+      data.type === 'coal'
+        ? 0.08
+        : data.type === 'iron'
+          ? 0.15
+          : data.type === 'diamond'
+            ? 0.95
+            : 0.72;
+    const mat = mats.createOreCrystalMaterial(colorMap[data.type] || '#cbd5e1', emissive);
 
-    const crystalCount = data.type === 'iron' ? 3 : 5;
+    const crystalCount = data.type === 'iron' || data.type === 'coal' ? 3 : 5;
     for (let i = 0; i < crystalCount; i++) {
       const a = (i / crystalCount) * Math.PI * 2 + data.id * 0.7;
       const dist = baseRadius * (i === 0 ? 0.08 : 0.42);
@@ -1569,7 +1592,7 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
       eye.position.set(ex, 0.34, 0.48);
       body.add(eye);
     }
-  } else if (t === 'forest_wolf') {
+  } else if (t === 'forest_wolf' || t === 'wolf') {
     const furMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.86, flatShading: true });
     const bellyMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.9 });
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.56, 5, 10), furMat);
@@ -1899,6 +1922,81 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
     core.position.set(0, 1.25, 0.98);
     body.add(torso, head, crown, wingL, wingR, core);
+  } else if (t === 'golem') {
+    const bodyMat = mats.stoneDark;
+    const seamMat = mats.createOreCrystalMaterial('#38bdf8', 0.65);
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 0), bodyMat);
+    torso.position.y = 0.98;
+    torso.scale.set(1.15, 1.18, 0.92);
+    torso.castShadow = true;
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), seamMat);
+    core.position.set(0, 1.0, 0.48);
+    const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), mats.stoneLight);
+    head.position.y = 1.72;
+    for (const sx of [-0.88, 0.88]) {
+      const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), bodyMat);
+      fist.position.set(sx, 0.82, 0.22);
+      fist.castShadow = true;
+      body.add(fist);
+    }
+    body.add(torso, core, head);
+  } else if (t === 'goblin') {
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x4d7c0f, roughness: 0.74, flatShading: true });
+    const vestMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.46, 8), vestMat);
+    torso.position.y = 0.56;
+    torso.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 9, 9), skinMat);
+    head.position.set(0, 0.95, 0.05);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 5), skinMat);
+      ear.position.set(side * 0.26, 0.98, 0.02);
+      ear.rotation.z = side * -1.15;
+      body.add(ear);
+    }
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    for (const ex of [-0.08, 0.08]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 6), eyeMat);
+      eye.position.set(ex, 0.98, 0.22);
+      body.add(eye);
+    }
+    const dagger = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.36, 4), mats.ironMetal);
+    dagger.rotation.x = Math.PI / 2;
+    dagger.position.set(0.3, 0.62, 0.28);
+    body.add(torso, head, dagger);
+  } else if (t === 'bandit' || t === 'knight') {
+    const isKnight = t === 'knight';
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: isKnight ? 0x64748b : 0x7f1d1d,
+      metalness: isKnight ? 0.78 : 0.22,
+      roughness: isKnight ? 0.28 : 0.75,
+    });
+    const cloakMat = new THREE.MeshStandardMaterial({ color: isKnight ? 0x991b1b : 0x1e293b, roughness: 0.85 });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.66, 9), armorMat);
+    torso.position.y = 0.78;
+    torso.castShadow = true;
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.12), cloakMat);
+    cloak.position.set(0, 0.74, -0.22);
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.23, 10, 10),
+      isKnight ? armorMat : new THREE.MeshStandardMaterial({ color: 0xe2c097, roughness: 0.68 })
+    );
+    head.position.y = 1.32;
+    if (isKnight) {
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.36), cloakMat);
+      crest.position.set(0, 1.56, 0);
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.56, 0.44), armorMat);
+      shield.position.set(-0.36, 0.82, 0.18);
+      body.add(crest, shield);
+    } else {
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.34, 8), cloakMat);
+      hood.position.set(0, 1.48, -0.02);
+      body.add(hood);
+    }
+    const weapon = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.75, 0.08), mats.ironMetal);
+    weapon.position.set(0.36, 0.94, 0.24);
+    weapon.rotation.x = 0.55;
+    body.add(torso, cloak, head, weapon);
   } else {
     // Zombie / Skeleton / Armored Skeleton / Archer humanoid rig (sculpted, non-blocky)
     const isSkel = t.includes('skeleton');
