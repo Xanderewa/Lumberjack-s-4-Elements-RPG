@@ -1,0 +1,1107 @@
+import { 
+  DungeonId, 
+  DungeonPortal, 
+  HazardZone, 
+  RockEntity, 
+  EnemyConfig,
+  ChestEntity,
+  WaterPondEntity,
+  DifficultyMode,
+  NpcEntity,
+  ElementType,
+} from './types';
+import { Tree, Chest, OreVein } from './entities';
+import { applyDifficultyToEnemy } from './rules';
+import {
+  INFERNAL_CHUNK_SIZE,
+  InfernalChunkData,
+  chunkKey,
+  generateInfernalChunk,
+  worldToChunkCoords,
+} from './infernalChunks';
+import {
+  SHY_CHUNK_SIZE,
+  ShyChunkData,
+  ShyProp,
+  generateShyChunk,
+  shyChunkKey,
+  worldToShyChunk,
+} from './shyWuZar';
+import { INTELLECTUAL_NPCS } from './events';
+
+export const TILE_SIZE = 48;
+export const GRID_COUNT = 25;
+export const WORLD_SIZE = TILE_SIZE * GRID_COUNT; // 1200 x 1200 px
+
+export interface DungeonRoom {
+  id: DungeonId;
+  name: string;
+  theme: string;
+  difficulty: string;
+  floor: number;
+  maxFloors: number;
+  width: number;
+  height: number;
+  bgColor: string;
+  wallColor: string;
+  floorTileColor: string;
+  accentColor: string;
+  hazards: HazardZone[];
+  enemySpawns: Array<{ type: EnemyConfig; x: number; y: number }>;
+  bossSpawn?: { config: EnemyConfig; x: number; y: number };
+  chestSpawn?: ChestEntity;
+  exitPortal: { x: number; y: number };
+  staircaseDown?: { x: number; y: number; label: string; leadsToSubterraneanBoss?: boolean };
+  isSlippery?: boolean;
+  hasDarkness?: boolean;
+}
+
+export const OVERWORLD_NPCS: NpcEntity[] = [
+  {
+    id: 'npc_aurelio',
+    name: 'Archimago Aurelio',
+    title: 'Sabio del Valle Esmeralda',
+    kind: 'old_wizard',
+    realm: 'overworld',
+    x: 9.8 * TILE_SIZE,
+    y: 13.7 * TILE_SIZE,
+    color: '#4338ca',
+    accentColor: '#facc15',
+    icon: '🧙‍♂️',
+    greeting: '¡Saludos, joven héroe! Los 4 elementos se agitan bajo tierra y sus cámaras ahora descienden 5 escalones.',
+    lore: [
+      'Cada mazmorra elemental esconde un camino de 5 niveles descendentes hasta el Subterráneo Final.',
+      'Completa las 20 misiones de un elemento en tu Tablero [J] para forjar su Arma Legendaria y ganar el Logro MAX.',
+      'Al norte del camino de piedra se ha abierto el Portal del Reino de la Imaginación.'
+    ],
+    advice: 'Si el jefe resulta demasiado duro, ajusta la dificultad (Débil / Normal / Extremo) en Pausa [Esc].',
+    blessingLabel: 'Recibir Bendición Arcana (+80 XP, +5 Esencia)',
+    blessingReward: { xp: 80, essence: 5, healFull: true }
+  },
+  {
+    id: 'npc_aldric',
+    name: 'Sir Aldric el Inmortal',
+    title: 'Héroe Caído de Robledal',
+    kind: 'fallen_hero',
+    realm: 'overworld',
+    x: 15.2 * TILE_SIZE,
+    y: 13.7 * TILE_SIZE,
+    color: '#94a3b8',
+    accentColor: '#38bdf8',
+    icon: '👻⚔️',
+    greeting: 'Mi espíritu guarda la entrada del estanque. Alguna vez descendí hasta el quinto escalón del Abismo...',
+    lore: [
+      'En el Escalón 3 de cada mazmorra aguarda un Mini-Jefe guardián. Prepárate con pociones y buena armadura.',
+      'El Rey Liche gobierna el fondo del Subterráneo Infernal. Usa el Escudo de Hielo [G] en sus tormentas de meteoros.'
+    ],
+    advice: 'Habla con los 4 espíritus y magos de ambos mundos para completar el Desafío Sabiduría Ancestral.',
+    blessingLabel: 'Recibir Juramento del Caballero (+150 Oro, Cura Total)',
+    blessingReward: { gold: 150, healFull: true }
+  }
+];
+
+export const IMAGINATION_NPCS: NpcEntity[] = [
+  {
+    id: 'npc_alaric',
+    name: 'Sabio Onírico Alaric',
+    title: 'Tejedor de Sueños',
+    kind: 'old_wizard',
+    realm: 'imagination',
+    x: 9.2 * TILE_SIZE,
+    y: 13.8 * TILE_SIZE,
+    color: '#9333ea',
+    accentColor: '#f472b6',
+    icon: '🧙‍♂️✨',
+    greeting: 'Bienvenido al Reino de la Imaginación. Aquí los pensamientos cobran forma de cristal, bestias y héroes.',
+    lore: [
+      'Pica los Cristales Oníricos brillantes y enfrenta Espectros de Sueño para reunir Esencia de Sueños.',
+      'Con Esencia de Sueños podrás forjar la Espada Prismática del Soñador y el Manto Prismático en La Forja.'
+    ],
+    advice: 'Los ciervos de cristal y zorros estelares son seres nobles; obsérvalos o protege este reino de la Quimera Prismática.',
+    blessingLabel: 'Recibir Luz Prismática (+6 Esencia de Sueños)',
+    blessingReward: { dreamEssence: 6, xp: 120, healFull: true }
+  },
+  {
+    id: 'npc_valeria',
+    name: 'Valeria la Centinela',
+    title: 'Heroína Caída del Glaciar',
+    kind: 'fallen_hero',
+    realm: 'imagination',
+    x: 14.8 * TILE_SIZE,
+    y: 13.8 * TILE_SIZE,
+    color: '#7dd3fc',
+    accentColor: '#f5d0fe',
+    icon: '🛡️❄️',
+    greeting: 'Aún después de caer contra el Yeti de la Ventisca, mi alma encontró paz entre estos monolitos prismáticos.',
+    lore: [
+      'En dificultad Extrema los jefes desatan oleadas dobles, pero entregan el doble de oro, experiencia y gemas raras.',
+      'Si completas las 4 armas legendarias elementales, ninguna sombra podrá detenerte.'
+    ],
+    advice: 'Recuerda revisar los Retos Mensuales y Semanales para subir de rango más rápido.',
+    blessingLabel: 'Recibir Bendición Helada (+200 Oro, +4 Esencia)',
+    blessingReward: { gold: 200, essence: 4, dreamEssence: 3, healFull: true }
+  }
+];
+
+export class WorldManager {
+  public currentDungeonId: DungeonId = 'overworld';
+  public currentFloor: number = 1;
+  public dayTime: number = 0.2;
+  public dayDuration: number = 95;
+  public trees: Tree[] = [];
+  public rocks: RockEntity[] = [];
+  public oreVeins: OreVein[] = [];
+  public chests: Chest[] = [];
+  public portals: DungeonPortal[] = [];
+  public npcs: NpcEntity[] = [];
+  public waterPond: WaterPondEntity | null = null;
+  public currentDungeonRoom: DungeonRoom | null = null;
+  public mineEntrance: { x: number; y: number } = { x: 8.2 * TILE_SIZE, y: 16.5 * TILE_SIZE };
+  public loadedInfernalChunks = new Map<string, InfernalChunkData>();
+  public infernalSpawnedEnemyChunks = new Set<string>();
+  public infernalExitPortal: { x: number; y: number } = { x: INFERNAL_CHUNK_SIZE / 2, y: INFERNAL_CHUNK_SIZE / 2 + 115 };
+  public loadedShyChunks = new Map<string, ShyChunkData>();
+  public shySpawnedEnemyChunks = new Set<string>();
+  public castleSecretRevealed: boolean = false;
+  public castleName: string = 'Palacio Imperial Shy Wu Zar';
+  public currentHouseName: string = 'Casa de Shy Wu Zar';
+  public savedOverworldReturnPos: { x: number; y: number } = { x: 600, y: 600 };
+
+  constructor(openedChestIds: number[] = []) {
+    this.initOverworld(openedChestIds);
+  }
+
+  public get isNight(): boolean {
+    return this.currentDungeonId === 'overworld' && this.dayTime >= 0.5 && this.dayTime <= 0.95;
+  }
+
+  public initOverworld(openedChestIds: number[] = []) {
+    this.currentDungeonId = 'overworld';
+    this.currentFloor = 1;
+    this.currentDungeonRoom = null;
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.chests = [];
+    this.loadedInfernalChunks.clear();
+    this.infernalSpawnedEnemyChunks.clear();
+    this.loadedShyChunks.clear();
+    this.shySpawnedEnemyChunks.clear();
+    this.npcs = [
+      ...OVERWORLD_NPCS,
+      ...INTELLECTUAL_NPCS.filter((n) => n.realm === 'overworld'),
+    ];
+    this.ensureShyChunksAround(SHY_CHUNK_SIZE / 2, SHY_CHUNK_SIZE / 2, 'normal', 1);
+
+    this.waterPond = {
+      id: 1,
+      x: 18 * TILE_SIZE,
+      y: 15 * TILE_SIZE,
+      radiusX: 75,
+      radiusY: 55,
+      fishCount: 15,
+      rippleTimer: 0
+    };
+
+    // 4 Corner Elemental Dungeon Portals + 5th Imagination Realm Portal!
+    this.portals = [
+      {
+        id: 'lava',
+        name: 'Mazmorra de Lava',
+        x: 2.5 * TILE_SIZE,
+        y: 2.5 * TILE_SIZE,
+        targetX: 11 * TILE_SIZE,
+        targetY: 18.5 * TILE_SIZE,
+        color: '#f97316',
+        theme: '5 Escalones · Magma & Rocas Fundidas',
+        difficulty: 'Nivel rec. 1+',
+        icon: '🌋',
+        bossName: 'Gólem de Magma Ancestral',
+        recommendedLevel: 1
+      },
+      {
+        id: 'fire',
+        name: 'Mazmorra de Fuego',
+        x: 22.5 * TILE_SIZE,
+        y: 2.5 * TILE_SIZE,
+        targetX: 11 * TILE_SIZE,
+        targetY: 18.5 * TILE_SIZE,
+        color: '#dc2626',
+        theme: '5 Escalones · Llamas & Brujas de Ceniza',
+        difficulty: 'Nivel rec. 4+',
+        icon: '🔥',
+        bossName: 'Draco Ígneo Volcánico',
+        recommendedLevel: 4
+      },
+      {
+        id: 'ice',
+        name: 'Mazmorra de Hielo',
+        x: 2.5 * TILE_SIZE,
+        y: 22.5 * TILE_SIZE,
+        targetX: 11 * TILE_SIZE,
+        targetY: 18.5 * TILE_SIZE,
+        color: '#06b6d4',
+        theme: '5 Escalones · Cripta Helada',
+        difficulty: 'Nivel rec. 8+',
+        icon: '❄️',
+        bossName: 'Yeti de la Ventisca',
+        recommendedLevel: 8
+      },
+      {
+        id: 'infernal',
+        name: 'Mazmorra Infernal',
+        x: 22.5 * TILE_SIZE,
+        y: 22.5 * TILE_SIZE,
+        targetX: 11 * TILE_SIZE,
+        targetY: 18.5 * TILE_SIZE,
+        color: '#9333ea',
+        theme: '5 Escalones · Abismo & Rey Liche',
+        difficulty: 'Nivel rec. 12+',
+        icon: '😈',
+        bossName: 'El Rey Liche',
+        recommendedLevel: 12
+      },
+      {
+        id: 'imagination',
+        name: 'Reino de la Imaginación',
+        x: 12.5 * TILE_SIZE,
+        y: 6.2 * TILE_SIZE,
+        targetX: 12 * TILE_SIZE,
+        targetY: 19 * TILE_SIZE,
+        color: '#ec4899',
+        theme: 'Criaturas Místicas, Magos y Héroes Caídos',
+        difficulty: 'Reino Especial',
+        icon: '🌈',
+        bossName: 'Quimera Prismática',
+        recommendedLevel: 5
+      },
+      {
+        id: 'infernal_lands',
+        name: 'Tierra de Lava Infernal',
+        x: 12.5 * TILE_SIZE,
+        y: 19.2 * TILE_SIZE,
+        targetX: INFERNAL_CHUNK_SIZE / 2,
+        targetY: INFERNAL_CHUNK_SIZE / 2,
+        color: '#ff4500',
+        theme: 'Mapa Extenso por Chunks · Castillos, Aldeas y Dragones',
+        difficulty: 'Mundo Abierto',
+        icon: '🔥',
+        bossName: 'Dragón Infernal',
+        recommendedLevel: 6
+      }
+    ];
+
+    const spawnChunk = this.loadedShyChunks.get('0,0');
+    const isBlockedByVillageLayout = (wx: number, wy: number): boolean => {
+      if (Math.hypot(wx - 340, wy - 360) < 225) return true; // Keep Aldea Esmeralda village plaza & walkways open
+      if (spawnChunk) {
+        for (const prop of spawnChunk.props) {
+          if (prop.kind === 'house' || prop.kind === 'market_stall' || prop.kind === 'potion_stall') {
+            const clearX = (prop.halfW || 56) + 52;
+            const clearY = (prop.halfD || 48) + 64;
+            if (Math.abs(wx - prop.x) < clearX && Math.abs(wy - prop.y) < clearY) return true;
+          } else if (prop.kind === 'garden') {
+            if (Math.hypot(wx - prop.x, wy - prop.y) < 88) return true;
+          } else if (prop.kind !== 'flower_patch') {
+            if (Math.hypot(wx - prop.x, wy - prop.y) < Math.max(46, (prop.collisionRadius || 18) + 34)) return true;
+          }
+        }
+      }
+      for (const npc of this.npcs) {
+        if (Math.hypot(wx - npc.x, wy - npc.y) < 46) return true;
+      }
+      return false;
+    };
+
+    let treeId = 1;
+    let oreId = 1;
+    for (let gx = 1; gx < GRID_COUNT - 1; gx++) {
+      for (let gy = 1; gy < GRID_COUNT - 1; gy++) {
+        const distFromCenter = Math.hypot(gx - 12.5, gy - 12.5);
+        if (distFromCenter < 3.4) continue;
+
+        if (Math.hypot(gx - 12.5, gy - 6.2) < 2.4) continue; // Keep Imagination portal clear
+        if (Math.hypot(gx - 8.2, gy - 16.5) < 2.2) continue; // Keep Mine entrance clear
+        if (Math.hypot(gx - 18, gy - 15) < 2.5) continue; // Keep Pond clear
+        if (Math.hypot(gx - 15.2, gy - 13.7) < 1.6) continue; // Keep Sir Aldric clear
+
+        const wx = gx * TILE_SIZE + TILE_SIZE / 2;
+        const wy = gy * TILE_SIZE + TILE_SIZE / 2;
+        if (isBlockedByVillageLayout(wx, wy)) continue;
+
+        const isNearCorner = 
+          (gx <= 4 && gy <= 4) ||
+          (gx >= 20 && gy <= 4) ||
+          (gx <= 4 && gy >= 20) ||
+          (gx >= 20 && gy >= 20);
+        if (isNearCorner) continue;
+
+        const isPath = (gx === 12 || gx === 13) || (gy === 12 || gy === 13);
+        if (isPath && Math.random() > 0.12) continue;
+
+        if (Math.random() < 0.27) {
+          const typeRand = Math.random();
+          const treeType = typeRand > 0.85 ? 'ancient' : (typeRand > 0.45 ? 'oak' : 'pine');
+          const maxHp = treeType === 'ancient' ? 120 : (treeType === 'oak' ? 65 : 40);
+          const woodYield = treeType === 'ancient' ? 18 : (treeType === 'oak' ? 8 : 5);
+
+          this.trees.push(new Tree({
+            id: treeId++,
+            x: gx * TILE_SIZE + TILE_SIZE / 2,
+            y: gy * TILE_SIZE + TILE_SIZE / 2,
+            hp: maxHp,
+            maxHp,
+            woodYield,
+            type: treeType,
+            respawnTimer: 0,
+            maxRespawnTimer: 30,
+            shakeTime: 0
+          }));
+        } else if (Math.random() < 0.08) {
+          const isIron = Math.random() < 0.25;
+          this.oreVeins.push(new OreVein({
+            id: oreId++,
+            x: gx * TILE_SIZE + TILE_SIZE / 2,
+            y: gy * TILE_SIZE + TILE_SIZE / 2,
+            radius: 14 + Math.random() * 6,
+            type: isIron ? 'iron' : 'rock',
+            hp: isIron ? 60 : 35,
+            maxHp: isIron ? 60 : 35,
+            color: isIron ? '#94a3b8' : '#52525b',
+            sparkleTimer: 0
+          }));
+        }
+      }
+    }
+
+    const overworldChestConfigs = [
+      { id: 101, x: 6 * TILE_SIZE, y: 6 * TILE_SIZE, gold: 120, wood: 25, swordId: 'sword_copper' },
+      { id: 102, x: 18 * TILE_SIZE, y: 6 * TILE_SIZE, gold: 150, wood: 30, artifactId: 'fire_ring' as const },
+      { id: 103, x: 6 * TILE_SIZE, y: 18 * TILE_SIZE, gold: 180, wood: 40, artifactId: 'mana_necklace' as const },
+      { id: 104, x: 18 * TILE_SIZE, y: 18 * TILE_SIZE, gold: 220, wood: 50, swordId: 'sword_silver' }
+    ];
+
+    for (const c of overworldChestConfigs) {
+      this.chests.push(new Chest({
+        id: c.id,
+        x: c.x,
+        y: c.y,
+        dungeonId: 'overworld',
+        isOpen: openedChestIds.includes(c.id),
+        openAnimTimer: openedChestIds.includes(c.id) ? 1.0 : 0,
+        lootTable: {
+          gold: c.gold,
+          wood: c.wood,
+          swordId: c.swordId,
+          artifactId: c.artifactId
+        }
+      }));
+    }
+  }
+
+  public enterDungeon(
+    dungeonId: DungeonId,
+    openedChestIds: number[] = [],
+    floor = 1,
+    difficulty: DifficultyMode = 'normal'
+  ): DungeonRoom | null {
+    this.currentDungeonId = dungeonId;
+    this.currentFloor = Math.max(1, Math.min(5, floor));
+    this.chests = [];
+    this.oreVeins = [];
+    this.npcs = [];
+
+    if (dungeonId === 'imagination') {
+      return this.buildImaginationRealm(openedChestIds, difficulty);
+    }
+
+    // Spacious 22x22 tile rooms with 5 descending stepped floors!
+    const roomSize = 22 * TILE_SIZE; // 1056 x 1056 px
+    const floorScale = 1 + (this.currentFloor - 1) * 0.24;
+    const isFinalFloor = this.currentFloor === 5;
+    const isMiniBossFloor = this.currentFloor === 3;
+
+    const scaleMob = (cfg: EnemyConfig): EnemyConfig =>
+      applyDifficultyToEnemy(
+        {
+          ...cfg,
+          hp: Math.round(cfg.hp * floorScale),
+          maxHp: Math.round(cfg.maxHp * floorScale),
+          damage: Math.round(cfg.damage * (1 + (this.currentFloor - 1) * 0.14)),
+          xpValue: Math.round(cfg.xpValue * (1 + (this.currentFloor - 1) * 0.22)),
+          goldDrop: Math.round(cfg.goldDrop * (1 + (this.currentFloor - 1) * 0.22)),
+        },
+        difficulty
+      );
+
+    const makeElementMobs = (id: DungeonId): EnemyConfig[] => {
+      switch (id) {
+        case 'lava':
+          return [
+            { type: 'magma_slime', name: 'Slime de Magma', hp: 62, maxHp: 62, damage: 11, speed: 82, color: '#f97316', size: 16, xpValue: 40, goldDrop: 26, woodDrop: 0, elementTag: 'lava', behavior: 'chase', attackRange: 24, attackCooldown: 1.2 },
+            { type: 'skeleton_armored', name: 'Guardián de Basalto', hp: 98, maxHp: 98, damage: 15, speed: 70, color: '#78350f', size: 17, xpValue: 55, goldDrop: 38, woodDrop: 0, stoneDrop: 4, elementTag: 'lava', behavior: 'chase', attackRange: 26, attackCooldown: 1.6 },
+          ];
+        case 'fire':
+          return [
+            { type: 'witch', name: 'Bruja de Ceniza', hp: 85, maxHp: 85, damage: 18, speed: 88, color: '#ef4444', size: 16, xpValue: 65, goldDrop: 46, woodDrop: 0, essenceDrop: 2, elementTag: 'fire', behavior: 'witch', attackRange: 240, attackCooldown: 2.0 },
+            { type: 'skeleton_archer', name: 'Arquero Ígneo', hp: 72, maxHp: 72, damage: 16, speed: 92, color: '#f97316', size: 16, xpValue: 55, goldDrop: 40, woodDrop: 0, elementTag: 'fire', behavior: 'kite', attackRange: 230, attackCooldown: 2.1 },
+          ];
+        case 'ice':
+          return [
+            { type: 'skeleton_archer', name: 'Arquero Glacial', hp: 78, maxHp: 78, damage: 17, speed: 96, color: '#38bdf8', size: 16, xpValue: 62, goldDrop: 44, woodDrop: 0, elementTag: 'ice', behavior: 'kite', attackRange: 225, attackCooldown: 2.1 },
+            { type: 'skeleton_armored', name: 'Esqueleto Acorazado', hp: 115, maxHp: 115, damage: 19, speed: 74, color: '#0ea5e9', size: 17, xpValue: 72, goldDrop: 52, woodDrop: 0, elementTag: 'ice', behavior: 'chase', attackRange: 26, attackCooldown: 1.6 },
+          ];
+        case 'infernal':
+          return [
+            { type: 'witch', name: 'Nigromante del Vacío', hp: 122, maxHp: 122, damage: 22, speed: 92, color: '#a855f7', size: 16, xpValue: 92, goldDrop: 62, woodDrop: 0, essenceDrop: 4, elementTag: 'infernal', behavior: 'witch', attackRange: 260, attackCooldown: 1.8 },
+            { type: 'zombie', name: 'No-Muerto Abisal', hp: 110, maxHp: 110, damage: 19, speed: 74, color: '#4c1d95', size: 17, xpValue: 75, goldDrop: 48, woodDrop: 0, elementTag: 'infernal', behavior: 'chase', attackRange: 24, attackCooldown: 1.4 },
+          ];
+        case 'subterranean':
+        default:
+          return [
+            { type: 'zombie', name: 'Zombi de las Profundidades', hp: 85, maxHp: 85, damage: 14, speed: 68, color: '#15803d', size: 16, xpValue: 45, goldDrop: 30, woodDrop: 0, stoneDrop: 5, elementTag: 'infernal', behavior: 'chase', attackRange: 24, attackCooldown: 1.4 },
+            { type: 'spider', name: 'Araña de Caverna', hp: 62, maxHp: 62, damage: 16, speed: 126, color: '#27272a', size: 15, xpValue: 50, goldDrop: 35, woodDrop: 0, elementTag: 'infernal', behavior: 'spider', attackRange: 24, attackCooldown: 1.6 },
+          ];
+      }
+    };
+
+    const templates = makeElementMobs(dungeonId);
+    const mobCount = isFinalFloor ? 2 : Math.min(7, 2 + this.currentFloor);
+    const spawns: Array<{ type: EnemyConfig; x: number; y: number }> = [];
+    for (let i = 0; i < mobCount; i++) {
+      const tpl = templates[i % templates.length];
+      const angle = (i / Math.max(1, mobCount)) * Math.PI * 2;
+      const rx = 11 * TILE_SIZE + Math.cos(angle) * (4.8 * TILE_SIZE);
+      const ry = 10.5 * TILE_SIZE + Math.sin(angle) * (4.2 * TILE_SIZE);
+      spawns.push({ type: scaleMob(tpl), x: rx, y: ry });
+    }
+
+    // Room theme config
+    const themes: Record<string, { name: string; theme: string; diff: string; bg: string; wall: string; floorCol: string; accent: string; dark?: boolean; slip?: boolean; hazards: HazardZone[] }> = {
+      subterranean: {
+        name: `Mina Subterránea · Escalón ${this.currentFloor}/5`,
+        theme: this.currentFloor === 5 ? 'Cámara de la Reina Araña & Subterráneo' : 'Caverna Profunda con Halo de Luz',
+        diff: 'Media / Alta',
+        bg: '#09090b', wall: '#27272a', floorCol: '#18181b', accent: '#38bdf8', dark: true,
+        hazards: [
+          { x: 5 * TILE_SIZE, y: 10 * TILE_SIZE, width: 3 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'spike_trap', active: true },
+          { x: 14 * TILE_SIZE, y: 8 * TILE_SIZE, width: 3 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'spike_trap', active: true }
+        ]
+      },
+      lava: {
+        name: `Mazmorra de Lava · Escalón ${this.currentFloor}/5`,
+        theme: this.currentFloor === 5 ? 'Cámara del Gólem de Magma' : 'Caverna de Magma',
+        diff: 'Baja / Media',
+        bg: '#1c1917', wall: '#44403c', floorCol: '#292524', accent: '#ea580c',
+        hazards: [
+          { x: 4 * TILE_SIZE, y: 6 * TILE_SIZE, width: 3.5 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'lava', active: true },
+          { x: 14.5 * TILE_SIZE, y: 6 * TILE_SIZE, width: 3.5 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'lava', active: true },
+          { x: 9 * TILE_SIZE, y: 12 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'lava', active: true }
+        ]
+      },
+      fire: {
+        name: `Mazmorra de Fuego · Escalón ${this.currentFloor}/5`,
+        theme: this.currentFloor === 5 ? 'Nido del Draco Ígneo' : 'Fortaleza Ígnea',
+        diff: 'Media',
+        bg: '#262626', wall: '#525252', floorCol: '#404040', accent: '#ef4444',
+        hazards: [
+          { x: 5 * TILE_SIZE, y: 9 * TILE_SIZE, width: 2.5 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'fire_vent', active: true },
+          { x: 14.5 * TILE_SIZE, y: 9 * TILE_SIZE, width: 2.5 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'fire_vent', active: true }
+        ]
+      },
+      ice: {
+        name: `Mazmorra de Hielo · Escalón ${this.currentFloor}/5`,
+        theme: this.currentFloor === 5 ? 'Trono del Yeti Glacial' : 'Cripta Helada',
+        diff: 'Media / Alta',
+        bg: '#082f49', wall: '#0369a1', floorCol: '#075985', accent: '#38bdf8', slip: true,
+        hazards: [
+          { x: 3 * TILE_SIZE, y: 3 * TILE_SIZE, width: 16 * TILE_SIZE, height: 15 * TILE_SIZE, type: 'slippery_ice', active: true }
+        ]
+      },
+      infernal: {
+        name: `Subterráneo Infernal · Escalón ${this.currentFloor}/5`,
+        theme: this.currentFloor === 5 ? 'Trono Final del Rey Liche' : 'Abismo de Sombras',
+        diff: 'EXTREMA (Jefe Final)',
+        bg: '#170c24', wall: '#3b0764', floorCol: '#2e1065', accent: '#a855f7',
+        hazards: [
+          { x: 3.5 * TILE_SIZE, y: 6 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'darkness', active: true },
+          { x: 14.5 * TILE_SIZE, y: 6 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'darkness', active: true },
+          { x: 8 * TILE_SIZE, y: 12 * TILE_SIZE, width: 6 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'spike_trap', active: true }
+        ]
+      }
+    };
+
+    const meta = themes[dungeonId] || themes.lava;
+
+    // Boss or Floor-3 Mini-Boss
+    let bossSpawn: { config: EnemyConfig; x: number; y: number } | undefined;
+    if (isFinalFloor) {
+      const bossMap: Record<string, EnemyConfig> = {
+        subterranean: { type: 'spider_queen', name: 'La Reina de las Arañas (JEFE)', hp: 560, maxHp: 560, damage: 30, speed: 98, color: '#09090b', size: 36, xpValue: 450, goldDrop: 320, woodDrop: 0, gemDrop: 'emerald', isBoss: true, elementTag: 'infernal', bossTitle: 'Soberana de la Oscuridad Subterránea', behavior: 'boss', attackRange: 44, attackCooldown: 2.0 },
+        lava: { type: 'magma_golem', name: 'Gólem de Magma Ancestral (JEFE)', hp: 460, maxHp: 460, damage: 26, speed: 78, color: '#c2410c', size: 30, xpValue: 340, goldDrop: 240, woodDrop: 30, gemDrop: 'ruby', isBoss: true, elementTag: 'lava', bossTitle: 'Coloso de Piedra Volcánica', behavior: 'boss', attackRange: 36, attackCooldown: 2.1 },
+        fire: { type: 'fire_wyrm', name: 'Draco Ígneo Volcánico (JEFE)', hp: 580, maxHp: 580, damage: 30, speed: 112, color: '#b91c1c', size: 32, xpValue: 420, goldDrop: 300, woodDrop: 40, gemDrop: 'ruby', isBoss: true, elementTag: 'fire', bossTitle: 'Bestia Llameante del Cráter', behavior: 'boss', attackRange: 38, attackCooldown: 1.9 },
+        ice: { type: 'ice_boss', name: 'Yeti de la Ventisca (JEFE)', hp: 700, maxHp: 700, damage: 33, speed: 100, color: '#0284c7', size: 34, xpValue: 500, goldDrop: 360, woodDrop: 50, gemDrop: 'sapphire', isBoss: true, elementTag: 'ice', bossTitle: 'Guardián del Hielo Perpetuo', behavior: 'boss', attackRange: 40, attackCooldown: 1.85 },
+        infernal: { type: 'lich_king', name: 'El Rey Liche (JEFE FINAL)', hp: 980, maxHp: 980, damage: 38, speed: 108, color: '#3b0764', size: 38, xpValue: 1100, goldDrop: 750, woodDrop: 120, essenceDrop: 14, gemDrop: 'ruby', isBoss: true, elementTag: 'infernal', bossTitle: 'Señor Supremo del Subterráneo', behavior: 'boss', attackRange: 44, attackCooldown: 1.9 },
+      };
+      bossSpawn = {
+        config: applyDifficultyToEnemy(bossMap[dungeonId] || bossMap.lava, difficulty),
+        x: 11 * TILE_SIZE,
+        y: 6.2 * TILE_SIZE
+      };
+    } else if (isMiniBossFloor) {
+      const miniElem: ElementType = dungeonId === 'subterranean' ? 'infernal' : (dungeonId as ElementType);
+      bossSpawn = {
+        config: scaleMob({
+          ...templates[0],
+          name: `Guardián del Escalón 3 (Mini-Jefe)`,
+          hp: Math.round(templates[0].hp * 2.5),
+          maxHp: Math.round(templates[0].maxHp * 2.5),
+          damage: Math.round(templates[0].damage * 1.45),
+          size: 26,
+          xpValue: 180,
+          goldDrop: 140,
+          gemDrop: dungeonId === 'ice' ? 'sapphire' : 'ruby',
+          isBoss: true,
+          isMiniBoss: true,
+          elementTag: miniElem,
+          bossTitle: 'Centinela de las Profundidades',
+          behavior: 'boss',
+          attackCooldown: 2.3
+        }),
+        x: 11 * TILE_SIZE,
+        y: 6.5 * TILE_SIZE
+      };
+    }
+
+    // Ore veins scattered across every floor
+    const oreTypes: Array<'iron' | 'gold' | 'ruby' | 'sapphire' | 'emerald'> =
+      dungeonId === 'subterranean' ? ['iron', 'gold', 'ruby', 'sapphire', 'emerald'] :
+      dungeonId === 'ice' ? ['iron', 'sapphire', 'emerald'] :
+      dungeonId === 'infernal' ? ['gold', 'ruby', 'sapphire'] :
+      ['iron', 'gold', 'ruby'];
+
+    for (let i = 0; i < 4 + (this.currentFloor === 5 ? 2 : 0); i++) {
+      const t = oreTypes[i % oreTypes.length];
+      this.oreVeins.push(new OreVein({
+        id: 500 + this.currentFloor * 10 + i,
+        x: (i % 2 === 0 ? 4.5 : 17.5) * TILE_SIZE,
+        y: (5.5 + Math.floor(i / 2) * 5.2) * TILE_SIZE,
+        radius: 17,
+        type: t,
+        hp: t === 'iron' ? 75 : 115,
+        maxHp: t === 'iron' ? 75 : 115,
+        color: '#64748b',
+        sparkleTimer: 0
+      }));
+    }
+
+    // Final-floor reward chest
+    let chestSpawn: ChestEntity | undefined;
+    if (isFinalFloor) {
+      const chestIdMap: Record<string, number> = { lava: 201, fire: 202, ice: 203, infernal: 204, subterranean: 205 };
+      const cId = chestIdMap[dungeonId] || 201;
+      chestSpawn = {
+        id: cId,
+        x: 11 * TILE_SIZE,
+        y: 3.0 * TILE_SIZE,
+        dungeonId,
+        isOpen: openedChestIds.includes(cId),
+        openAnimTimer: openedChestIds.includes(cId) ? 1.0 : 0,
+        lootTable: {
+          gold: dungeonId === 'infernal' ? 1200 : 480 + this.currentFloor * 50,
+          wood: 100,
+          iron: 25,
+          gems: 6,
+          swordId:
+            dungeonId === 'lava' ? 'sword_gold' :
+            dungeonId === 'fire' ? 'sword_ruby' :
+            dungeonId === 'ice' ? 'sword_sapphire' :
+            dungeonId === 'subterranean' ? 'sword_diamond' : 'sword_demonic',
+          artifactId:
+            dungeonId === 'lava' ? 'lava_guard' :
+            dungeonId === 'fire' ? 'fire_ring' :
+            dungeonId === 'ice' ? 'frost_cleats' :
+            dungeonId === 'subterranean' ? 'hermes_boots' : 'life_amulet'
+        }
+      };
+      this.chests.push(new Chest(chestSpawn));
+    }
+
+    // Staircase DOWN on floors 1-4; and on Floor 5 of elemental dungeons a deep descent to the Subterráneo Final (Rey Liche)!
+    const staircaseDown = !isFinalFloor
+      ? { x: 11 * TILE_SIZE, y: 2.8 * TILE_SIZE, label: `Escalón ${this.currentFloor + 1}/5` }
+      : dungeonId !== 'infernal'
+        ? { x: 17.5 * TILE_SIZE, y: 3.4 * TILE_SIZE, label: 'Subterráneo Final (Rey Liche)', leadsToSubterraneanBoss: true }
+        : undefined;
+
+    this.currentDungeonRoom = {
+      id: dungeonId,
+      name: meta.name,
+      theme: meta.theme,
+      difficulty: meta.diff,
+      floor: this.currentFloor,
+      maxFloors: 5,
+      width: roomSize,
+      height: roomSize,
+      bgColor: meta.bg,
+      wallColor: meta.wall,
+      floorTileColor: meta.floorCol,
+      accentColor: meta.accent,
+      hazards: meta.hazards,
+      enemySpawns: spawns,
+      bossSpawn,
+      chestSpawn,
+      exitPortal: { x: 11 * TILE_SIZE, y: 19.6 * TILE_SIZE },
+      staircaseDown,
+      isSlippery: meta.slip,
+      hasDarkness: meta.dark
+    };
+
+    return this.currentDungeonRoom;
+  }
+
+  private buildImaginationRealm(openedChestIds: number[], difficulty: DifficultyMode): DungeonRoom {
+    const roomSize = 24 * TILE_SIZE; // 1152 x 1152 px
+    this.npcs = [...IMAGINATION_NPCS];
+
+    // Dream Crystal veins
+    const dreamCoords = [
+      { x: 5.5, y: 6.5 },
+      { x: 18.5, y: 6.5 },
+      { x: 5.5, y: 16.5 },
+      { x: 18.5, y: 16.5 },
+      { x: 12, y: 11 },
+    ];
+    dreamCoords.forEach((c, idx) => {
+      this.oreVeins.push(new OreVein({
+        id: 900 + idx,
+        x: c.x * TILE_SIZE,
+        y: c.y * TILE_SIZE,
+        radius: 18,
+        type: 'dream_crystal',
+        hp: 95,
+        maxHp: 95,
+        color: '#e879f9',
+        sparkleTimer: 0
+      }));
+    });
+
+    // Imagination Reward Chest
+    const chestSpawn: ChestEntity = {
+      id: 206,
+      x: 12 * TILE_SIZE,
+      y: 3.4 * TILE_SIZE,
+      dungeonId: 'imagination',
+      isOpen: openedChestIds.includes(206),
+      openAnimTimer: openedChestIds.includes(206) ? 1.0 : 0,
+      lootTable: {
+        gold: 850,
+        wood: 60,
+        gems: 6,
+        dreamEssence: 12,
+        artifactId: 'dream_crown'
+      }
+    };
+    this.chests.push(new Chest(chestSpawn));
+
+    const spawns: Array<{ type: EnemyConfig; x: number; y: number }> = [
+      // Mystical Peaceful Animals
+      {
+        type: { type: 'crystal_stag', name: 'Ciervo de Cristal', hp: 70, maxHp: 70, damage: 0, speed: 68, color: '#a5f3fc', size: 17, xpValue: 40, goldDrop: 25, woodDrop: 0, dreamEssenceDrop: 2, isPassiveAnimal: true, elementTag: 'imagination', behavior: 'wander', attackRange: 0, attackCooldown: 3.0 },
+        x: 7 * TILE_SIZE, y: 16.5 * TILE_SIZE
+      },
+      {
+        type: { type: 'star_fox', name: 'Zorro Estelar', hp: 55, maxHp: 55, damage: 0, speed: 86, color: '#fde047', size: 14, xpValue: 35, goldDrop: 22, woodDrop: 0, dreamEssenceDrop: 2, isPassiveAnimal: true, elementTag: 'imagination', behavior: 'wander', attackRange: 0, attackCooldown: 3.0 },
+        x: 16.5 * TILE_SIZE, y: 16.5 * TILE_SIZE
+      },
+      {
+        type: { type: 'astral_owl', name: 'Búho Astral', hp: 50, maxHp: 50, damage: 0, speed: 78, color: '#f0abfc', size: 13, xpValue: 38, goldDrop: 28, woodDrop: 0, dreamEssenceDrop: 2, isPassiveAnimal: true, elementTag: 'imagination', behavior: 'wander', attackRange: 0, attackCooldown: 3.0 },
+        x: 12 * TILE_SIZE, y: 14.5 * TILE_SIZE
+      },
+      // Imagination Monsters
+      {
+        type: applyDifficultyToEnemy({ type: 'dream_wraith', name: 'Espectro de Sueño', hp: 105, maxHp: 105, damage: 18, speed: 95, color: '#c084fc', size: 17, xpValue: 80, goldDrop: 55, woodDrop: 0, essenceDrop: 3, dreamEssenceDrop: 2, elementTag: 'imagination', behavior: 'witch', attackRange: 230, attackCooldown: 2.1 }, difficulty),
+        x: 7 * TILE_SIZE, y: 8.5 * TILE_SIZE
+      },
+      {
+        type: applyDifficultyToEnemy({ type: 'origami_golem', name: 'Gólem de Origami', hp: 150, maxHp: 150, damage: 21, speed: 72, color: '#f472b6', size: 21, xpValue: 95, goldDrop: 65, woodDrop: 0, stoneDrop: 5, dreamEssenceDrop: 3, elementTag: 'imagination', behavior: 'chase', attackRange: 28, attackCooldown: 1.7 }, difficulty),
+        x: 17 * TILE_SIZE, y: 8.5 * TILE_SIZE
+      },
+      {
+        type: applyDifficultyToEnemy({ type: 'ink_beast', name: 'Bestia de Tinta', hp: 120, maxHp: 120, damage: 20, speed: 112, color: '#1e1b4b', size: 18, xpValue: 88, goldDrop: 58, woodDrop: 0, essenceDrop: 2, dreamEssenceDrop: 2, elementTag: 'imagination', behavior: 'spider', attackRange: 28, attackCooldown: 1.8 }, difficulty),
+        x: 12 * TILE_SIZE, y: 9.5 * TILE_SIZE
+      }
+    ];
+
+    const bossSpawn = {
+      config: applyDifficultyToEnemy({
+        type: 'prism_chimera',
+        name: 'Quimera Prismática (JEFE ONÍRICO)',
+        hp: 680,
+        maxHp: 680,
+        damage: 32,
+        speed: 105,
+        color: '#e879f9',
+        size: 35,
+        xpValue: 620,
+        goldDrop: 460,
+        woodDrop: 0,
+        gemDrop: 'emerald',
+        essenceDrop: 8,
+        dreamEssenceDrop: 10,
+        isBoss: true,
+        elementTag: 'imagination',
+        bossTitle: 'Soberana de los Sueños Despiertos',
+        behavior: 'boss',
+        attackRange: 42,
+        attackCooldown: 1.9
+      }, difficulty),
+      x: 12 * TILE_SIZE,
+      y: 5.5 * TILE_SIZE
+    };
+
+    this.currentDungeonRoom = {
+      id: 'imagination',
+      name: 'Reino de la Imaginación',
+      theme: 'Cristales, Magos, Héroes Caídos & Criaturas Místicas',
+      difficulty: 'Reino Especial',
+      floor: 1,
+      maxFloors: 1,
+      width: roomSize,
+      height: roomSize,
+      bgColor: '#2e1065',
+      wallColor: '#86198f',
+      floorTileColor: '#4c1d95',
+      accentColor: '#f472b6',
+      hazards: [],
+      enemySpawns: spawns,
+      bossSpawn,
+      chestSpawn,
+      exitPortal: { x: 12 * TILE_SIZE, y: 21.4 * TILE_SIZE }
+    };
+
+    return this.currentDungeonRoom;
+  }
+
+  public update(dt: number) {
+    this.dayTime = (this.dayTime + dt / this.dayDuration) % 1.0;
+
+    for (let i = 0; i < this.trees.length; i++) {
+      this.trees[i].update(dt);
+    }
+    for (let i = 0; i < this.oreVeins.length; i++) {
+      this.oreVeins[i].update(dt);
+    }
+    for (let i = 0; i < this.chests.length; i++) {
+      this.chests[i].update(dt);
+    }
+  }
+
+  public enterInfernalLands(
+    openedChestIds: number[],
+    difficulty: DifficultyMode,
+    renderDistance: 1 | 2 | 3 = 2
+  ): InfernalChunkData[] {
+    this.currentDungeonId = 'infernal_lands';
+    this.currentFloor = 1;
+    this.currentDungeonRoom = null;
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.chests = [];
+    this.npcs = [];
+    this.loadedInfernalChunks.clear();
+    this.infernalSpawnedEnemyChunks.clear();
+    return this.ensureInfernalChunksAround(INFERNAL_CHUNK_SIZE / 2, INFERNAL_CHUNK_SIZE / 2, openedChestIds, difficulty, renderDistance);
+  }
+
+  public ensureInfernalChunksAround(
+    px: number,
+    py: number,
+    openedChestIds: number[],
+    difficulty: DifficultyMode,
+    renderDistance: 1 | 2 | 3 = 2
+  ): InfernalChunkData[] {
+    const { cx, cy } = worldToChunkCoords(px, py);
+    const keepKeys = new Set<string>();
+    const newlyLoaded: InfernalChunkData[] = [];
+
+    for (let dx = -renderDistance; dx <= renderDistance; dx++) {
+      for (let dy = -renderDistance; dy <= renderDistance; dy++) {
+        const key = chunkKey(cx + dx, cy + dy);
+        keepKeys.add(key);
+        if (!this.loadedInfernalChunks.has(key)) {
+          const data = generateInfernalChunk(cx + dx, cy + dy, openedChestIds, difficulty);
+          this.loadedInfernalChunks.set(key, data);
+          newlyLoaded.push(data);
+        }
+      }
+    }
+
+    // Unload distant chunks beyond renderDistance + 1 (Minecraft-style streaming!)
+    for (const [key, ch] of this.loadedInfernalChunks) {
+      if (Math.abs(ch.cx - cx) > renderDistance + 1 || Math.abs(ch.cy - cy) > renderDistance + 1) {
+        this.loadedInfernalChunks.delete(key);
+      }
+    }
+
+    // Sync active ore veins & chests from loaded chunks
+    this.oreVeins = [];
+    this.chests = [];
+    for (const ch of this.loadedInfernalChunks.values()) {
+      for (const ov of ch.oreVeins) {
+        this.oreVeins.push(new OreVein(ov));
+      }
+      for (const c of ch.chests) {
+        c.isOpen = openedChestIds.includes(c.id);
+        this.chests.push(new Chest(c));
+      }
+    }
+
+    return newlyLoaded;
+  }
+
+  public getInfernalChunkAt(x: number, y: number): InfernalChunkData | null {
+    const { cx, cy } = worldToChunkCoords(x, y);
+    return this.loadedInfernalChunks.get(chunkKey(cx, cy)) ?? null;
+  }
+
+  public ensureShyChunksAround(
+    px: number,
+    py: number,
+    difficulty: DifficultyMode = 'normal',
+    renderDistance: 1 | 2 | 3 = 1
+  ): ShyChunkData[] {
+    const { cx, cy } = worldToShyChunk(px, py);
+    const newlyLoaded: ShyChunkData[] = [];
+
+    for (let dx = -renderDistance; dx <= renderDistance; dx++) {
+      for (let dy = -renderDistance; dy <= renderDistance; dy++) {
+        const key = shyChunkKey(cx + dx, cy + dy);
+        if (!this.loadedShyChunks.has(key)) {
+          const data = generateShyChunk(cx + dx, cy + dy, difficulty);
+          this.loadedShyChunks.set(key, data);
+          newlyLoaded.push(data);
+        }
+      }
+    }
+
+    for (const [key, ch] of this.loadedShyChunks) {
+      if (Math.abs(ch.cx - cx) > renderDistance + 1 || Math.abs(ch.cy - cy) > renderDistance + 1) {
+        this.loadedShyChunks.delete(key);
+      }
+    }
+    return newlyLoaded;
+  }
+
+  public enterCastleInterior(castleName = 'Palacio Imperial Shy Wu Zar', openedChestIds: number[] = []): DungeonRoom {
+    this.currentDungeonId = 'castle_interior';
+    this.currentFloor = 1;
+    this.castleName = castleName;
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.loadedInfernalChunks.clear();
+    this.loadedShyChunks.clear();
+    this.npcs = [
+      {
+        id: 'npc_emperor_ghost',
+        name: 'Cronista Imperial Wei',
+        title: 'Guardián del Palacio',
+        kind: 'old_wizard',
+        realm: 'castle_interior',
+        x: 9.5 * TILE_SIZE,
+        y: 12 * TILE_SIZE,
+        color: '#b45309',
+        accentColor: '#fde047',
+        icon: '👑',
+        greeting: `Bienvenido al interior de ${castleName}. Sus pasillos esconden una cámara secreta al este.`,
+        lore: [
+          'Explora el pasillo oriental tras los estandartes para hallar el Escondite Secreto del Tesoro Real.',
+          'Al norte desciende la Escalera de la Cripta hacia el Vacío Cósmico, sellada para héroes inferiores al Nivel 100.'
+        ],
+        advice: 'Habla con los aldeanos y completa misiones para ascender hasta el Nivel 100.',
+        blessingLabel: 'Recibir Sello Imperial (+220 Oro, +180 XP)',
+        blessingReward: { gold: 220, xp: 180, healFull: true }
+      },
+      ...INTELLECTUAL_NPCS.filter((n) => n.realm === 'castle_interior'),
+    ];
+
+    const secretChest: ChestEntity = {
+      id: 9401,
+      x: 20.5 * TILE_SIZE,
+      y: 7 * TILE_SIZE,
+      dungeonId: 'castle_interior',
+      isOpen: openedChestIds.includes(9401),
+      openAnimTimer: 0,
+      lootTable: {
+        gold: 480,
+        wood: 40,
+        stone: 30,
+        iron: 20,
+        gems: 3,
+      },
+    };
+    this.chests = [new Chest(secretChest)];
+
+    this.currentDungeonRoom = {
+      id: 'castle_interior',
+      name: castleName,
+      theme: 'Salón del Trono, Pasillos y Escondite Secreto',
+      difficulty: 'Palacio Interactivo',
+      floor: 1,
+      maxFloors: 1,
+      width: WORLD_SIZE,
+      height: WORLD_SIZE,
+      bgColor: '#1f1916',
+      wallColor: '#57534e',
+      floorTileColor: '#44403c',
+      accentColor: '#facc15',
+      hazards: [],
+      enemySpawns: [],
+      chestSpawn: secretChest,
+      exitPortal: { x: 12.5 * TILE_SIZE, y: 21.5 * TILE_SIZE },
+      staircaseDown: {
+        x: 12.5 * TILE_SIZE,
+        y: 4.5 * TILE_SIZE,
+        label: 'Cripta del Vacío Cósmico (Nivel 100)',
+      },
+    };
+    return this.currentDungeonRoom;
+  }
+
+  public enterHouseInterior(houseProp: ShyProp, openedChestIds: number[] = []): DungeonRoom {
+    this.currentDungeonId = 'house_interior';
+    this.currentFloor = 1;
+    this.currentHouseName = houseProp.label || 'Casa de Shy Wu Zar';
+    this.savedOverworldReturnPos = {
+      x: houseProp.x,
+      y: houseProp.y + (houseProp.halfD || 48) + 28,
+    };
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.loadedInfernalChunks.clear();
+    this.loadedShyChunks.clear();
+
+    let hash = 0;
+    for (let i = 0; i < houseProp.id.length; i++) {
+      hash = (hash * 31 + houseProp.id.charCodeAt(i)) % 900;
+    }
+    const chestId = 96000 + hash;
+    const hasScholar = Boolean(houseProp.label?.includes('Lin-Yu') || hash % 2 === 0);
+    this.npcs = hasScholar
+      ? [...INTELLECTUAL_NPCS.filter((n) => n.realm === 'house_interior')]
+      : [];
+
+    const houseChest: ChestEntity = {
+      id: chestId,
+      x: 12.2 * TILE_SIZE,
+      y: 4.5 * TILE_SIZE,
+      dungeonId: 'house_interior',
+      isOpen: openedChestIds.includes(chestId),
+      openAnimTimer: openedChestIds.includes(chestId) ? 1.0 : 0,
+      lootTable: {
+        gold: 160 + (hash % 5) * 40,
+        wood: 25,
+        stone: 15,
+        iron: 8,
+      },
+    };
+    this.chests = [new Chest(houseChest)];
+
+    const roomSize = 16 * TILE_SIZE; // 768 x 768 px cozy cottage interior
+    this.currentDungeonRoom = {
+      id: 'house_interior',
+      name: this.currentHouseName,
+      theme: 'Interior Acogedor · Chimenea Curativa, Cofre y Biblioteca',
+      difficulty: 'Refugio Seguro',
+      floor: 1,
+      maxFloors: 1,
+      width: roomSize,
+      height: roomSize,
+      bgColor: '#2b1d12',
+      wallColor: '#78350f',
+      floorTileColor: '#92400e',
+      accentColor: '#fbbf24',
+      hazards: [],
+      enemySpawns: [],
+      chestSpawn: houseChest,
+      exitPortal: { x: 8 * TILE_SIZE, y: 13.8 * TILE_SIZE },
+    };
+    return this.currentDungeonRoom;
+  }
+
+  public enterCosmicVoid(difficulty: DifficultyMode = 'normal', openedChestIds: number[] = []): DungeonRoom {
+    this.currentDungeonId = 'cosmic_void';
+    this.currentFloor = 1;
+    this.trees = [];
+    this.rocks = [];
+    this.oreVeins = [];
+    this.loadedInfernalChunks.clear();
+    this.loadedShyChunks.clear();
+    this.npcs = [];
+
+    const voidChest: ChestEntity = {
+      id: 9501,
+      x: 12.5 * TILE_SIZE,
+      y: 6 * TILE_SIZE,
+      dungeonId: 'cosmic_void',
+      isOpen: openedChestIds.includes(9501),
+      openAnimTimer: 0,
+      lootTable: {
+        gold: 2500,
+        wood: 80,
+        iron: 60,
+        gems: 10,
+        dreamEssence: 12,
+      },
+    };
+    this.chests = [new Chest(voidChest)];
+
+    const bossConfig: EnemyConfig = applyDifficultyToEnemy(
+      {
+        type: 'lich_king',
+        name: 'Emperador del Vacío Cósmico',
+        hp: 4200,
+        maxHp: 4200,
+        damage: 72,
+        speed: 118,
+        color: '#c084fc',
+        size: 32,
+        xpValue: 3200,
+        goldDrop: 2400,
+        woodDrop: 0,
+        behavior: 'boss',
+        attackRange: 64,
+        attackCooldown: 1.4,
+        isBoss: true,
+      },
+      difficulty
+    );
+
+    this.currentDungeonRoom = {
+      id: 'cosmic_void',
+      name: 'Vacío Cósmico',
+      theme: 'Dimensión Celestial · Nivel 100+',
+      difficulty: 'Leyenda Cósmica',
+      floor: 1,
+      maxFloors: 1,
+      width: WORLD_SIZE,
+      height: WORLD_SIZE,
+      bgColor: '#050314',
+      wallColor: '#3b0764',
+      floorTileColor: '#1e1b4b',
+      accentColor: '#e879f9',
+      hazards: [],
+      enemySpawns: [],
+      bossSpawn: { config: bossConfig, x: 12.5 * TILE_SIZE, y: 10.5 * TILE_SIZE },
+      chestSpawn: voidChest,
+      exitPortal: { x: 12.5 * TILE_SIZE, y: 21.5 * TILE_SIZE },
+    };
+    return this.currentDungeonRoom;
+  }
+
+  // Legacy stubs kept empty so nothing breaks if referenced
+  public render() {}
+}

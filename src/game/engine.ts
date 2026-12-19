@@ -1,0 +1,2235 @@
+import { 
+  GameMode, 
+  DungeonId, 
+  PlayerStats, 
+  PickupItem, 
+  FloatingText, 
+  Projectile, 
+  PowerUpType,
+  InventorySlot,
+  SaveData,
+  BossStatusInfo,
+  DifficultyMode,
+  EnemyConfig,
+  NpcEntity,
+  QuestEventType,
+  QuestReward,
+  QuestsState,
+  WorldEventState,
+  NearbyInteractable,
+} from './types';
+import { Player, Enemy, Tree, Chest, OreVein } from './entities';
+import { WorldManager, WORLD_SIZE, TILE_SIZE, DungeonRoom } from './world';
+import { ParticlePool } from './particles';
+import { sound } from './sound';
+import { Scene3D } from './three/scene3d';
+import { 
+  calculatePlayerDamage, 
+  calculateHazardDamage, 
+  applyLevelUp, 
+  canLevelUp, 
+  getDistance, 
+  clamp, 
+  getTreeDrops,
+  getOreDrops,
+  calculateMiningPower,
+  calculateDeathPenalty,
+  getDifficultyRewardMult,
+  FISHING_ROD_TIERS,
+  SWORDS_DATABASE,
+  ARTIFACTS_DATABASE,
+  getAscensionTier,
+  getLevelMilestoneBonus,
+} from './rules';
+import {
+  ALL_QUESTS,
+  DIFFICULTY_PROFILES,
+  createInitialQuestsState,
+  ensureQuestResets,
+  recordQuestEvent,
+} from './quests';
+import { saveGame, loadGame, createInitialStats, createInitialInventory } from './storage';
+import { GameSettings, createDefaultSettings } from './settings';
+import { INFERNAL_CHUNK_SIZE, InfernalBiome, worldToChunkCoords } from './infernalChunks';
+import { COSMIC_VOID_REQUIRED_LEVEL, SHY_CHUNK_SIZE, ShyProp, getCosmicVoidStatus, worldToShyChunk } from './shyWuZar';
+import { getCompanionBonuses } from './gacha';
+import { spawnRandomWorldEvent } from './events';
+
+export interface GameEngineCallbacks {
+  onStatsUpdate: (stats: PlayerStats, dungeonId: DungeonId, dayTime: number) => void;
+  onGameStateChange: (state: GameMode) => void;
+  onOpenInventory: () => void;
+  onOpenCrafting: () => void;
+  onOpenShop: () => void;
+  onOpenCharacter: () => void;
+  onOpenMailbox: () => void;
+  onChestLoot: (loot: { gold: number; wood: number; swordName?: string; artifactName?: string }) => void;
+  onInventoryUpdate: (inventory: (InventorySlot | null)[]) => void;
+  onBossStatusUpdate: (boss: BossStatusInfo | null) => void;
+  onPlayerFallen: (info: { lostGold: number; lostXp: number; respawnHp: number }) => void;
+  onCameraPresetChange?: (preset: 'iso' | 'close') => void;
+  onQuestsUpdate?: (quests: QuestsState) => void;
+  onOpenQuests?: () => void;
+  onNpcInteract?: (npc: NpcEntity) => void;
+  onNearbyNpcChange?: (npc: NpcEntity | null) => void;
+  onFloorChange?: (dungeonId: DungeonId, floor: number) => void;
+  onQuestCompleteToast?: (title: string) => void;
+  onDifficultyChange?: (mode: DifficultyMode) => void;
+  onOpenProfile?: () => void;
+  onOpenSettings?: () => void;
+  onOpenMap?: () => void;
+  onOpenExchange?: () => void;
+  onOpenGacha?: () => void;
+  onSecretMissionToast?: (msg: string) => void;
+  onInfernalStatusChange?: (info: { biome: InfernalBiome; loadedChunks: number; cx: number; cy: number } | null) => void;
+  onFpsUpdate?: (fps: number) => void;
+  onNearbyInteractableChange?: (item: NearbyInteractable | null) => void;
+  onWorldEventChange?: (evt: WorldEventState | null) => void;
+}
+
+export class GameEngine {
+  private container: HTMLElement;
+  private scene3d: Scene3D;
+  private callbacks: GameEngineCallbacks;
+
+  public state: GameMode = 'title';
+  public world: WorldManager;
+  public player: Player;
+  public inventory: (InventorySlot | null)[] = [];
+  public openedChestIds: number[] = [];
+  public quests: QuestsState;
+  public enemies: Enemy[] = [];
+  public pickups: PickupItem[] = [];
+  public projectiles: Projectile[] = [];
+  public floatingTexts: FloatingText[] = [];
+  public particles: ParticlePool;
+  private lastNearbyNpcId: string | null = null;
+  private portalCooldown: number = 0;
+
+  // Active Boss Info
+  public activeBoss: Enemy | null = null;
+
+  // Camera
+  public cameraX: number = 0;
+  public cameraY: number = 0;
+  private cameraTrauma: number = 0;
+
+  // Sim timing & Hitstop
+  private lastTime: number = 0;
+  private lastRenderTime: number = 0;
+  private fpsAccumTime: number = 0;
+  private fpsFrames: number = 0;
+  private hitstopTimer: number = 0;
+  private isRunning: boolean = false;
+  private lastDt: number = 0.016;
+  public settings: GameSettings = createDefaultSettings();
+  private lastInfernalChunkKey: string = '';
+  private lastShyChunkKey: string = '';
+  public castleSecretFound: boolean = false;
+  public activeWorldEvent: WorldEventState | null = null;
+  private eventEnemyIds = new Set<number>();
+  private eventSpawnTimer: number = 10;
+  private lastInteractKey: string = '';
+  private houseHealTimer: number = 0;
+
+  // Input state
+  public heldKeys = new Set<string>();
+  public joystickX: number = 0;
+  public joystickY: number = 0;
+
+  // Timers
+  private overworldSpawnTimer: number = 0;
+  private uiUpdateTimer: number = 0;
+  private autoSaveTimer: number = 0;
+  public isModalOpen: boolean = false;
+
+  private boundKeyDown?: (e: KeyboardEvent) => void;
+  private boundKeyUp?: (e: KeyboardEvent) => void;
+  private boundPointerDown?: (e: PointerEvent) => void;
+  private boundContextMenu?: (e: MouseEvent) => void;
+  private boundBlur?: () => void;
+  private boundVisibility?: () => void;
+
+  constructor(container: HTMLElement, callbacks: GameEngineCallbacks, initialSave?: SaveData) {
+    this.container = container;
+    this.callbacks = callbacks;
+
+    const save = initialSave || loadGame();
+    this.openedChestIds = save.openedChestIds || [];
+    this.inventory = save.inventory || createInitialInventory();
+    this.quests = ensureQuestResets(save.quests || createInitialQuestsState());
+
+    this.world = new WorldManager(this.openedChestIds);
+    // Spawn slightly south of the central campfire facing the forge vista
+    this.player = new Player(12.5 * TILE_SIZE, 13.7 * TILE_SIZE, save.stats);
+    this.player.facingAngle = -Math.PI / 2;
+    this.particles = new ParticlePool(650);
+    this.scene3d = new Scene3D(container);
+
+    this.setupInputs();
+    this.resize();
+    window.addEventListener('resize', this.resize);
+  }
+
+  public setDifficulty(mode: DifficultyMode) {
+    this.player.stats.difficulty = mode;
+    const profile = DIFFICULTY_PROFILES[mode];
+    this.addFloatingText(`Dificultad: ${profile.name}`, this.player.x, this.player.y - 34, profile.color);
+    this.callbacks.onDifficultyChange?.(mode);
+    this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public emitQuestEvent(eventType: QuestEventType, amount = 1, isAbsolute = false) {
+    const res = recordQuestEvent(this.quests, eventType, amount, isAbsolute);
+    this.quests = res.nextState;
+    if (res.newlyCompleted.length > 0) {
+      sound.playLevelUp();
+      for (const def of res.newlyCompleted) {
+        this.callbacks.onQuestCompleteToast?.(def.title);
+        this.addFloatingText(`¡Misión lista: ${def.title}!`, this.player.x, this.player.y - 44, '#facc15');
+      }
+    }
+    this.callbacks.onQuestsUpdate?.(this.quests);
+  }
+
+  public applyQuestReward(reward: QuestReward) {
+    if (reward.gold) {
+      this.player.stats.gold += reward.gold;
+      this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + reward.gold;
+      this.emitQuestEvent('gold_earned', reward.gold);
+    }
+    if (reward.wood) this.player.stats.wood += reward.wood;
+    if (reward.stone) this.player.stats.stone += reward.stone;
+    if (reward.iron) this.player.stats.iron += reward.iron;
+    if (reward.essence) this.player.stats.magicEssence += reward.essence;
+    if (reward.dreamEssence) this.player.stats.dreamEssence += reward.dreamEssence;
+    if (reward.gems) {
+      this.player.stats.gems.ruby += reward.gems;
+      this.player.stats.gems.sapphire += Math.max(1, Math.floor(reward.gems / 2));
+      this.player.stats.gems.emerald += Math.max(1, Math.floor(reward.gems / 2));
+    }
+    if (reward.statPoints) this.player.stats.statPoints += reward.statPoints;
+    if (reward.achievementId && !this.player.stats.unlockedAchievements.includes(reward.achievementId)) {
+      this.player.stats.unlockedAchievements.push(reward.achievementId);
+    }
+    if (reward.swordId) {
+      const sw = SWORDS_DATABASE.find((s) => s.id === reward.swordId);
+      if (sw) {
+        if (!this.player.stats.unlockedWeapons.includes(sw.id)) {
+          this.player.stats.unlockedWeapons.push(sw.id);
+        }
+        this.player.stats.equippedSwordId = sw.id;
+        this.addItemToInventory({
+          id: `quest_sw_${sw.id}_${Date.now()}`,
+          itemId: sw.id,
+          name: sw.name,
+          type: 'sword',
+          icon: sw.isLegendary ? '🌟' : '🗡️',
+          count: 1,
+          maxStack: 1,
+          description: sw.description,
+          swordData: sw,
+        });
+        this.addFloatingText(`¡${sw.name} Desbloqueada!`, this.player.x, this.player.y - 52, sw.bladeColor, true);
+      }
+    }
+    if (reward.artifactId) {
+      const art = ARTIFACTS_DATABASE[reward.artifactId];
+      if (art) {
+        this.addItemToInventory({
+          id: `quest_art_${art.id}_${Date.now()}`,
+          itemId: art.id,
+          name: art.name,
+          type: 'artifact',
+          icon: art.icon,
+          count: 1,
+          maxStack: 1,
+          description: art.description,
+          artifactData: art,
+        });
+      }
+    }
+    if (reward.xp) this.addXp(reward.xp);
+    this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public getNearbyNpc(): NpcEntity | null {
+    for (const npc of this.world.npcs) {
+      if (getDistance(this.player.x, this.player.y, npc.x, npc.y) <= 78) {
+        return npc;
+      }
+    }
+    return null;
+  }
+
+  public talkToNearestNpc() {
+    const npc = this.getNearbyNpc();
+    if (!npc) return;
+    if (!this.player.stats.npcsTalked.includes(npc.id)) {
+      this.player.stats.npcsTalked.push(npc.id);
+      this.emitQuestEvent('npc_talked', 1);
+    }
+    this.callbacks.onNpcInteract?.(npc);
+    this.saveCurrentGame();
+  }
+
+  public getNearbyInteractable(): NearbyInteractable | null {
+    // 1. Active Rescue / Meteor World Event ready to claim
+    if (
+      this.world.currentDungeonId === 'overworld' &&
+      this.activeWorldEvent &&
+      !this.activeWorldEvent.completed &&
+      (this.activeWorldEvent.kind === 'rescue' || this.activeWorldEvent.kind === 'meteor') &&
+      getDistance(this.player.x, this.player.y, this.activeWorldEvent.x, this.activeWorldEvent.y) <= 76
+    ) {
+      const ready = this.activeWorldEvent.enemiesRemaining <= 0;
+      return {
+        kind: this.activeWorldEvent.kind,
+        id: this.activeWorldEvent.id,
+        label: ready
+          ? this.activeWorldEvent.kind === 'rescue'
+            ? `Liberar a ${this.activeWorldEvent.captiveName || 'Prisionero'}`
+            : 'Extraer Meteorito Astral'
+          : `${this.activeWorldEvent.title} (Faltan ${this.activeWorldEvent.enemiesRemaining} enemigos)`,
+        icon: this.activeWorldEvent.icon,
+        color: this.activeWorldEvent.color,
+      };
+    }
+
+    // 2. Named NPC (Old Wizards, Fallen Heroes, Scholars, Astronomers)
+    const npc = this.getNearbyNpc();
+    if (npc) {
+      return {
+        kind: 'npc',
+        id: npc.id,
+        label: `Hablar con ${npc.name}`,
+        icon: npc.icon,
+        color: npc.accentColor,
+        npc,
+      };
+    }
+
+    // 3. House exit rug when indoors
+    if (this.world.currentDungeonId === 'house_interior' && this.world.currentDungeonRoom) {
+      const exit = this.world.currentDungeonRoom.exitPortal;
+      if (getDistance(this.player.x, this.player.y, exit.x, exit.y) <= 68) {
+        return {
+          kind: 'house_exit',
+          id: 'house_exit',
+          label: 'Salir al Exterior',
+          icon: '🚪',
+          color: '#4ade80',
+        };
+      }
+      return null;
+    }
+
+    // 4. Overworld Chunk Structures (Houses, Castle Gates, Gacha Altar, Shrines, Stalls, Villagers)
+    if (this.world.currentDungeonId === 'overworld') {
+      let best: { item: NearbyInteractable; dist: number } | null = null;
+      const consider = (dist: number, item: NearbyInteractable) => {
+        if (!best || dist < best.dist) {
+          best = { item, dist };
+        }
+      };
+
+      for (const ch of this.world.loadedShyChunks.values()) {
+        for (const prop of ch.props) {
+          if (prop.kind === 'house') {
+            const doorX = prop.x;
+            const doorY = prop.y + (prop.halfD || 48) + 18;
+            const dDoor = getDistance(this.player.x, this.player.y, doorX, doorY);
+            const dCenter = getDistance(this.player.x, this.player.y, prop.x, prop.y);
+            if (dDoor <= 56 || dCenter <= 88) {
+              consider(Math.min(dDoor, dCenter * 0.7), {
+                kind: 'house_door',
+                id: prop.id,
+                label: `Entrar: ${prop.label || 'Casa'}`,
+                icon: '🚪',
+                color: '#fbbf24',
+                prop,
+              });
+            }
+          } else if (prop.kind === 'castle_gate') {
+            const gateY = prop.y + (prop.halfD || 48) + 20;
+            const d = getDistance(this.player.x, this.player.y, prop.x, gateY);
+            if (d <= 72) {
+              consider(d, {
+                kind: 'castle_gate',
+                id: prop.id,
+                label: `Entrar: ${prop.label || 'Palacio'}`,
+                icon: '🏯',
+                color: '#f59e0b',
+                prop,
+              });
+            }
+          } else if (prop.kind === 'gacha_altar') {
+            const d = getDistance(this.player.x, this.player.y, prop.x, prop.y);
+            if (d <= 66) {
+              consider(d, {
+                kind: 'gacha_altar',
+                id: prop.id,
+                label: prop.label || 'Altar de Invocación Astral',
+                icon: '🌟',
+                color: '#c084fc',
+                prop,
+              });
+            }
+          } else if (prop.kind === 'altar' || prop.kind === 'shrine') {
+            const d = getDistance(this.player.x, this.player.y, prop.x, prop.y);
+            if (d <= 64) {
+              consider(d, {
+                kind: 'altar',
+                id: prop.id,
+                label: prop.label || 'Activar Altar Sagrado',
+                icon: '⛩️',
+                color: '#38bdf8',
+                prop,
+              });
+            }
+          } else if (prop.kind === 'market_stall' || prop.kind === 'potion_stall') {
+            const d = getDistance(this.player.x, this.player.y, prop.x, prop.y);
+            if (d <= 66) {
+              consider(d, {
+                kind: 'shop_stall',
+                id: prop.id,
+                label: prop.label || 'Abrir Mercado / Tienda',
+                icon: '🏪',
+                color: '#f59e0b',
+                prop,
+              });
+            }
+          }
+        }
+      }
+      if (best) return (best as { item: NearbyInteractable; dist: number }).item;
+    }
+
+    return null;
+  }
+
+  public interactWithNearby() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    const item = this.getNearbyInteractable();
+    if (!item) {
+      // Check if standing near a decorative villager prop in a village
+      if (this.world.currentDungeonId === 'overworld') {
+        for (const ch of this.world.loadedShyChunks.values()) {
+          for (const prop of ch.props) {
+            if (prop.kind === 'villager' && prop.villager && getDistance(this.player.x, this.player.y, prop.x, prop.y) <= 58) {
+              this.addFloatingText(`${prop.villager.name}: "${prop.villager.dialogue}"`, prop.x, prop.y - 36, '#fde68a');
+              sound.playPickup();
+              return;
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    if (item.kind === 'npc') {
+      this.talkToNearestNpc();
+    } else if (item.kind === 'house_door' && item.prop) {
+      this.enterHouseInteriorNow(item.prop as ShyProp);
+    } else if (item.kind === 'house_exit') {
+      this.exitHouseInteriorNow();
+    } else if (item.kind === 'castle_gate' && item.prop) {
+      this.enterCastleInteriorNow(item.prop.label || 'Palacio Imperial Shy Wu Zar');
+    } else if (item.kind === 'gacha_altar') {
+      sound.playPortalEnter();
+      this.callbacks.onOpenGacha?.();
+    } else if (item.kind === 'altar') {
+      sound.playLevelUp();
+      this.player.stats.hp = this.player.stats.maxHp;
+      this.player.stats.mp = this.player.stats.maxMp;
+      this.player.stats.speedBuffTimer = Math.max(this.player.stats.speedBuffTimer, 18);
+      this.player.stats.attackBuffTimer = Math.max(this.player.stats.attackBuffTimer, 18);
+      this.particles.emitHeal(this.player.x, this.player.y);
+      this.addFloatingText('¡Bendición del Altar! HP/MP 100% + Poder', this.player.x, this.player.y - 34, '#38bdf8', true);
+      this.saveCurrentGame();
+    } else if (item.kind === 'shop_stall') {
+      sound.playPickup();
+      this.callbacks.onOpenShop();
+    } else if (item.kind === 'rescue' || item.kind === 'meteor') {
+      if (this.activeWorldEvent && this.activeWorldEvent.enemiesRemaining > 0) {
+        this.addFloatingText(
+          `Derrota primero a los ${this.activeWorldEvent.enemiesRemaining} enemigos`,
+          this.player.x,
+          this.player.y - 32,
+          '#fb7185'
+        );
+        return;
+      }
+      this.completeActiveWorldEvent();
+    }
+  }
+
+  public triggerRandomEventNow(): WorldEventState | null {
+    if (this.world.currentDungeonId !== 'overworld') return null;
+    const spawned = spawnRandomWorldEvent(
+      this.player.x,
+      this.player.y,
+      this.player.stats.level,
+      this.player.stats.difficulty
+    );
+    this.activeWorldEvent = spawned.event;
+    this.eventEnemyIds.clear();
+    for (const sp of spawned.enemies) {
+      const id = Math.random();
+      this.eventEnemyIds.add(id);
+      this.enemies.push(new Enemy(id, sp.x, sp.y, sp.config));
+    }
+    this.callbacks.onWorldEventChange?.({ ...spawned.event });
+    this.callbacks.onSecretMissionToast?.(`${spawned.event.icon} ¡Evento en Shy Wu Zar: ${spawned.event.title}!`);
+    this.addFloatingText(`${spawned.event.icon} ${spawned.event.title}`, this.player.x, this.player.y - 44, spawned.event.color, true);
+    return spawned.event;
+  }
+
+  public completeActiveWorldEvent() {
+    if (!this.activeWorldEvent || this.activeWorldEvent.completed) return;
+    const evt = this.activeWorldEvent;
+    evt.completed = true;
+    this.eventEnemyIds.clear();
+
+    this.player.stats.gold += evt.rewardGold;
+    this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + evt.rewardGold;
+    this.player.stats.astralShards = (this.player.stats.astralShards || 0) + evt.rewardShards;
+    this.player.stats.eventsCompleted = (this.player.stats.eventsCompleted || 0) + 1;
+    if (evt.kind === 'rescue') {
+      this.player.stats.rescuesCompleted = (this.player.stats.rescuesCompleted || 0) + 1;
+    }
+    this.addXp(evt.rewardXp);
+    sound.playVictory();
+    this.particles.emitLevelUp(this.player.x, this.player.y);
+
+    const summary = `${evt.icon} ¡${evt.title} completado! +${evt.rewardShards} Cristales Astrales, +${evt.rewardGold} Oro`;
+    this.callbacks.onSecretMissionToast?.(summary);
+    this.addFloatingText(`+${evt.rewardShards} 🌟 +${evt.rewardGold} 🪙`, this.player.x, this.player.y - 44, '#facc15', true);
+
+    this.activeWorldEvent = null;
+    this.eventSpawnTimer = 40;
+    this.callbacks.onWorldEventChange?.(null);
+    this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public resize = () => {
+    this.scene3d.resize();
+    if (this.isRunning) {
+      this.render();
+    }
+  };
+
+  public toggleCameraPreset(): 'iso' | 'close' {
+    const next = this.scene3d.toggleCameraPreset();
+    this.callbacks.onCameraPresetChange?.(next);
+    return next;
+  }
+
+  private setupInputs() {
+    this.boundKeyDown = (e: KeyboardEvent) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        e.preventDefault();
+      }
+      this.heldKeys.add(e.code);
+
+      if (e.code === 'KeyE' || e.code === 'KeyQ') {
+        this.triggerWhirlwind();
+      }
+      if (e.code === 'KeyF' || e.code === 'KeyR') {
+        this.triggerMagic();
+      }
+      if (e.code === 'KeyG') {
+        this.triggerIceShield();
+      }
+      if (e.code === 'KeyV') {
+        const preset = this.toggleCameraPreset();
+        this.addFloatingText(
+          preset === 'close' ? 'Cámara: Cerca' : 'Cámara: Isométrica',
+          this.player.x,
+          this.player.y - 12,
+          '#38bdf8'
+        );
+      }
+      if (e.code === 'Digit1') {
+        this.setPlayerTool('sword');
+      }
+      if (e.code === 'Digit2') {
+        this.setPlayerTool('axe');
+      }
+      if (e.code === 'Digit3') {
+        this.setPlayerTool('pickaxe');
+      }
+      if (e.code === 'Digit4') {
+        this.setPlayerTool('fishing_rod');
+      }
+      if (e.code === 'Space') {
+        this.triggerAttack();
+      }
+      if (e.code === 'KeyI' || e.code === 'KeyB') {
+        this.callbacks.onOpenInventory();
+      }
+      if (e.code === 'KeyT' || e.code === 'KeyC') {
+        this.callbacks.onOpenCrafting();
+      }
+      if (e.code === 'KeyU') {
+        this.callbacks.onOpenCharacter();
+      }
+      if (e.code === 'KeyP') {
+        this.callbacks.onOpenProfile?.();
+      }
+      if (e.code === 'KeyJ') {
+        this.callbacks.onOpenQuests?.();
+      }
+      if (e.code === 'KeyN') {
+        this.interactWithNearby();
+      }
+      if (e.code === 'KeyM') {
+        this.callbacks.onOpenMap?.();
+      }
+      if (e.code === 'KeyG') {
+        this.triggerIceShield();
+      }
+      if (e.code === 'Escape') {
+        if (this.state === 'playing') {
+          this.setGameState('paused');
+        } else if (this.state === 'paused') {
+          this.setGameState('playing');
+        }
+      }
+    };
+
+    this.boundKeyUp = (e: KeyboardEvent) => {
+      this.heldKeys.delete(e.code);
+    };
+
+    this.boundPointerDown = (e: PointerEvent) => {
+      if (this.state !== 'playing' || this.isModalOpen) return;
+      if (e.button === 0) {
+        this.triggerAttack();
+      } else if (e.button === 2) {
+        this.triggerWhirlwind();
+      }
+    };
+
+    this.boundContextMenu = (e: MouseEvent) => e.preventDefault();
+    this.boundBlur = () => this.heldKeys.clear();
+    this.boundVisibility = () => {
+      if (document.hidden) this.heldKeys.clear();
+    };
+
+    window.addEventListener('keydown', this.boundKeyDown);
+    window.addEventListener('keyup', this.boundKeyUp);
+    window.addEventListener('blur', this.boundBlur);
+    document.addEventListener('visibilitychange', this.boundVisibility);
+    this.scene3d.domElement.addEventListener('pointerdown', this.boundPointerDown);
+    this.scene3d.domElement.addEventListener('contextmenu', this.boundContextMenu);
+  }
+
+  public setGameState(newState: GameMode) {
+    this.state = newState;
+    document.body.dataset.state = newState;
+    this.callbacks.onGameStateChange(newState);
+  }
+
+  public setPlayerTool(tool: 'sword' | 'axe' | 'pickaxe' | 'fishing_rod') {
+    this.player.activeTool = tool;
+    const names = {
+      sword: 'Espada 🗡️',
+      axe: 'Hacha 🪓',
+      pickaxe: 'Pico de Minero ⛏️',
+      fishing_rod: 'Caña de Pescar 🎣'
+    };
+    this.addFloatingText(names[tool], this.player.x, this.player.y - 28, '#facc15');
+  }
+
+  public triggerAttack() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    const success = this.player.startAttack();
+    if (success) {
+      if (this.player.activeTool === 'fishing_rod') {
+        this.checkFishing();
+      } else if (this.player.activeTool === 'pickaxe') {
+        this.checkMining();
+      } else {
+        this.checkMeleeHits(false);
+      }
+    }
+  }
+
+  public triggerWhirlwind() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    const success = this.player.startWhirlwind();
+    if (success) {
+      this.emitQuestEvent('whirlwind_used', 1);
+      this.checkMeleeHits(true);
+      this.particles.emitHitSparks(this.player.x, this.player.y, 14, '#facc15');
+      this.addCameraTrauma(0.3);
+    }
+  }
+
+  public triggerMagic() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    const success = this.player.castMagic((p) => {
+      this.projectiles.push(p);
+      this.particles.emitFire(this.player.x, this.player.y, 8);
+    });
+    if (success) {
+      this.emitQuestEvent('magic_cast', 1);
+      this.addCameraTrauma(0.2);
+    }
+  }
+
+  public triggerIceShield() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    const success = this.player.castIceShield();
+    if (success) {
+      this.emitQuestEvent('ice_shield_used', 1);
+      this.particles.emitFrost(this.player.x, this.player.y, 16);
+      this.addFloatingText('¡Escudo de Hielo Activado!', this.player.x, this.player.y - 30, '#38bdf8');
+    }
+  }
+
+  private checkFishing() {
+    if (this.world.currentDungeonId !== 'overworld' || !this.world.waterPond) return;
+    const pond = this.world.waterPond;
+    const distToPond = getDistance(this.player.x, this.player.y, pond.x, pond.y);
+
+    if (distToPond <= pond.radiusX + 48) {
+      this.particles.emitWaterSplash(pond.x, pond.y, 12);
+      sound.playPickup();
+      const rod = FISHING_ROD_TIERS[Math.min(this.player.stats.fishingRodTierIndex || 0, FISHING_ROD_TIERS.length - 1)];
+      const fishReward = (1 + Math.floor(Math.random() * 2)) + (rod?.fishBonus || 0);
+      this.player.stats.fish += fishReward;
+      this.player.stats.fishCaught += fishReward;
+      this.emitQuestEvent('fish_caught', fishReward);
+      this.spawnPickup(this.player.x, this.player.y - 20, 'fish_drop', fishReward);
+      this.addFloatingText(`¡Pez Capturado! +${fishReward} 🐟`, this.player.x, this.player.y - 30, '#38bdf8');
+      this.addXp(18);
+    } else {
+      this.addFloatingText('¡Acércate al Estanque de Agua para pescar!', this.player.x, this.player.y - 25, '#94a3b8');
+    }
+  }
+
+  private checkMining() {
+    const power = calculateMiningPower(this.player.stats);
+    let hitAny = false;
+
+    for (let i = 0; i < this.world.oreVeins.length; i++) {
+      const vein = this.world.oreVeins[i];
+      if (vein.isMined) continue;
+
+      const dist = getDistance(this.player.x, this.player.y, vein.x, vein.y);
+      if (dist <= 65 + vein.data.radius) {
+        hitAny = true;
+        const res = vein.takeHit(power, this.particles);
+        this.addFloatingText(`-${power}`, vein.x, vein.y - 20, '#cbd5e1');
+        this.addCameraTrauma(0.18);
+
+        if (res.mined) {
+          this.player.stats.rocksMined++;
+          this.emitQuestEvent('ore_mined', 1);
+          const drops = getOreDrops(vein.data.type, this.player.stats.playerClass);
+          if (drops.stone > 0) {
+            this.player.stats.stone += drops.stone;
+            this.spawnPickup(vein.x, vein.y, 'stone_drop', drops.stone);
+          }
+          if (drops.iron && drops.iron > 0) {
+            this.player.stats.iron += drops.iron;
+            this.spawnPickup(vein.x + 10, vein.y, 'iron_drop', drops.iron);
+          }
+          if (drops.goldOre && drops.goldOre > 0) {
+            this.player.stats.goldOre += drops.goldOre;
+            this.spawnPickup(vein.x - 10, vein.y, 'gold_ore_drop', drops.goldOre);
+          }
+          if (drops.dreamEssence && drops.dreamEssence > 0) {
+            this.player.stats.dreamEssence += drops.dreamEssence;
+            this.spawnPickup(vein.x + 12, vein.y - 10, 'dream_essence', drops.dreamEssence);
+          }
+          if (drops.gold > 0) {
+            this.spawnPickup(vein.x, vein.y + 10, 'gold_coin', drops.gold);
+          }
+          if (drops.ruby) {
+            this.player.stats.gems.ruby++;
+            this.spawnPickup(vein.x + 12, vein.y - 12, 'gem_ruby', 1);
+          }
+          if (drops.sapphire) {
+            this.player.stats.gems.sapphire++;
+            this.spawnPickup(vein.x - 12, vein.y - 12, 'gem_sapphire', 1);
+          }
+          if (drops.emerald) {
+            this.player.stats.gems.emerald++;
+            this.spawnPickup(vein.x, vein.y - 15, 'gem_emerald', 1);
+          }
+          this.addXp(drops.xp);
+        }
+        break;
+      }
+    }
+
+    if (!hitAny) {
+      // Fallback check hitting enemies with pickaxe
+      this.checkMeleeHits(false);
+    }
+  }
+
+  private checkMeleeHits(isWhirlwind: boolean) {
+    // 1. Check hitting trees
+    const baseHit = calculatePlayerDamage(
+      this.player.stats.equippedSwordId,
+      this.player.stats,
+      isWhirlwind,
+      false
+    );
+
+    for (let i = 0; i < this.world.trees.length; i++) {
+      const tree = this.world.trees[i];
+      if (tree.isFelled) continue;
+
+      const dist = getDistance(this.player.x, this.player.y, tree.x, tree.y);
+      const reach = isWhirlwind ? 78 : 64;
+
+      if (dist <= reach) {
+        if (!isWhirlwind) {
+          const angleToTree = Math.atan2(tree.y - this.player.y, tree.x - this.player.x);
+          const diff = Math.abs(angleToTree - this.player.facingAngle);
+          if (diff > 1.3 && Math.abs(diff - Math.PI * 2) > 1.3) continue;
+        }
+
+        const res = tree.takeHit(baseHit.damage, this.particles);
+        this.addFloatingText(`-${baseHit.damage}`, tree.x, tree.y - 30, baseHit.isCrit ? '#f97316' : '#fde047', baseHit.isCrit);
+
+        if (res.felled) {
+          this.player.stats.treesFelled++;
+          this.player.stats.treesFelledSinceLastBoss++;
+          this.emitQuestEvent('tree_felled', 1);
+
+          const drops = getTreeDrops(tree.data.type, this.player.stats.axeTierIndex, this.player.stats.playerClass);
+          this.spawnPickup(tree.x, tree.y, 'wood_drop', drops.wood);
+          this.spawnPickup(tree.x + 12, tree.y, 'gold_coin', drops.gold);
+          this.addXp(drops.xp);
+
+          if (this.player.stats.treesFelledSinceLastBoss >= 50 && this.world.currentDungeonId === 'overworld') {
+            this.player.stats.treesFelledSinceLastBoss = 0;
+            this.spawnCursedTreantBoss(tree.x, tree.y);
+          }
+
+          if (Math.random() < 0.2) {
+            this.spawnPickup(tree.x - 12, tree.y, 'health_potion', 40);
+          }
+        }
+      }
+    }
+
+    // 2. Check hitting enemies
+    for (let i = 0; i < this.enemies.length; i++) {
+      const enemy = this.enemies[i];
+      if (enemy.isDead) continue;
+
+      const dist = getDistance(this.player.x, this.player.y, enemy.x, enemy.y);
+      const reach = (isWhirlwind ? 82 : 68) + enemy.config.size;
+
+      if (dist <= reach) {
+        if (!isWhirlwind) {
+          const angleToEnemy = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
+          const diff = Math.abs(angleToEnemy - this.player.facingAngle);
+          if (diff > 1.3 && Math.abs(diff - Math.PI * 2) > 1.3) continue;
+        }
+
+        const hit = calculatePlayerDamage(
+          this.player.stats.equippedSwordId,
+          this.player.stats,
+          isWhirlwind,
+          Boolean(enemy.config.isBoss || enemy.config.isMiniBoss)
+        );
+        const pDmg = hit.damage;
+        const isCrit = hit.isCrit;
+
+        this.hitstopTimer = 0.05;
+        this.addCameraTrauma(isCrit ? 0.35 : 0.2);
+
+        const kbAngle = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
+        enemy.vx = Math.cos(kbAngle) * (isWhirlwind ? 290 : 200);
+        enemy.vy = Math.sin(kbAngle) * (isWhirlwind ? 290 : 200);
+
+        const died = enemy.takeDamage(pDmg, this.particles);
+        this.addFloatingText(
+          isCrit ? `¡CRÍTICO! -${pDmg}` : `-${pDmg}`,
+          enemy.x,
+          enemy.y - 20,
+          isCrit ? '#fbbf24' : '#ffffff',
+          isCrit
+        );
+
+        // Legendary weapon lifesteal & elemental passives
+        if (hit.lifeStealHeal > 0) {
+          this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + hit.lifeStealHeal);
+          this.addFloatingText(`+${hit.lifeStealHeal} HP`, this.player.x, this.player.y - 18, '#4ade80');
+        }
+        if (hit.passiveEffect === 'magma_burst') {
+          this.particles.emitFire(enemy.x, enemy.y, 10);
+        } else if (hit.passiveEffect === 'frost_slow') {
+          this.particles.emitFrost(enemy.x, enemy.y, 8);
+        } else if (hit.passiveEffect === 'prism_echo') {
+          const echoDmg = Math.max(4, Math.round(pDmg * 0.25));
+          enemy.takeDamage(echoDmg, this.particles);
+          this.addFloatingText(`✦ -${echoDmg}`, enemy.x + 12, enemy.y - 32, '#f472b6');
+        }
+
+        if (died) {
+          this.handleEnemyKilled(enemy);
+        }
+      }
+    }
+  }
+
+  private handleEnemyKilled(enemy: Enemy) {
+    this.player.stats.enemiesDefeated++;
+    this.emitQuestEvent('enemy_killed', 1);
+
+    const el = enemy.config.elementTag;
+    if (el === 'lava') this.emitQuestEvent('element_lava', 1);
+    else if (el === 'fire') this.emitQuestEvent('element_fire', 1);
+    else if (el === 'ice') this.emitQuestEvent('element_ice', 1);
+    else if (el === 'infernal') this.emitQuestEvent('element_infernal', 1);
+    else if (el === 'imagination') this.emitQuestEvent('imagination_killed', 1);
+
+    const compBonus = getCompanionBonuses(this.player.stats);
+    const rewardMult = getDifficultyRewardMult(this.player.stats.difficulty);
+    this.addXp(Math.round(enemy.config.xpValue * rewardMult));
+    this.spawnEnemyLoot(enemy, rewardMult * (1 + compBonus.goldMult));
+
+    // Track active World Event enemy clear
+    if (this.eventEnemyIds.has(enemy.id) && this.activeWorldEvent && !this.activeWorldEvent.completed) {
+      this.eventEnemyIds.delete(enemy.id);
+      this.activeWorldEvent.enemiesRemaining = Math.max(0, this.activeWorldEvent.enemiesRemaining - 1);
+      if (this.activeWorldEvent.enemiesRemaining === 0) {
+        if (this.activeWorldEvent.kind === 'caravan' || this.activeWorldEvent.kind === 'duel') {
+          this.completeActiveWorldEvent();
+        } else {
+          this.callbacks.onWorldEventChange?.({ ...this.activeWorldEvent });
+          this.callbacks.onSecretMissionToast?.(`${this.activeWorldEvent.icon} ¡Zona despejada! Acércate y pulsa [N] para completar.`);
+        }
+      } else {
+        this.callbacks.onWorldEventChange?.({ ...this.activeWorldEvent });
+      }
+    }
+
+    if (enemy.config.isBoss || enemy.config.isMiniBoss) {
+      this.player.stats.bossesDefeated = (this.player.stats.bossesDefeated || 0) + 1;
+      const bossShards = enemy.config.isBoss ? 2 : 1;
+      this.player.stats.astralShards = (this.player.stats.astralShards || 0) + bossShards;
+      this.addFloatingText(`+${bossShards} Cristal Astral 🌟`, this.player.x, this.player.y - 72, '#e879f9', true);
+      this.emitQuestEvent('boss_killed', 1);
+      if (enemy.config.type === 'infernal_dragon') {
+        this.player.stats.infernalDragonsSlain = (this.player.stats.infernalDragonsSlain || 0) + 1;
+        this.addFloatingText('¡DRAGÓN INFERNAL ABATIDO!', this.player.x, this.player.y - 60, '#f97316', true);
+      }
+      if (this.world.currentDungeonId === 'lava') this.emitQuestEvent('boss_lava', 1);
+      else if (this.world.currentDungeonId === 'fire') this.emitQuestEvent('boss_fire', 1);
+      else if (this.world.currentDungeonId === 'ice') this.emitQuestEvent('boss_ice', 1);
+      else if (this.world.currentDungeonId === 'infernal') this.emitQuestEvent('boss_infernal', 1);
+
+      if (enemy.config.isBoss) {
+        if (this.world.currentDungeonId !== 'overworld') {
+          this.player.stats.dungeonsCleared[this.world.currentDungeonId] = true;
+        }
+        const profile = DIFFICULTY_PROFILES[this.player.stats.difficulty];
+        if (profile.bonusGemsOnBoss > 0) {
+          this.player.stats.gems.ruby += profile.bonusGemsOnBoss;
+          this.player.stats.gems.sapphire += profile.bonusGemsOnBoss;
+        }
+        if (enemy.config.type === 'lich_king') {
+          this.player.stats.dungeonsCleared.infernal = true;
+          sound.playVictory();
+          this.setGameState('victory');
+        } else {
+          this.addFloatingText(`¡${enemy.config.name} DERROTADO!`, this.player.x, this.player.y - 50, '#facc15');
+        }
+        this.activeBoss = null;
+        this.callbacks.onBossStatusUpdate(null);
+        this.saveCurrentGame();
+      }
+    }
+  }
+
+  private spawnCursedTreantBoss(x: number, y: number) {
+    sound.playBossRoar();
+    this.addFloatingText('¡EL BOSQUE VIVO HA DESPERTADO!', x, y - 50, '#ef4444');
+    const boss = new Enemy(Math.random(), x, y, {
+      type: 'cursed_treant',
+      name: 'Árbol Maldito del Bosque Vivo (MINI-JEFE)',
+      hp: 350,
+      maxHp: 350,
+      damage: 26,
+      speed: 60,
+      color: '#3b1d11',
+      size: 28,
+      xpValue: 300,
+      goldDrop: 220,
+      woodDrop: 80,
+      gemDrop: 'emerald',
+      essenceDrop: 6,
+      isBoss: true,
+      bossTitle: 'Venganza Ancestral de los Robles',
+      behavior: 'treant',
+      attackRange: 32,
+      attackCooldown: 2.8
+    });
+    this.enemies.push(boss);
+    this.activeBoss = boss;
+  }
+
+  private spawnEnemyLoot(enemy: Enemy, rewardMult = 1) {
+    if (enemy.config.goldDrop > 0) {
+      this.spawnPickup(enemy.x, enemy.y, 'gold_coin', Math.round(enemy.config.goldDrop * rewardMult));
+    }
+    if (enemy.config.woodDrop > 0) {
+      this.spawnPickup(enemy.x + 10, enemy.y, 'wood_drop', enemy.config.woodDrop);
+    }
+    if (enemy.config.stoneDrop) {
+      this.spawnPickup(enemy.x - 10, enemy.y, 'stone_drop', enemy.config.stoneDrop);
+    }
+    if (enemy.config.ironDrop) {
+      this.spawnPickup(enemy.x, enemy.y + 10, 'iron_drop', enemy.config.ironDrop);
+    }
+    if (enemy.config.essenceDrop) {
+      this.spawnPickup(enemy.x + 8, enemy.y + 8, 'magic_essence', enemy.config.essenceDrop);
+    }
+    if (enemy.config.dreamEssenceDrop) {
+      this.spawnPickup(enemy.x - 8, enemy.y + 8, 'dream_essence', enemy.config.dreamEssenceDrop);
+    }
+    if (enemy.config.gemDrop === 'ruby') {
+      this.spawnPickup(enemy.x - 8, enemy.y - 8, 'gem_ruby', 1);
+    } else if (enemy.config.gemDrop === 'sapphire') {
+      this.spawnPickup(enemy.x + 8, enemy.y - 8, 'gem_sapphire', 1);
+    } else if (enemy.config.gemDrop === 'emerald') {
+      this.spawnPickup(enemy.x, enemy.y - 12, 'gem_emerald', 1);
+    }
+
+    const rand = Math.random();
+    if (rand < 0.28) {
+      this.spawnPickup(enemy.x - 10, enemy.y, 'health_potion', 45);
+    } else if (rand < 0.45) {
+      this.spawnPickup(enemy.x, enemy.y + 10, 'mana_potion', 35);
+    } else if (rand < 0.58) {
+      this.spawnPickup(enemy.x + 8, enemy.y - 8, 'bark_shield', 30);
+    } else if (rand < 0.70) {
+      this.spawnPickup(enemy.x - 8, enemy.y + 8, 'wind_boots', 15);
+    }
+  }
+
+  public spawnPickup(x: number, y: number, type: PowerUpType, value: number) {
+    this.pickups.push({
+      id: Math.random(),
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 60,
+      vy: (Math.random() - 0.5) * 60,
+      type,
+      value,
+      duration: 35,
+      floatOffset: Math.random() * Math.PI * 2
+    });
+  }
+
+  public addFloatingText(text: string, x: number, y: number, color: string, isCrit?: boolean) {
+    this.floatingTexts.push({
+      id: Math.random(),
+      text,
+      x,
+      y,
+      color,
+      size: isCrit ? 16 : 13,
+      life: 0.85,
+      maxLife: 0.85,
+      isCrit
+    });
+  }
+
+  public addXp(amount: number) {
+    const comp = getCompanionBonuses(this.player.stats);
+    const boosted = Math.max(1, Math.round(amount * (1 + comp.xpMult)));
+    this.player.stats.xp += boosted;
+    this.addFloatingText(`+${boosted} XP`, this.player.x, this.player.y - 25, '#38bdf8');
+
+    let leveledUpCount = 0;
+    while (canLevelUp(this.player.stats.xp, this.player.stats.level)) {
+      const nextLv = this.player.stats.level + 1;
+      const milestone = getLevelMilestoneBonus(nextLv);
+      this.player.stats = applyLevelUp(this.player.stats);
+      leveledUpCount++;
+      this.emitQuestEvent('level_reached', this.player.stats.level, true);
+      if (milestone.isAscension) {
+        const tier = getAscensionTier(this.player.stats.level);
+        this.addFloatingText(`¡ASCENSIÓN: ${tier.name} (Nv.${this.player.stats.level})!`, this.player.x, this.player.y - 68, tier.color, true);
+        this.callbacks.onSecretMissionToast?.(`¡Ascensión alcanzada: ${tier.name}! +${milestone.gold} Oro, +${milestone.essence} Esencia`);
+      }
+    }
+    if (leveledUpCount > 0) {
+      sound.playLevelUp();
+      this.particles.emitLevelUp(this.player.x, this.player.y);
+      this.addFloatingText(
+        `¡NIVEL ${this.player.stats.level}! ${leveledUpCount > 1 ? `(+${leveledUpCount})` : ''}`,
+        this.player.x,
+        this.player.y - 46,
+        '#facc15'
+      );
+      this.saveCurrentGame();
+    }
+  }
+
+  public addCameraTrauma(amount: number) {
+    this.cameraTrauma = Math.min(1.0, this.cameraTrauma + amount);
+  }
+
+  public handlePlayerDeath() {
+    sound.playGameOver();
+    const penalty = calculateDeathPenalty(this.player.stats);
+    this.player.stats = penalty.newStats;
+
+    // Reset dungeon to overworld & restore overworld NPCs/props
+    const savedTime = this.world.dayTime;
+    this.world.initOverworld(this.openedChestIds);
+    this.world.dayTime = savedTime;
+    this.enemies = [];
+    this.activeBoss = null;
+    this.callbacks.onBossStatusUpdate(null);
+    this.callbacks.onFloorChange?.('overworld', 1);
+    this.callbacks.onInfernalStatusChange?.(null);
+
+    // Save game immediately before showing death modal
+    this.saveCurrentGame();
+
+    // Trigger Roguelite Fallen modal with penalty info
+    this.setGameState('fallen');
+    this.callbacks.onPlayerFallen({
+      lostGold: penalty.lostGold,
+      lostXp: penalty.lostXp,
+      respawnHp: penalty.respawnHp
+    });
+  }
+
+  public respawnAtForge() {
+    this.player.x = 12.5 * TILE_SIZE;
+    this.player.y = 13.7 * TILE_SIZE;
+    this.player.facingAngle = -Math.PI / 2;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.hurtTimer = 0;
+    this.setGameState('playing');
+    this.saveCurrentGame();
+  }
+
+  public start() {
+    this.setGameState('playing');
+    if (!this.isRunning) {
+      this.isRunning = true;
+      this.lastTime = performance.now();
+      this.loop();
+    }
+  }
+
+  public stop() {
+    this.isRunning = false;
+    window.removeEventListener('resize', this.resize);
+    if (this.boundKeyDown) window.removeEventListener('keydown', this.boundKeyDown);
+    if (this.boundKeyUp) window.removeEventListener('keyup', this.boundKeyUp);
+    if (this.boundBlur) window.removeEventListener('blur', this.boundBlur);
+    if (this.boundVisibility) document.removeEventListener('visibilitychange', this.boundVisibility);
+    if (this.boundPointerDown) this.scene3d.domElement.removeEventListener('pointerdown', this.boundPointerDown);
+    if (this.boundContextMenu) this.scene3d.domElement.removeEventListener('contextmenu', this.boundContextMenu);
+    this.scene3d.dispose();
+  }
+
+  public applySettings(next: GameSettings) {
+    this.settings = next;
+    this.scene3d.applyGraphicsQuality(next.graphicsQuality);
+    if (this.world.currentDungeonId === 'infernal_lands') {
+      this.refreshInfernalChunks(true);
+    }
+  }
+
+  public enterInfernalLandsNow() {
+    sound.playPortalEnter();
+    this.enemies = [];
+    this.activeBoss = null;
+    this.callbacks.onBossStatusUpdate(null);
+    this.world.enterInfernalLands(this.openedChestIds, this.player.stats.difficulty, this.settings.chunkRenderDistance);
+    this.player.x = INFERNAL_CHUNK_SIZE / 2;
+    this.player.y = INFERNAL_CHUNK_SIZE / 2;
+    this.portalCooldown = 1.4;
+    this.lastInfernalChunkKey = '';
+    this.refreshInfernalChunks(true);
+    this.callbacks.onFloorChange?.('infernal_lands', 1);
+    this.addFloatingText('Tierra de Lava Infernal', this.player.x, this.player.y - 36, '#fb923c');
+    this.saveCurrentGame();
+  }
+
+  public enterCastleInteriorNow(castleName = 'Palacio Imperial Shy Wu Zar') {
+    sound.playPortalEnter();
+    this.enemies = [];
+    this.activeBoss = null;
+    this.callbacks.onBossStatusUpdate(null);
+    this.callbacks.onInfernalStatusChange?.(null);
+    this.world.enterCastleInterior(castleName, this.openedChestIds);
+    this.player.x = 12.5 * TILE_SIZE;
+    this.player.y = 18.8 * TILE_SIZE;
+    this.portalCooldown = 1.3;
+    this.callbacks.onFloorChange?.('castle_interior', 1);
+    this.addFloatingText(`Entrando a ${castleName}`, this.player.x, this.player.y - 36, '#facc15');
+    this.callbacks.onSecretMissionToast?.(`¡Misión Secreta activada en ${castleName}! Busca el pasillo este y la Cripta (Nv. 100).`);
+    this.saveCurrentGame();
+  }
+
+  public enterHouseInteriorNow(houseProp: ShyProp) {
+    sound.playPortalEnter();
+    this.enemies = [];
+    this.activeBoss = null;
+    this.callbacks.onBossStatusUpdate(null);
+    this.callbacks.onInfernalStatusChange?.(null);
+    this.world.enterHouseInterior(houseProp, this.openedChestIds);
+    if (!this.player.stats.visitedHouseIds.includes(houseProp.id)) {
+      this.player.stats.visitedHouseIds.push(houseProp.id);
+    }
+    this.player.x = 8 * TILE_SIZE;
+    this.player.y = 12.2 * TILE_SIZE;
+    this.player.facingAngle = -Math.PI / 2;
+    this.portalCooldown = 1.1;
+    this.callbacks.onFloorChange?.('house_interior', 1);
+    this.addFloatingText(`Entrando: ${houseProp.label || 'Casa'}`, this.player.x, this.player.y - 34, '#fbbf24');
+    this.saveCurrentGame();
+  }
+
+  public exitHouseInteriorNow() {
+    sound.playPortalEnter();
+    const savedTime = this.world.dayTime;
+    const ret = this.world.savedOverworldReturnPos || { x: 600, y: 600 };
+    this.world.initOverworld(this.openedChestIds);
+    this.world.dayTime = savedTime;
+    this.enemies = [];
+    this.activeBoss = null;
+    this.portalCooldown = 1.1;
+    this.player.x = ret.x;
+    this.player.y = ret.y;
+    this.player.facingAngle = Math.PI / 2;
+    this.lastShyChunkKey = '';
+    this.world.ensureShyChunksAround(ret.x, ret.y, this.player.stats.difficulty, 1);
+    this.callbacks.onBossStatusUpdate(null);
+    this.callbacks.onFloorChange?.('overworld', 1);
+    this.callbacks.onInfernalStatusChange?.(null);
+    this.addFloatingText('Saliendo al Exterior', this.player.x, this.player.y - 30, '#4ade80');
+    this.saveCurrentGame();
+  }
+
+  public enterCosmicVoidNow(): boolean {
+    const status = getCosmicVoidStatus(this.player.stats.level);
+    if (!status.unlocked) {
+      this.addFloatingText(`Vacío Cósmico sellado · Requiere Nivel ${COSMIC_VOID_REQUIRED_LEVEL}`, this.player.x, this.player.y - 42, '#c084fc');
+      this.callbacks.onSecretMissionToast?.(`Vacío Cósmico bloqueado: necesitas Nivel ${COSMIC_VOID_REQUIRED_LEVEL} (actual: ${this.player.stats.level}).`);
+      return false;
+    }
+    sound.playPortalEnter();
+    const room = this.world.enterCosmicVoid(this.player.stats.difficulty, this.openedChestIds);
+    this.player.x = 12.5 * TILE_SIZE;
+    this.player.y = 18.5 * TILE_SIZE;
+    this.portalCooldown = 1.4;
+    this.spawnDungeonEnemies(room);
+    this.callbacks.onFloorChange?.('cosmic_void', 1);
+    this.addFloatingText('¡Entrando al Vacío Cósmico!', this.player.x, this.player.y - 42, '#e879f9', true);
+    this.saveCurrentGame();
+    return true;
+  }
+
+  public teleportToContinentLocation(x: number, y: number, label: string, realm?: DungeonId) {
+    if (realm === 'castle_interior') {
+      this.enterCastleInteriorNow(label);
+      return;
+    }
+    if (realm === 'cosmic_void') {
+      this.enterCosmicVoidNow();
+      return;
+    }
+    if (realm === 'infernal_lands') {
+      this.enterInfernalLandsNow();
+      return;
+    }
+    if (this.world.currentDungeonId !== 'overworld') {
+      this.world.initOverworld(this.openedChestIds);
+      this.enemies = [];
+      this.activeBoss = null;
+      this.callbacks.onBossStatusUpdate(null);
+      this.callbacks.onInfernalStatusChange?.(null);
+      this.callbacks.onFloorChange?.('overworld', 1);
+    }
+    this.player.x = x;
+    this.player.y = y;
+    this.lastShyChunkKey = '';
+    this.world.ensureShyChunksAround(x, y, this.player.stats.difficulty, 1);
+    this.addFloatingText(`Viaje rápido: ${label}`, x, y - 36, '#4ade80');
+    this.saveCurrentGame();
+  }
+
+  private refreshInfernalChunks(force = false) {
+    if (this.world.currentDungeonId !== 'infernal_lands') return;
+    const { cx, cy } = worldToChunkCoords(this.player.x, this.player.y);
+    const key = `${cx},${cy}`;
+    if (!force && key === this.lastInfernalChunkKey) return;
+    this.lastInfernalChunkKey = key;
+
+    const newlyLoaded = this.world.ensureInfernalChunksAround(
+      this.player.x,
+      this.player.y,
+      this.openedChestIds,
+      this.player.stats.difficulty,
+      this.settings.chunkRenderDistance
+    );
+
+    // Spawn chunk monsters/dragons once per chunk while keeping entity count healthy
+    for (const ch of newlyLoaded) {
+      if (!this.world.infernalSpawnedEnemyChunks.has(ch.key)) {
+        this.world.infernalSpawnedEnemyChunks.add(ch.key);
+        for (const sp of ch.enemySpawns) {
+          if (this.enemies.length >= 28 && !sp.config.isBoss) continue;
+          const enemy = new Enemy(Math.random(), sp.x, sp.y, sp.config);
+          this.enemies.push(enemy);
+          if (sp.config.isBoss && !this.activeBoss) {
+            this.activeBoss = enemy;
+          }
+        }
+      }
+    }
+
+    // Track discovery stats for Profile & objectives
+    const curr = this.world.getInfernalChunkAt(this.player.x, this.player.y);
+    if (curr) {
+      if (!this.player.stats.discoveredChunkKeys.includes(curr.key)) {
+        this.player.stats.discoveredChunkKeys.push(curr.key);
+        this.player.stats.infernalChunksExplored = this.player.stats.discoveredChunkKeys.length;
+        this.addXp(20);
+      }
+      if (curr.hasLandmark && curr.landmarkName && !this.player.stats.discoveredLandmarks.includes(curr.key)) {
+        this.player.stats.discoveredLandmarks.push(curr.key);
+        this.player.stats.infernalLandmarksFound = this.player.stats.discoveredLandmarks.length;
+        this.addFloatingText(`¡Descubierto: ${curr.landmarkName}!`, this.player.x, this.player.y - 68, '#facc15', true);
+        this.callbacks.onQuestCompleteToast?.(`Descubierto: ${curr.landmarkName}`);
+        this.addXp(65);
+      }
+      this.callbacks.onInfernalStatusChange?.({
+        biome: curr.biome,
+        loadedChunks: this.world.loadedInfernalChunks.size,
+        cx,
+        cy,
+      });
+    }
+  }
+
+  private loop = () => {
+    if (!this.isRunning) return;
+    const now = performance.now();
+    const minFrameMs = this.settings.fpsLimit > 0 ? 1000 / this.settings.fpsLimit : 0;
+
+    if (minFrameMs > 0 && now - this.lastRenderTime < minFrameMs - 1.5 && !this.scene3d.isSoftware) {
+      this.scene3d.scheduleNextFrame(this.loop);
+      return;
+    }
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.lastRenderTime = now;
+    this.lastDt = dt;
+
+    // Optional live FPS counter telemetry
+    this.fpsAccumTime += dt;
+    this.fpsFrames++;
+    if (this.fpsAccumTime >= 0.5) {
+      const fps = Math.round(this.fpsFrames / this.fpsAccumTime);
+      this.callbacks.onFpsUpdate?.(fps);
+      this.fpsAccumTime = 0;
+      this.fpsFrames = 0;
+    }
+
+    if (this.state === 'playing' && !this.isModalOpen) {
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer -= dt;
+      } else {
+        this.updateSimulation(dt);
+      }
+    }
+
+    this.render();
+    this.scene3d.scheduleNextFrame(this.loop);
+  };
+
+  private updateSimulation(dt: number) {
+    // 1. Calculate Player Movement Inputs (WASD + Virtual Joystick)
+    let moveX = this.joystickX;
+    let moveY = this.joystickY;
+
+    if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) moveX -= 1;
+    if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) moveX += 1;
+    if (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp')) moveY -= 1;
+    if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) moveY += 1;
+
+    const isSlippery = this.world.currentDungeonRoom?.isSlippery ?? false;
+    this.player.update(dt, moveX, moveY, isSlippery);
+
+    // Flush buffered attack immediately on ready frame for zero-latency combat!
+    if (this.player.attackBufferTimer > 0 && this.player.attackCooldownTimer <= 0) {
+      this.triggerAttack();
+    }
+
+    // Collision with world boundaries (overworld Shy Wu Zar 50x50km & infernal_lands are open-world chunk-streamed!)
+    if (this.world.currentDungeonId === 'overworld') {
+      const shyLimit = 50 * SHY_CHUNK_SIZE - 120;
+      this.player.x = clamp(this.player.x, -shyLimit, shyLimit);
+      this.player.y = clamp(this.player.y, -shyLimit, shyLimit);
+      const sc = worldToShyChunk(this.player.x, this.player.y);
+      const sKey = `${sc.cx},${sc.cy}`;
+      if (sKey !== this.lastShyChunkKey) {
+        this.lastShyChunkKey = sKey;
+        this.world.ensureShyChunksAround(this.player.x, this.player.y, this.player.stats.difficulty, 1);
+      }
+    } else if (this.world.currentDungeonId !== 'infernal_lands') {
+      const boundW = this.world.currentDungeonRoom?.width ?? 800;
+      const boundH = this.world.currentDungeonRoom?.height ?? 800;
+      this.player.x = clamp(this.player.x, 42, boundW - 42);
+      this.player.y = clamp(this.player.y, 42, boundH - 42);
+    }
+
+    // Solid push-out collisions with 3D trees, houses, stalls, castle gates, ore veins, and central campfire
+    if (this.world.currentDungeonId === 'overworld') {
+      const fx = 12.5 * TILE_SIZE;
+      const fy = 12.5 * TILE_SIZE;
+      const fdx = this.player.x - fx;
+      const fdy = this.player.y - fy;
+      const fDist = Math.hypot(fdx, fdy);
+      if (fDist > 0.001 && fDist < 28) {
+        this.player.x = fx + (fdx / fDist) * 28;
+        this.player.y = fy + (fdy / fDist) * 28;
+      }
+
+      for (const tree of this.world.trees) {
+        if (tree.isFelled) continue;
+        const dx = this.player.x - tree.x;
+        const dy = this.player.y - tree.y;
+        const d = Math.hypot(dx, dy);
+        const minD = 24;
+        if (d > 0.001 && d < minD) {
+          this.player.x = tree.x + (dx / d) * minD;
+          this.player.y = tree.y + (dy / d) * minD;
+        }
+      }
+
+      // Solid Chunk Prop Collisions (Houses, Castles, Market Stalls, Altars, Wells, Trees, Rocks)
+      for (const ch of this.world.loadedShyChunks.values()) {
+        for (const prop of ch.props) {
+          if (prop.halfW && prop.halfD) {
+            const hw = prop.halfW + 12;
+            const hd = prop.halfD + 12;
+            const dx = this.player.x - prop.x;
+            const dy = this.player.y - prop.y;
+            if (Math.abs(dx) < hw && Math.abs(dy) < hd) {
+              const overlapX = hw - Math.abs(dx);
+              const overlapY = hd - Math.abs(dy);
+              if (overlapX < overlapY) {
+                this.player.x += dx >= 0 ? overlapX : -overlapX;
+              } else {
+                this.player.y += dy >= 0 ? overlapY : -overlapY;
+              }
+            }
+          } else if (prop.collisionRadius > 0) {
+            const dx = this.player.x - prop.x;
+            const dy = this.player.y - prop.y;
+            const d = Math.hypot(dx, dy);
+            const minD = prop.collisionRadius + 12;
+            if (d > 0.001 && d < minD) {
+              this.player.x = prop.x + (dx / d) * minD;
+              this.player.y = prop.y + (dy / d) * minD;
+            }
+          }
+        }
+      }
+    }
+
+    for (const vein of this.world.oreVeins) {
+      if (vein.isMined) continue;
+      const dx = this.player.x - vein.x;
+      const dy = this.player.y - vein.y;
+      const d = Math.hypot(dx, dy);
+      const minD = vein.data.radius + 14;
+      if (d > 0.001 && d < minD) {
+        this.player.x = vein.x + (dx / d) * minD;
+        this.player.y = vein.y + (dy / d) * minD;
+      }
+    }
+
+    this.world.update(dt);
+    if (this.portalCooldown > 0) this.portalCooldown -= dt;
+
+    // Track nearby NPC & universal contextual interactable prompt for HUD
+    const nearbyNpc = this.getNearbyNpc();
+    const nextNpcId = nearbyNpc?.id ?? null;
+    if (nextNpcId !== this.lastNearbyNpcId) {
+      this.lastNearbyNpcId = nextNpcId;
+      this.callbacks.onNearbyNpcChange?.(nearbyNpc);
+    }
+
+    const interactable = this.getNearbyInteractable();
+    const interactKey = interactable ? `${interactable.kind}:${interactable.id}:${interactable.label}` : '';
+    if (interactKey !== this.lastInteractKey) {
+      this.lastInteractKey = interactKey;
+      this.callbacks.onNearbyInteractableChange?.(interactable);
+    }
+
+    // Check Portals, Mine Entrance & Random World Events
+    if (this.world.currentDungeonId === 'overworld') {
+      // Check Mine Entrance -> Subterranean Floor 1
+      if (this.portalCooldown <= 0) {
+        const distToMine = getDistance(this.player.x, this.player.y, this.world.mineEntrance.x, this.world.mineEntrance.y);
+        if (distToMine < 34) {
+          sound.playPortalEnter();
+          const room = this.world.enterDungeon('subterranean', this.openedChestIds, 1, this.player.stats.difficulty);
+          if (room) {
+            this.portalCooldown = 1.1;
+            this.player.x = 11 * TILE_SIZE;
+            this.player.y = 18.5 * TILE_SIZE;
+            this.spawnDungeonEnemies(room);
+            this.callbacks.onFloorChange?.('subterranean', 1);
+            this.addFloatingText('Descendiendo a la Mina · Escalón 1/5', this.player.x, this.player.y - 30, '#38bdf8');
+            return;
+          }
+        }
+
+        // Check Corner Dungeons + Imagination Realm + Infernal Lands (Open Chunk World)
+        for (let i = 0; i < this.world.portals.length; i++) {
+          const portal = this.world.portals[i];
+          if (getDistance(this.player.x, this.player.y, portal.x, portal.y) < 34) {
+            if (portal.id === 'infernal_lands') {
+              this.enterInfernalLandsNow();
+              return;
+            }
+            sound.playPortalEnter();
+            const room = this.world.enterDungeon(portal.id, this.openedChestIds, 1, this.player.stats.difficulty);
+            if (room) {
+              this.portalCooldown = 1.1;
+              this.player.x = portal.targetX;
+              this.player.y = portal.targetY;
+              this.spawnDungeonEnemies(room);
+              if (portal.id === 'imagination') {
+                this.player.stats.imaginationVisited = true;
+                this.emitQuestEvent('imagination_visited', 1);
+              }
+              this.callbacks.onFloorChange?.(portal.id, 1);
+              this.callbacks.onInfernalStatusChange?.(null);
+              this.addFloatingText(`Entrando a ${portal.name}`, this.player.x, this.player.y - 30, portal.color);
+              return;
+            }
+            break;
+          }
+        }
+      }
+
+      // World Event Lifecycle (Rescues, Astral Meteors, Caravans, Master Duels)
+      if (this.activeWorldEvent) {
+        if (Date.now() > this.activeWorldEvent.expiresAt) {
+          this.activeWorldEvent = null;
+          this.eventEnemyIds.clear();
+          this.eventSpawnTimer = 28;
+          this.callbacks.onWorldEventChange?.(null);
+        }
+      } else {
+        this.eventSpawnTimer -= dt;
+        if (this.eventSpawnTimer <= 0) {
+          this.triggerRandomEventNow();
+        }
+      }
+
+      this.overworldSpawnTimer += dt;
+      const spawnInterval = this.world.isNight ? 5 : 12;
+      if (this.overworldSpawnTimer >= spawnInterval && this.enemies.length < 9) {
+        this.overworldSpawnTimer = 0;
+        this.spawnOverworldEnemy();
+      }
+    } else if (this.world.currentDungeonId === 'infernal_lands') {
+      // Stream Minecraft-style chunks around player
+      this.refreshInfernalChunks(false);
+
+      // Return portal to Emerald Forest
+      const ex = this.world.infernalExitPortal;
+      if (this.portalCooldown <= 0 && getDistance(this.player.x, this.player.y, ex.x, ex.y) < 38) {
+        sound.playPortalEnter();
+        const savedTime = this.world.dayTime;
+        this.world.initOverworld(this.openedChestIds);
+        this.world.dayTime = savedTime;
+        this.enemies = [];
+        this.activeBoss = null;
+        this.portalCooldown = 1.3;
+        this.callbacks.onBossStatusUpdate(null);
+        this.callbacks.onInfernalStatusChange?.(null);
+        this.callbacks.onFloorChange?.('overworld', 1);
+        const pInfo = this.world.portals.find((p) => p.id === 'infernal_lands');
+        this.player.x = (pInfo?.x ?? 600);
+        this.player.y = (pInfo?.y ?? 900) - 52;
+        this.addFloatingText('Regresando al Bosque Esmeralda', this.player.x, this.player.y - 30, '#4ade80');
+        this.saveCurrentGame();
+        return;
+      }
+
+      // Check chunk structure collisions & magma hazards
+      const currChunk = this.world.getInfernalChunkAt(this.player.x, this.player.y);
+      if (currChunk) {
+        for (const st of currChunk.structures) {
+          const dx = this.player.x - st.x;
+          const dy = this.player.y - st.y;
+          const d = Math.hypot(dx, dy);
+          const minD = st.collisionRadius + 14;
+          if (d > 0.001 && d < minD) {
+            this.player.x = st.x + (dx / d) * minD;
+            this.player.y = st.y + (dy / d) * minD;
+          }
+        }
+        for (const h of currChunk.hazards) {
+          if (
+            this.player.x >= h.x &&
+            this.player.x <= h.x + h.width &&
+            this.player.y >= h.y &&
+            this.player.y <= h.y + h.height
+          ) {
+            const dmg = calculateHazardDamage(h.type, this.player.stats);
+            if (dmg > 0 && this.player.hurtTimer <= 0) {
+              this.player.takeDamage(dmg);
+              this.addFloatingText(`-${dmg}`, this.player.x, this.player.y - 20, '#ef4444');
+              this.addCameraTrauma(0.2);
+            }
+          }
+        }
+      }
+      // Track closest dragon boss if alive
+      const dragon = this.enemies.find((e) => !e.isDead && e.config.isBoss && getDistance(this.player.x, this.player.y, e.x, e.y) < 520) || null;
+      this.activeBoss = dragon;
+    } else if (this.world.currentDungeonRoom) {
+      const room = this.world.currentDungeonRoom;
+      const exit = room.exitPortal;
+      if (this.portalCooldown <= 0 && exit && getDistance(this.player.x, this.player.y, exit.x, exit.y) < 34) {
+        if (this.world.currentDungeonId === 'house_interior') {
+          this.exitHouseInteriorNow();
+          return;
+        }
+        sound.playPortalEnter();
+        const prevDungeon = this.world.currentDungeonId;
+        const savedTime = this.world.dayTime;
+        this.world.initOverworld(this.openedChestIds);
+        this.world.dayTime = savedTime;
+        this.enemies = [];
+        this.activeBoss = null;
+        this.portalCooldown = 1.2;
+        this.callbacks.onBossStatusUpdate(null);
+        this.callbacks.onFloorChange?.('overworld', 1);
+        this.callbacks.onInfernalStatusChange?.(null);
+
+        if (prevDungeon === 'subterranean') {
+          this.player.x = this.world.mineEntrance.x;
+          this.player.y = this.world.mineEntrance.y + 44;
+        } else {
+          const pInfo = this.world.portals.find((p) => p.id === prevDungeon);
+          this.player.x = (pInfo?.x ?? 600) + 42;
+          this.player.y = (pInfo?.y ?? 600) + 42;
+        }
+        this.addFloatingText('Regresando al Bosque', this.player.x, this.player.y - 30, '#4ade80');
+        this.saveCurrentGame();
+        return;
+      }
+
+      // Cozy hearth gentle warmth heal inside house interiors
+      if (this.world.currentDungeonId === 'house_interior') {
+        this.houseHealTimer += dt;
+        if (this.houseHealTimer >= 0.85 && this.player.y < 5.5 * TILE_SIZE) {
+          this.houseHealTimer = 0;
+          if (this.player.stats.hp < this.player.stats.maxHp || this.player.stats.mp < this.player.stats.maxMp) {
+            this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + 8);
+            this.player.stats.mp = Math.min(this.player.stats.maxMp, this.player.stats.mp + 6);
+            this.particles.emitHeal(this.player.x, this.player.y);
+          }
+        }
+      }
+
+      // Secret room detection inside Castle Interior
+      if (this.world.currentDungeonId === 'castle_interior' && !this.castleSecretFound && this.player.x > 18 * TILE_SIZE) {
+        this.castleSecretFound = true;
+        this.addFloatingText('¡Escondite Secreto Descubierto!', this.player.x, this.player.y - 44, '#facc15', true);
+        this.callbacks.onSecretMissionToast?.('¡Has descubierto el Tesoro Secreto del Palacio Imperial!');
+        this.addXp(160);
+      }
+
+      // Check Descending Staircase (Castle crypt -> Cosmic Void Lv.100 OR 5-floor dungeon descent!)
+      const stairs = room.staircaseDown;
+      if (this.portalCooldown <= 0 && stairs && getDistance(this.player.x, this.player.y, stairs.x, stairs.y) < 42) {
+        if (this.world.currentDungeonId === 'castle_interior') {
+          this.portalCooldown = 1.6;
+          this.enterCosmicVoidNow();
+          return;
+        }
+        sound.playPortalEnter();
+        const prevId = this.world.currentDungeonId;
+        const prevFloor = this.world.currentFloor;
+        this.player.stats.floorsCleared++;
+        this.emitQuestEvent('floor_cleared', 1);
+        if (prevId === 'lava') this.emitQuestEvent('floor_lava', 1);
+        else if (prevId === 'fire') this.emitQuestEvent('floor_fire', 1);
+        else if (prevId === 'ice') this.emitQuestEvent('floor_ice', 1);
+        else if (prevId === 'infernal') this.emitQuestEvent('floor_infernal', 1);
+
+        const nextId: DungeonId = stairs.leadsToSubterraneanBoss ? 'infernal' : prevId;
+        const nextFloor = stairs.leadsToSubterraneanBoss ? 5 : Math.min(5, prevFloor + 1);
+        const nextRoom = this.world.enterDungeon(nextId, this.openedChestIds, nextFloor, this.player.stats.difficulty);
+        if (nextRoom) {
+          this.portalCooldown = 1.4;
+          this.player.x = 11 * TILE_SIZE;
+          this.player.y = 18.5 * TILE_SIZE;
+          this.spawnDungeonEnemies(nextRoom);
+          this.callbacks.onFloorChange?.(nextId, nextFloor);
+          this.addFloatingText(
+            stairs.leadsToSubterraneanBoss ? '¡Cámara del Jefe Final: Rey Liche!' : `Escalón ${nextFloor}/5`,
+            this.player.x,
+            this.player.y - 34,
+            nextRoom.accentColor
+          );
+          this.saveCurrentGame();
+          return;
+        }
+      }
+
+      // Check Hazards
+      const hazards = room.hazards || [];
+      for (let i = 0; i < hazards.length; i++) {
+        const h = hazards[i];
+        if (
+          this.player.x >= h.x &&
+          this.player.x <= h.x + h.width &&
+          this.player.y >= h.y &&
+          this.player.y <= h.y + h.height
+        ) {
+          const dmg = calculateHazardDamage(h.type, this.player.stats);
+          if (dmg > 0 && this.player.hurtTimer <= 0) {
+            this.player.takeDamage(dmg);
+            this.addFloatingText(`-${dmg}`, this.player.x, this.player.y - 20, '#ef4444');
+            this.addCameraTrauma(0.2);
+          }
+        }
+      }
+    }
+
+    // Update Enemies
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const enemy = this.enemies[i];
+      enemy.update(
+        dt, 
+        this.player.x, 
+        this.player.y, 
+        this.particles, 
+        (p) => this.projectiles.push(p),
+        (minionConfig, mx, my) => {
+          this.enemies.push(new Enemy(Math.random(), mx, my, minionConfig));
+        }
+      );
+
+      if (!enemy.isDead && !enemy.config.isPassiveAnimal) {
+        const inCamp = this.world.currentDungeonId === 'overworld' && getDistance(this.player.x, this.player.y, 600, 600) < 85;
+        const distToPlayer = getDistance(this.player.x, this.player.y, enemy.x, enemy.y);
+        if (distToPlayer < this.player.radius + enemy.config.size && !inCamp) {
+          if (this.player.hurtTimer <= 0) {
+            this.player.takeDamage(enemy.config.damage);
+            this.addFloatingText(`-${enemy.config.damage}`, this.player.x, this.player.y - 20, '#ef4444');
+            this.addCameraTrauma(0.25);
+            const kbAngle = Math.atan2(this.player.y - enemy.y, this.player.x - enemy.x);
+            this.player.vx = Math.cos(kbAngle) * 200;
+            this.player.vy = Math.sin(kbAngle) * 200;
+
+            if (enemy.config.type === 'zombie') {
+              this.player.stats.poisonTimer = 4.0;
+              this.addFloatingText('¡Envenenado! ☠️', this.player.x, this.player.y - 35, '#22c55e');
+            }
+            if (enemy.config.type === 'witch') {
+              this.player.stats.curseTimer = 5.0;
+              this.addFloatingText('¡Maldición de Bruja! 🔮', this.player.x, this.player.y - 35, '#a855f7');
+            }
+          }
+        }
+      }
+
+      // Push enemies out of solid houses/castle gates in overworld
+      if (!enemy.isDead && this.world.currentDungeonId === 'overworld') {
+        for (const ch of this.world.loadedShyChunks.values()) {
+          for (const prop of ch.props) {
+            if (prop.halfW && prop.halfD) {
+              const hw = prop.halfW + enemy.config.size;
+              const hd = prop.halfD + enemy.config.size;
+              const dx = enemy.x - prop.x;
+              const dy = enemy.y - prop.y;
+              if (Math.abs(dx) < hw && Math.abs(dy) < hd) {
+                const ox = hw - Math.abs(dx);
+                const oy = hd - Math.abs(dy);
+                if (ox < oy) enemy.x += dx >= 0 ? ox : -ox;
+                else enemy.y += dy >= 0 ? oy : -oy;
+              }
+            }
+          }
+        }
+      }
+
+      if (enemy.isDead && enemy.deathTimer > 0.45) {
+        this.enemies.splice(i, 1);
+      }
+    }
+
+    // Update Boss Status Bar
+    if (this.activeBoss && !this.activeBoss.isDead) {
+      this.callbacks.onBossStatusUpdate({
+        name: this.activeBoss.config.name,
+        title: this.activeBoss.config.bossTitle || 'Jefe de Mazmorra',
+        hp: this.activeBoss.hp,
+        maxHp: this.activeBoss.config.maxHp,
+        phase: this.activeBoss.phase,
+        floor: this.world.currentFloor,
+        difficulty: this.player.stats.difficulty,
+      });
+    } else if (this.activeBoss && this.activeBoss.isDead) {
+      this.activeBoss = null;
+      this.callbacks.onBossStatusUpdate(null);
+    }
+
+    // Update Projectiles
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+
+      if (p.fromPlayer) {
+        for (let eIdx = 0; eIdx < this.enemies.length; eIdx++) {
+          const enemy = this.enemies[eIdx];
+          if (!enemy.isDead && getDistance(p.x, p.y, enemy.x, enemy.y) < enemy.config.size + p.radius) {
+            const died = enemy.takeDamage(p.damage, this.particles);
+            this.addFloatingText(`¡MAGIA! -${p.damage}`, enemy.x, enemy.y - 25, '#38bdf8', true);
+            this.particles.emitFrost(enemy.x, enemy.y, 14);
+            if (died) this.handleEnemyKilled(enemy);
+            p.life = 0;
+            break;
+          }
+        }
+      } else {
+        // Enemy projectile hitting player
+        if (getDistance(p.x, p.y, this.player.x, this.player.y) < this.player.radius + p.radius) {
+          this.player.takeDamage(p.damage);
+          this.addFloatingText(`-${p.damage}`, this.player.x, this.player.y - 20, p.color);
+          this.addCameraTrauma(0.2);
+
+          // Web projectile slows player
+          if (p.isWeb) {
+            this.player.stats.speedBuffTimer = -2.5; // slow
+            this.addFloatingText('¡Telaraña Ralentizadora! 🕸️', this.player.x, this.player.y - 35, '#ffffff');
+          }
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (p.life <= 0) {
+        this.projectiles.splice(i, 1);
+      }
+    }
+
+    // Pickups and Pet Vacuum attraction
+    const petActive = this.player.stats.activePet !== null;
+    const vacuumRadius = petActive ? 160 : 42;
+
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const item = this.pickups[i];
+      item.x += item.vx * dt;
+      item.y += item.vy * dt;
+      item.vx *= 0.92;
+      item.vy *= 0.92;
+      item.duration -= dt;
+      item.floatOffset += dt * 3;
+
+      const distToPlayer = getDistance(this.player.x, this.player.y, item.x, item.y);
+      if (distToPlayer < vacuumRadius) {
+        // Magnetic pull towards player/pet
+        const pullAngle = Math.atan2(this.player.y - item.y, this.player.x - item.x);
+        item.vx += Math.cos(pullAngle) * 380 * dt;
+        item.vy += Math.sin(pullAngle) * 380 * dt;
+      }
+
+      if (distToPlayer < 28) {
+        sound.playPickup();
+        this.applyPickup(item);
+        this.pickups.splice(i, 1);
+        continue;
+      }
+
+      if (item.duration <= 0) {
+        this.pickups.splice(i, 1);
+      }
+    }
+
+    // Check Chest Proximity (Auto-open)
+    for (const c of this.world.chests) {
+      if (!c.isOpen && getDistance(this.player.x, this.player.y, c.x, c.y) < 38) {
+        const opened = c.open();
+        if (opened) {
+          this.openedChestIds.push(c.data.id);
+          this.player.stats.chestsOpened++;
+          this.emitQuestEvent('chest_opened', 1);
+          this.applyChestLoot(c.data.lootTable);
+          this.particles.emitLevelUp(c.x, c.y);
+        }
+      }
+    }
+
+    // Floating text update
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const ft = this.floatingTexts[i];
+      ft.life -= dt;
+      ft.y -= dt * 35;
+      if (ft.life <= 0) {
+        this.floatingTexts.splice(i, 1);
+      }
+    }
+
+    // Particle pool update
+    this.particles.update(dt);
+
+    // Camera follow with trauma shake
+    this.updateCamera(dt);
+
+    // Roguelite Death check
+    if (this.player.stats.hp <= 0) {
+      this.handlePlayerDeath();
+    }
+
+    // Periodic UI and Autosave updates
+    this.uiUpdateTimer += dt;
+    if (this.uiUpdateTimer >= 0.1) {
+      this.uiUpdateTimer = 0;
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    }
+
+    this.autoSaveTimer += dt;
+    if (this.autoSaveTimer >= 20) {
+      this.autoSaveTimer = 0;
+      this.saveCurrentGame();
+    }
+  }
+
+  private applyPickup(item: PickupItem) {
+    switch (item.type) {
+      case 'gold_coin':
+        this.player.stats.gold += item.value;
+        this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + item.value;
+        this.emitQuestEvent('gold_earned', item.value);
+        this.addFloatingText(`+${item.value} Oro 🪙`, this.player.x, this.player.y - 25, '#facc15');
+        break;
+      case 'wood_drop':
+        this.player.stats.wood += item.value;
+        this.addFloatingText(`+${item.value} Madera 🪵`, this.player.x, this.player.y - 25, '#d97706');
+        break;
+      case 'stone_drop':
+        this.player.stats.stone += item.value;
+        this.addFloatingText(`+${item.value} Piedra 🪨`, this.player.x, this.player.y - 25, '#94a3b8');
+        break;
+      case 'iron_drop':
+        this.player.stats.iron += item.value;
+        this.addFloatingText(`+${item.value} Hierro 🔩`, this.player.x, this.player.y - 25, '#cbd5e1');
+        break;
+      case 'gold_ore_drop':
+        this.player.stats.goldOre += item.value;
+        this.addFloatingText(`+${item.value} Mineral de Oro 🌟`, this.player.x, this.player.y - 25, '#facc15');
+        break;
+      case 'gem_ruby':
+        this.player.stats.gems.ruby += item.value;
+        this.addFloatingText(`+${item.value} Rubí 💎`, this.player.x, this.player.y - 25, '#fb7185');
+        break;
+      case 'gem_sapphire':
+        this.player.stats.gems.sapphire += item.value;
+        this.addFloatingText(`+${item.value} Zafiro 💎`, this.player.x, this.player.y - 25, '#60a5fa');
+        break;
+      case 'gem_emerald':
+        this.player.stats.gems.emerald += item.value;
+        this.addFloatingText(`+${item.value} Esmeralda 💎`, this.player.x, this.player.y - 25, '#4ade80');
+        break;
+      case 'magic_essence':
+        this.player.stats.magicEssence += item.value;
+        this.addFloatingText(`+${item.value} Esencia Mágica ✨`, this.player.x, this.player.y - 25, '#c084fc');
+        break;
+      case 'dream_essence':
+        this.player.stats.dreamEssence += item.value;
+        this.addFloatingText(`+${item.value} Esencia de Sueños 🌸`, this.player.x, this.player.y - 25, '#f472b6');
+        break;
+      case 'fish_drop':
+        this.player.stats.fish += item.value;
+        this.addFloatingText(`+${item.value} Pez 🐟`, this.player.x, this.player.y - 25, '#38bdf8');
+        break;
+      case 'health_potion':
+        this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + item.value);
+        this.particles.emitHeal(this.player.x, this.player.y);
+        this.addFloatingText(`+${item.value} HP ❤️`, this.player.x, this.player.y - 25, '#4ade80');
+        break;
+      case 'mana_potion':
+        this.player.stats.mp = Math.min(this.player.stats.maxMp, this.player.stats.mp + item.value);
+        this.particles.emitFrost(this.player.x, this.player.y, 8);
+        this.addFloatingText(`+${item.value} MP 💙`, this.player.x, this.player.y - 25, '#38bdf8');
+        break;
+      case 'wind_boots':
+        this.player.stats.speedBuffTimer = item.value;
+        this.addFloatingText(`¡Botas de Viento! 🥾⚡`, this.player.x, this.player.y - 25, '#38bdf8');
+        break;
+      case 'bark_shield':
+        this.player.stats.shield = Math.min(this.player.stats.maxShield, this.player.stats.shield + item.value);
+        this.addFloatingText(`+${item.value} Escudo 🛡️`, this.player.x, this.player.y - 25, '#60a5fa');
+        break;
+      case 'attack_speed':
+        this.player.stats.attackBuffTimer = item.value;
+        this.addFloatingText(`¡Afilador Rápido! ⚔️`, this.player.x, this.player.y - 25, '#fbbf24');
+        break;
+    }
+  }
+
+  private applyChestLoot(loot: any) {
+    this.player.stats.gold += loot.gold;
+    this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + loot.gold;
+    this.player.stats.wood += loot.wood;
+    if (loot.stone) this.player.stats.stone += loot.stone;
+    if (loot.iron) this.player.stats.iron += loot.iron;
+    if (loot.gems) {
+      this.player.stats.gems.ruby += loot.gems;
+      this.player.stats.gems.sapphire += Math.max(1, Math.floor(loot.gems / 2));
+    }
+    if (loot.dreamEssence) this.player.stats.dreamEssence += loot.dreamEssence;
+    if (loot.gold > 0) this.emitQuestEvent('gold_earned', loot.gold);
+
+    let swordName = '';
+    let artifactName = '';
+
+    if (loot.swordId) {
+      const sw = SWORDS_DATABASE.find(s => s.id === loot.swordId);
+      if (sw) {
+        swordName = sw.name;
+        this.addItemToInventory({
+          id: `loot_${Date.now()}`,
+          itemId: sw.id,
+          name: sw.name,
+          type: 'sword',
+          icon: '🗡️',
+          count: 1,
+          maxStack: 1,
+          description: sw.description,
+          swordData: sw
+        });
+      }
+    }
+
+    if (loot.artifactId) {
+      const art = ARTIFACTS_DATABASE[loot.artifactId as keyof typeof ARTIFACTS_DATABASE];
+      if (art) {
+        artifactName = art.name;
+        this.addItemToInventory({
+          id: `loot_art_${Date.now()}`,
+          itemId: art.id,
+          name: art.name,
+          type: 'artifact',
+          icon: art.icon,
+          count: 1,
+          maxStack: 1,
+          description: art.description,
+          artifactData: art
+        });
+      }
+    }
+
+    this.callbacks.onChestLoot({
+      gold: loot.gold,
+      wood: loot.wood,
+      swordName,
+      artifactName
+    });
+    this.saveCurrentGame();
+  }
+
+  public addItemToInventory(item: InventorySlot): boolean {
+    const existing = this.inventory.find(slot => slot && slot.itemId === item.itemId && slot.count < slot.maxStack);
+    if (existing) {
+      existing.count += item.count;
+      this.callbacks.onInventoryUpdate(this.inventory);
+      return true;
+    }
+
+    const emptyIdx = this.inventory.findIndex(slot => slot === null);
+    if (emptyIdx !== -1) {
+      this.inventory[emptyIdx] = item;
+      this.callbacks.onInventoryUpdate(this.inventory);
+      return true;
+    }
+
+    return false;
+  }
+
+  private spawnOverworldEnemy() {
+    const angle = Math.random() * Math.PI * 2;
+    const spawnDist = 420 + Math.random() * 180;
+    const sx = this.player.x + Math.cos(angle) * spawnDist;
+    const sy = this.player.y + Math.sin(angle) * spawnDist;
+
+    // Expanded safe zone around Aldea Esmeralda spawn village so new players never get overwhelmed!
+    if (getDistance(sx, sy, 600, 600) < 420) return;
+
+    if (this.world.isNight) {
+      const rand = Math.random();
+      if (rand < 0.5) {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+          type: 'zombie',
+          name: 'Zombi Nocturno',
+          hp: 52,
+          maxHp: 52,
+          damage: 6,
+          speed: 56,
+          color: '#15803d',
+          size: 16,
+          xpValue: 40,
+          goldDrop: 24,
+          woodDrop: 0,
+          behavior: 'chase',
+          attackRange: 24,
+          attackCooldown: 1.9
+        }));
+      } else {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+          type: 'skeleton',
+          name: 'Esqueleto Errante',
+          hp: 44,
+          maxHp: 44,
+          damage: 7,
+          speed: 68,
+          color: '#cbd5e1',
+          size: 15,
+          xpValue: 35,
+          goldDrop: 20,
+          woodDrop: 0,
+          behavior: 'chase',
+          attackRange: 24,
+          attackCooldown: 1.8
+        }));
+      }
+    } else {
+      const isWolf = Math.random() > 0.65;
+      if (isWolf) {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+          type: 'forest_wolf',
+          name: 'Lobo de Bosque',
+          hp: 40,
+          maxHp: 40,
+          damage: 5,
+          speed: 96,
+          color: '#71717a',
+          size: 15,
+          xpValue: 30,
+          goldDrop: 16,
+          woodDrop: 0,
+          behavior: 'dash',
+          attackRange: 25,
+          attackCooldown: 2.1
+        }));
+      } else {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+          type: 'forest_slime',
+          name: 'Slime de Bosque',
+          hp: 28,
+          maxHp: 28,
+          damage: 3,
+          speed: 58,
+          color: '#22c55e',
+          size: 14,
+          xpValue: 22,
+          goldDrop: 14,
+          woodDrop: 0,
+          behavior: 'chase',
+          attackRange: 22,
+          attackCooldown: 1.6
+        }));
+      }
+    }
+  }
+
+  private spawnDungeonEnemies(room: any) {
+    this.enemies = [];
+    if (!room) return;
+    for (let i = 0; i < room.enemySpawns.length; i++) {
+      const sp = room.enemySpawns[i];
+      this.enemies.push(new Enemy(Math.random(), sp.x, sp.y, sp.type));
+    }
+    if (room.bossSpawn) {
+      const boss = new Enemy(Math.random(), room.bossSpawn.x, room.bossSpawn.y, room.bossSpawn.config);
+      this.enemies.push(boss);
+      this.activeBoss = boss;
+    }
+  }
+
+  private updateCamera(dt: number) {
+    if (this.cameraTrauma > 0) {
+      this.cameraTrauma = Math.max(0, this.cameraTrauma - dt * 1.8);
+    }
+    this.cameraX = this.player.x;
+    this.cameraY = this.player.y;
+  }
+
+  public saveCurrentGame() {
+    if (!this.settings.autoSaveEnabled) return;
+    const existing = loadGame();
+    saveGame({
+      stats: this.player.stats,
+      inventory: this.inventory,
+      openedChestIds: this.openedChestIds,
+      clearedDungeons: this.player.stats.dungeonsCleared,
+      redeemedCodes: existing.redeemedCodes || [],
+      lastDailyClaimTime: existing.lastDailyClaimTime || 0,
+      dailyStreak: existing.dailyStreak || 1,
+      mails: existing.mails || [],
+      quests: this.quests,
+      savedAt: Date.now()
+    });
+  }
+
+  public forceSaveNow(): boolean {
+    const existing = loadGame();
+    return saveGame({
+      stats: this.player.stats,
+      inventory: this.inventory,
+      openedChestIds: this.openedChestIds,
+      clearedDungeons: this.player.stats.dungeonsCleared,
+      redeemedCodes: existing.redeemedCodes || [],
+      lastDailyClaimTime: existing.lastDailyClaimTime || 0,
+      dailyStreak: existing.dailyStreak || 1,
+      mails: existing.mails || [],
+      quests: this.quests,
+      savedAt: Date.now()
+    });
+  }
+
+  private render() {
+    this.scene3d.syncAndRender(
+      this.lastDt,
+      this.state,
+      this.world,
+      this.player,
+      this.enemies,
+      this.pickups,
+      this.projectiles,
+      this.particles,
+      this.floatingTexts,
+      this.cameraTrauma,
+      this.activeWorldEvent
+    );
+  }
+}

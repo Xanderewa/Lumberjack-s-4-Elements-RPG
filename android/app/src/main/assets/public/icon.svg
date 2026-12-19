@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="42%" r="68%">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="55%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#060911" />
+    </radialGradient>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fde68a" />
+      <stop offset="50%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#b45309" />
+    </linearGradient>
+    <linearGradient id="steel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="55%" stop-color="#94a3b8" />
+      <stop offset="100%" stop-color="#475569" />
+    </linearGradient>
+    <linearGradient id="emerald" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34d399" />
+      <stop offset="100%" stop-color="#047857" />
+    </linearGradient>
+  </defs>
+
+  <!-- Background -->
+  <rect width="512" height="512" rx="96" fill="url(#bg)" />
+
+  <!-- Outer Emblem Ring -->
+  <circle cx="256" cy="256" r="210" fill="none" stroke="url(#gold)" stroke-width="14" opacity="0.92" />
+  <circle cx="256" cy="256" r="188" fill="#0b1322" stroke="#10b981" stroke-width="4" opacity="0.7" />
+
+  <!-- Astral Glow -->
+  <circle cx="256" cy="256" r="130" fill="#10b981" opacity="0.12" />
+
+  <!-- Crossed Sword (bottom-left to top-right) -->
+  <g transform="translate(256 256) rotate(42)">
+    <rect x="-12" y="-158" width="24" height="205" rx="6" fill="url(#steel)" />
+    <polygon points="0,-182 -14,-154 14,-154" fill="#f8fafc" />
+    <rect x="-46" y="42" width="92" height="16" rx="7" fill="url(#gold)" />
+    <rect x="-10" y="58" width="20" height="54" rx="5" fill="#7c2d12" />
+    <circle cx="0" cy="118" r="14" fill="url(#gold)" />
+  </g>
+
+  <!-- Crossed Lumberjack Axe (bottom-right to top-left) -->
+  <g transform="translate(256 256) rotate(-42)">
+    <rect x="-11" y="-156" width="22" height="284" rx="8" fill="#92400e" stroke="#451a03" stroke-width="3" />
+    <path d="M 8,-146 C 72,-152 96,-116 90,-70 C 86,-42 52,-32 8,-52 Z" fill="url(#steel)" stroke="#e2e8f0" stroke-width="3" />
+    <path d="M 68,-138 C 86,-112 88,-76 74,-52" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" opacity="0.85" />
+    <rect x="-18" y="-128" width="32" height="56" rx="6" fill="url(#gold)" />
+  </g>
+
+  <!-- Central Emerald Crest -->
+  <polygon points="256,192 310,256 256,320 202,256" fill="url(#emerald)" stroke="url(#gold)" stroke-width="8" />
+  <polygon points="256,214 288,256 256,298 224,256" fill="#6ee7b7" opacity="0.55" />
+
+  <!-- Corner Stars -->
+  <circle cx="256" cy="72" r="7" fill="#fde68a" />
+  <circle cx="256" cy="440" r="7" fill="#fde68a" />
+  <circle cx="72" cy="256" r="7" fill="#fde68a" />
+  <circle cx="440" cy="256" r="7" fill="#fde68a" />
+</svg>

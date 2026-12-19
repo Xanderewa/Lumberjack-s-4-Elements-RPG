@@ -1,0 +1,533 @@
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { PlayerStats, QuestsState } from '../game/types';
+import {
+  ARMORS_DATABASE,
+  ARTIFACTS_DATABASE,
+  AXE_TIERS,
+  CLASS_PROFILES,
+  FISHING_ROD_TIERS,
+  PICKAXE_TIERS,
+  SWORDS_DATABASE,
+  calculateDefenseReduction,
+  calculatePlayerDamage,
+  getAscensionTier,
+} from '../game/rules';
+import { getPlayerRankInfo, getTotalElementalCompleted } from '../game/quests';
+import { getCosmicVoidStatus } from '../game/shyWuZar';
+import { getCompanionById } from '../game/gacha';
+import { createTextureLibrary } from '../game/three/textures';
+import { createMaterialLibrary } from '../game/three/materials';
+import { buildHeroRig } from '../game/three/models';
+import { isSoftwareGl } from '../game/three/scene3d';
+
+interface ProfileModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  stats: PlayerStats;
+  quests: QuestsState;
+  onOpenCharacterEdit: () => void;
+  onOpenSettings: () => void;
+  onOpenQuests: () => void;
+}
+
+const RARITY_STYLES: Record<number, { label: string; border: string; text: string; bg: string }> = {
+  1: { label: 'Común', border: 'border-neutral-600', text: 'text-neutral-300', bg: 'bg-neutral-800/80' },
+  2: { label: 'Poco común', border: 'border-emerald-500/80', text: 'text-emerald-300', bg: 'bg-emerald-950/70' },
+  3: { label: 'Rara', border: 'border-sky-500/80', text: 'text-sky-300', bg: 'bg-sky-950/70' },
+  4: { label: 'Épica', border: 'border-purple-500/80', text: 'text-purple-300', bg: 'bg-purple-950/70' },
+  5: { label: 'Legendaria', border: 'border-amber-400', text: 'text-amber-300', bg: 'bg-amber-950/75' },
+};
+
+function getWeaponRarity(tier: number, isLegendary?: boolean): number {
+  if (isLegendary || tier >= 10) return 5;
+  if (tier >= 7) return 4;
+  if (tier >= 5) return 3;
+  if (tier >= 3) return 2;
+  return 1;
+}
+
+const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef({ active: false, lastX: 0, yaw: 0.45 });
+
+  useEffect(() => {
+    const el = mountRef.current;
+    if (!el) return;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+
+    const w = el.clientWidth || 320;
+    const h = el.clientHeight || 340;
+    renderer.setSize(w, h);
+    el.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(34, w / h, 0.2, 40);
+    camera.position.set(0, 1.85, 5.2);
+    camera.lookAt(0, 0.95, 0);
+
+    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.95);
+    const key = new THREE.DirectionalLight(0xfff3d1, 2.2);
+    key.position.set(3, 5, 4);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 1.1);
+    rim.position.set(-4, 3, -3);
+    scene.add(hemi, key, rim);
+
+    const textures = createTextureLibrary(renderer);
+    const mats = createMaterialLibrary(textures, isSoftwareGl);
+
+    // Gacha pedestal
+    const sword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
+    const armor = stats.equippedArmorId ? ARMORS_DATABASE.find((a) => a.id === stats.equippedArmorId) || null : null;
+    const axe = AXE_TIERS[Math.min(stats.axeTierIndex, AXE_TIERS.length - 1)] || AXE_TIERS[0];
+    const pick = PICKAXE_TIERS[Math.min(stats.pickaxeTierIndex, PICKAXE_TIERS.length - 1)] || PICKAXE_TIERS[0];
+
+    const accentHex = armor?.color || sword.glowColor || sword.bladeColor || '#f59e0b';
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.38, 0.24, 24),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.65 })
+    );
+    base.position.y = -0.14;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.16, 0.04, 8, 36),
+      new THREE.MeshBasicMaterial({ color: accentHex })
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = -0.02;
+    scene.add(base, ring);
+
+    const rig = buildHeroRig(stats.appearance, stats.playerClass, mats);
+    rig.updateAppearance(stats.appearance, stats.playerClass);
+    rig.updateArmor(armor);
+    rig.updateWeapon('sword', sword, axe, pick);
+    rig.root.position.y = 0;
+    rig.root.scale.setScalar(1.25);
+    rig.rightArm.rotation.x = -0.35;
+    rig.rightArm.rotation.z = -0.18;
+    scene.add(rig.root);
+
+    let rafId = 0;
+    let disposed = false;
+    let lastT = performance.now();
+
+    const draw = () => {
+      if (disposed) return;
+      const now = performance.now();
+      const dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      if (!dragRef.current.active) {
+        dragRef.current.yaw += dt * 0.45;
+      }
+      rig.root.rotation.y = dragRef.current.yaw;
+      rig.bodyGroup.position.y = Math.sin(now * 0.0028) * 0.04;
+      ring.rotation.z += dt * 0.6;
+      renderer.render(scene, camera);
+
+      if (isSoftwareGl) {
+        rafId = window.setTimeout(draw, 140);
+      } else {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+    draw();
+
+    const onResize = () => {
+      if (!el || disposed) return;
+      const nw = el.clientWidth || 320;
+      const nh = el.clientHeight || 340;
+      camera.aspect = nw / nh;
+      camera.updateProjectionMatrix();
+      renderer.setSize(nw, nh);
+    };
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+      clearTimeout(rafId);
+      window.removeEventListener('resize', onResize);
+      textures.dispose();
+      mats.dispose();
+      envTex.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentNode === el) el.removeChild(renderer.domElement);
+    };
+  }, [
+    stats.appearance.skinColor,
+    stats.appearance.hairColor,
+    stats.appearance.shirtColor,
+    stats.appearance.pantsColor,
+    stats.appearance.skinId,
+    stats.playerClass,
+    stats.equippedSwordId,
+    stats.equippedArmorId,
+    stats.axeTierIndex,
+    stats.pickaxeTierIndex,
+  ]);
+
+  return (
+    <div
+      ref={mountRef}
+      className="relative w-full h-full min-h-[240px] cursor-grab active:cursor-grabbing touch-none"
+      onPointerDown={(e) => {
+        dragRef.current.active = true;
+        dragRef.current.lastX = e.clientX;
+      }}
+      onPointerMove={(e) => {
+        if (!dragRef.current.active) return;
+        const dx = e.clientX - dragRef.current.lastX;
+        dragRef.current.lastX = e.clientX;
+        dragRef.current.yaw += dx * 0.015;
+      }}
+      onPointerUp={() => {
+        dragRef.current.active = false;
+      }}
+      onPointerLeave={() => {
+        dragRef.current.active = false;
+      }}
+      title="Arrastra para girar al personaje 360°"
+    />
+  );
+};
+
+export const ProfileModal: React.FC<ProfileModalProps> = ({
+  isOpen,
+  onClose,
+  stats,
+  quests,
+  onOpenCharacterEdit,
+  onOpenSettings,
+  onOpenQuests,
+}) => {
+  if (!isOpen) return null;
+
+  const classProf = CLASS_PROFILES[stats.playerClass];
+  const rank = getPlayerRankInfo(stats.level, quests);
+  const sword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
+  const armor = stats.equippedArmorId ? ARMORS_DATABASE.find((a) => a.id === stats.equippedArmorId) || null : null;
+  const axe = AXE_TIERS[Math.min(stats.axeTierIndex, AXE_TIERS.length - 1)] || AXE_TIERS[0];
+  const pick = PICKAXE_TIERS[Math.min(stats.pickaxeTierIndex, PICKAXE_TIERS.length - 1)] || PICKAXE_TIERS[0];
+  const rod = FISHING_ROD_TIERS[Math.min(stats.fishingRodTierIndex || 0, FISHING_ROD_TIERS.length - 1)] || FISHING_ROD_TIERS[0];
+  const artifact = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
+  const dmgInfo = calculatePlayerDamage(stats.equippedSwordId, stats, false, false);
+  const defPct = Math.round(calculateDefenseReduction(stats) * 100);
+  const elementalDone = getTotalElementalCompleted(quests);
+  const rarityIdx = getWeaponRarity(sword.tier, sword.isLegendary);
+  const rarity = RARITY_STYLES[rarityIdx] || RARITY_STYLES[1];
+  const dungeonsClearedCount = Object.values(stats.dungeonsCleared).filter(Boolean).length;
+  const ascension = getAscensionTier(stats.level);
+  const cosmicStatus = getCosmicVoidStatus(stats.level);
+  const companion = getCompanionById(stats.equippedCompanionId);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/82 select-none">
+      <div className="w-full max-w-5xl max-h-[92vh] bg-neutral-950 border border-neutral-700/90 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-neutral-100">
+        {/* Header */}
+        <div className="px-4 py-2.5 border-b border-neutral-800 bg-neutral-900 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center text-lg shrink-0 ${rarity.border} ${rarity.bg}`}>
+              {classProf.icon}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-white truncate">
+                  {classProf.name}
+                </h2>
+                <span className="text-xs text-neutral-400">·</span>
+                <span className="text-xs font-semibold" style={{ color: rank.color }}>
+                  {rank.title}
+                </span>
+                <span className="text-xs text-neutral-400">·</span>
+                <span className="text-xs font-mono tabular-nums text-amber-300">Nivel {stats.level}</span>
+              </div>
+              <p className="text-[11px] text-neutral-400 truncate">
+                Perfil de Aventurero · Arrastra al héroe para inspeccionar armadura y arma
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => {
+                onClose();
+                onOpenCharacterEdit();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-semibold text-neutral-100 cursor-pointer whitespace-nowrap"
+            >
+              Atributos y Aspecto
+            </button>
+            <button
+              onClick={() => {
+                onClose();
+                onOpenSettings();
+              }}
+              className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-semibold text-neutral-100 cursor-pointer whitespace-nowrap"
+            >
+              Ajustes
+            </button>
+            <button
+              onClick={onClose}
+              className="w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center text-sm font-bold cursor-pointer"
+              aria-label="Cerrar Perfil"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        {/* Landscape 2-Column Gacha RPG Showcase */}
+        <div className="grid grid-cols-1 md:grid-cols-12 items-stretch overflow-y-auto flex-1">
+          {/* Left: 3D Equipped Character Stage */}
+          <div className="md:col-span-5 relative flex flex-col justify-between bg-gradient-to-b from-slate-900 via-neutral-950 to-neutral-950 border-b md:border-b-0 md:border-r border-neutral-800 min-h-[270px]">
+            <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none z-10 text-xs">
+              <span className={`font-bold ${rarity.text}`}>{rarity.label} · {sword.name}</span>
+              <span className="font-mono tabular-nums text-neutral-300">
+                {'★'.repeat(rarityIdx)}
+              </span>
+            </div>
+
+            <div className="flex-1 w-full h-[260px] md:h-auto">
+              <HeroShowcase3D stats={stats} />
+            </div>
+
+            {/* Bottom Key Combat Readout */}
+            <div className="px-4 py-3 border-t border-neutral-800/80 grid grid-cols-3 gap-2 text-center bg-neutral-900/70">
+              <div>
+                <div className="text-[10px] text-neutral-400">Ataque Base</div>
+                <div className="text-sm font-mono font-bold tabular-nums text-orange-300">{dmgInfo.damage}</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-neutral-400">Defensa</div>
+                <div className="text-sm font-mono font-bold tabular-nums text-sky-300">{defPct}%</div>
+              </div>
+              <div>
+                <div className="text-[10px] text-neutral-400">Vida Máx.</div>
+                <div className="text-sm font-mono font-bold tabular-nums text-rose-300">{stats.maxHp}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Equipped Gear + Battle & Exploration Statistics */}
+          <div className="md:col-span-7 p-4 flex flex-col gap-4 overflow-y-auto">
+            {/* Gacha Ascension Tier & Cosmic Void Lv. 100 Progress */}
+            <section className="rounded-xl border border-neutral-700/80 bg-neutral-900 p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="w-7 h-7 rounded-lg flex items-center justify-center font-black text-xs text-neutral-950 shrink-0"
+                    style={{ backgroundColor: ascension.color }}
+                  >
+                    {ascension.badge}
+                  </span>
+                  <div>
+                    <div className="text-xs font-black text-white">
+                      Ascensión: <span style={{ color: ascension.color }}>{ascension.name}</span>
+                    </div>
+                    <div className="text-[10px] text-neutral-400 font-mono">
+                      +{Math.round(ascension.atkBonusPct * 100)}% ATQ · +{Math.round(ascension.hpBonusPct * 100)}% HP · XP {Math.round(stats.xp)}/{stats.nextXp}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10px] font-mono font-bold text-purple-300">
+                  {cosmicStatus.unlocked ? '🌌 Vacío Cósmico Abierto' : `🔒 Vacío Cósmico Nv.${stats.level}/100`}
+                </span>
+              </div>
+              <div className="w-full h-2 bg-neutral-950 rounded-full overflow-hidden border border-neutral-800">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-400 via-sky-400 to-fuchsia-400 rounded-full"
+                  style={{ width: `${Math.min(100, (stats.level / cosmicStatus.requiredLevel) * 100)}%` }}
+                />
+              </div>
+            </section>
+
+            {/* Equipped Loadout */}
+            <section className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                  Equipo Activo
+                </h3>
+                <span className="text-[11px] text-neutral-400 font-mono tabular-nums">
+                  {stats.unlockedWeapons.length} armas · {stats.unlockedArmors.length} armaduras
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className={`rounded-xl border p-2.5 ${rarity.border} ${rarity.bg}`}>
+                  <div className="text-[10px] text-neutral-400">Arma Principal</div>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">{sword.name}</div>
+                  <div className="text-[10px] text-amber-300 font-mono tabular-nums mt-0.5">
+                    Daño {sword.damage} · Crit {Math.round(sword.critChance * 100)}%
+                  </div>
+                </div>
+
+                <div className={`rounded-xl border p-2.5 ${armor ? 'border-sky-500/70 bg-sky-950/50' : 'border-neutral-800 bg-neutral-900'}`}>
+                  <div className="text-[10px] text-neutral-400">Armadura Puesta</div>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">
+                    {armor ? armor.name : 'Sin armadura'}
+                  </div>
+                  <div className="text-[10px] text-sky-300 font-mono tabular-nums mt-0.5">
+                    {armor ? `-${Math.round(armor.defense * 100)}% daño · +${armor.bonusHp} HP` : 'Forja una en La Forja'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-2.5">
+                  <div className="text-[10px] text-neutral-400">Artefacto / Reliquia</div>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">
+                    {artifact ? artifact.name : 'Ninguno'}
+                  </div>
+                  <div className="text-[10px] text-purple-300 truncate mt-0.5">
+                    {artifact ? artifact.description : 'Espacio libre'}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-2.5">
+                  <div className="text-[10px] text-neutral-400">Hacha</div>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">{axe.name}</div>
+                  <div className="text-[10px] text-emerald-300 font-mono tabular-nums">Nivel {axe.id + 1}/7</div>
+                </div>
+
+                <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-2.5">
+                  <div className="text-[10px] text-neutral-400">Pico</div>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">{pick.name}</div>
+                  <div className="text-[10px] text-sky-300 font-mono tabular-nums">Poder {pick.miningPower}</div>
+                </div>
+
+                <div className="rounded-xl border border-neutral-800 bg-neutral-900 p-2.5">
+                  <div className="text-[10px] text-neutral-400">Caña y Mascota</div>
+                  <div className="text-xs font-bold text-white truncate mt-0.5">{rod.name}</div>
+                  <div className="text-[10px] text-amber-300 truncate">
+                    Mascota: {stats.activePet === 'wolf' ? 'Lobo' : stats.activePet === 'fairy' ? 'Hada' : 'Ninguna'}
+                  </div>
+                </div>
+              </div>
+
+              {companion && (
+                <div
+                  className="rounded-xl border p-2.5 bg-neutral-900/90 flex items-center justify-between gap-2"
+                  style={{ borderColor: companion.color }}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-lg shrink-0">{companion.icon}</span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white truncate">
+                        Guardián Gacha: {companion.name} (C{stats.companionStars?.[companion.id] || 0})
+                      </div>
+                      <div className="text-[10px] text-neutral-300 truncate">{companion.description}</div>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-mono text-purple-300 font-bold shrink-0">
+                    🌟 {stats.astralShards || 0} Cristales
+                  </span>
+                </div>
+              )}
+            </section>
+
+            {/* Battle & Progression Statistics */}
+            <section className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-300">
+                  Registro de Combate y Exploración
+                </h3>
+                <button
+                  onClick={() => {
+                    onClose();
+                    onOpenQuests();
+                  }}
+                  className="text-[11px] font-semibold text-indigo-400 hover:text-indigo-300 cursor-pointer"
+                >
+                  Ver Misiones ({elementalDone}/80) →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Monstruos abatidos</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-white">{stats.enemiesDefeated}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Veces resucitado</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-rose-400">{stats.deathCount}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Jefes derrotados</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-amber-300">{stats.bossesDefeated || 0}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Dragones Infernales</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-orange-400">{stats.infernalDragonsSlain || 0}</div>
+                </div>
+
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Árboles talados</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-emerald-300">{stats.treesFelled}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Rocas minadas</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-slate-300">{stats.rocksMined}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Peces pescados</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-cyan-300">{stats.fishCaught}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Cofres abiertos</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-yellow-300">{stats.chestsOpened}</div>
+                </div>
+
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Chunks infernales</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-orange-300">{stats.infernalChunksExplored || 0}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Lugares descubiertos</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-amber-200">{stats.infernalLandmarksFound || 0}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Oro total ganado</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-yellow-400">{stats.totalGoldEarned || stats.gold}</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Reinos superados</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-purple-300">{dungeonsClearedCount}/9</div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Rescates y Eventos</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-rose-300">
+                    {stats.rescuesCompleted || 0}/{stats.eventsCompleted || 0}
+                  </div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Acertijos resueltos</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-teal-300">
+                    {(stats.riddlesSolved || []).length}
+                  </div>
+                </div>
+                <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-2.5">
+                  <div className="text-[10px] text-neutral-400">Cristales Astrales</div>
+                  <div className="text-base font-mono font-bold tabular-nums text-fuchsia-300">
+                    {stats.astralShards || 0}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

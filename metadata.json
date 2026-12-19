@@ -1,0 +1,6 @@
+{
+  "name": "Lumberjack's Quest: The 4 Elemental Dungeons",
+  "description": "Juego 2D cenital (top-down) con un leñador, recolección de madera, mejoras de hacha, ciclo día/noche y 4 mazmorras elementales.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

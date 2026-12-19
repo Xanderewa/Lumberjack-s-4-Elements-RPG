@@ -1,0 +1,351 @@
+import { 
+  PlayerStats, 
+  InventorySlot, 
+  SaveData, 
+  SystemMail, 
+} from './types';
+import { SWORDS_DATABASE } from './rules';
+import { createInitialQuestsState, ensureQuestResets } from './quests';
+
+const SAVE_KEY = 'lumberjacks_quest_save_v4';
+
+export const INITIAL_MAILS: SystemMail[] = [
+  {
+    id: 'mail_welcome',
+    sender: 'Alcalde de Robledal',
+    title: '¡Bienvenido al Valle Esmeralda!',
+    date: 'Hoy',
+    body: 'Estimado aventurero, ahora las 4 mazmorras elementales cuentan con 5 escalones descendentes hasta el Subterráneo Final. ¡Además se abrió el Portal del Reino de la Imaginación!',
+    claimed: false,
+    reward: {
+      gold: 180,
+      wood: 30,
+      stone: 20,
+      potions: 2
+    }
+  },
+  {
+    id: 'mail_guild',
+    sender: 'Archimago Aurelio',
+    title: 'Misiones de los 4 Elementos',
+    date: 'Hoy',
+    body: 'Abre el tablero de Misiones [J] para consultar tus retos Diarios, Semanales, Desafíos, Mensuales y las 20 misiones de cada elemento. ¡Completa 20/20 para obtener un Logro MAX y su Arma Legendaria!',
+    claimed: false,
+    reward: {
+      gold: 120,
+      iron: 6,
+      potions: 1
+    }
+  },
+  {
+    id: 'mail_blacksmith',
+    sender: 'Herrero Duncan',
+    title: 'La Forja Expandida',
+    date: 'Hoy',
+    body: 'He ampliado mi yunque con 15 espadas (incluyendo las 4 legendarias), 7 hachas, 7 picos, 4 cañas, armaduras y reliquias místicas.',
+    claimed: false,
+    reward: {
+      potions: 3,
+      gold: 100
+    }
+  }
+];
+
+export function createInitialStats(): PlayerStats {
+  return {
+    hp: 120,
+    maxHp: 120,
+    mp: 60,
+    maxMp: 60,
+    level: 1,
+    xp: 0,
+    nextXp: 65,
+    statPoints: 0,
+    fuerza: 0,
+    vida: 0,
+    agilidad: 0,
+    wood: 20,
+    stone: 15,
+    iron: 5,
+    goldOre: 0,
+    gold: 50,
+    gems: {
+      ruby: 0,
+      sapphire: 0,
+      emerald: 0
+    },
+    magicEssence: 0,
+    dreamEssence: 0,
+    fish: 0,
+    difficulty: 'normal',
+    playerClass: 'lumberjack',
+    unlockedClasses: ['lumberjack', 'dwarf', 'mage'],
+    unlockedSkins: ['classic'],
+    unlockedWeapons: ['sword_wood'],
+    unlockedArmors: [],
+    unlockedAchievements: [],
+    axeTierIndex: 0,
+    pickaxeTierIndex: 0,
+    fishingRodTierIndex: 0,
+    hasFishingRod: true,
+    equippedSwordId: 'sword_wood',
+    equippedArmorId: null,
+    equippedArtifactId: null,
+    activePet: null,
+    activeElementFocus: 'lava',
+    whirlwindCooldown: 0,
+    whirlwindMaxCooldown: 4000,
+    magicCooldown: 0,
+    magicMaxCooldown: 1200,
+    iceShieldCooldown: 0,
+    iceShieldMaxCooldown: 8000,
+    iceShieldTimer: 0,
+    speedBuffTimer: 0,
+    attackBuffTimer: 0,
+    shield: 0,
+    maxShield: 40,
+    poisonTimer: 0,
+    curseTimer: 0,
+    treesFelled: 0,
+    treesFelledSinceLastBoss: 0,
+    rocksMined: 0,
+    fishCaught: 0,
+    enemiesDefeated: 0,
+    bossesDefeated: 0,
+    totalGoldEarned: 50,
+    chestsOpened: 0,
+    floorsCleared: 0,
+    itemsCrafted: 0,
+    infernalChunksExplored: 0,
+    infernalLandmarksFound: 0,
+    infernalDragonsSlain: 0,
+    discoveredChunkKeys: [],
+    discoveredLandmarks: [],
+    npcsTalked: [],
+    imaginationVisited: false,
+    deathCount: 0,
+    astralShards: 12,
+    gachaPity: 0,
+    gachaPulls: 0,
+    unlockedCompanions: [],
+    equippedCompanionId: null,
+    companionStars: {},
+    rescuesCompleted: 0,
+    eventsCompleted: 0,
+    riddlesSolved: [],
+    visitedHouseIds: [],
+    dungeonsCleared: {
+      overworld: false,
+      subterranean: false,
+      lava: false,
+      fire: false,
+      ice: false,
+      infernal: false,
+      imagination: false,
+      infernal_lands: false,
+      castle_interior: false,
+      house_interior: false,
+      cosmic_void: false
+    },
+    appearance: {
+      skinColor: '#fbcfe8',
+      hairColor: '#78350f',
+      hairStyle: 'lumber',
+      shirtColor: '#dc2626',
+      pantsColor: '#1e3a8a',
+      skinId: 'classic'
+    }
+  };
+}
+
+export function createInitialInventory(): (InventorySlot | null)[] {
+  const inv: (InventorySlot | null)[] = new Array(20).fill(null);
+
+  inv[0] = {
+    id: 'slot_sword_wood',
+    itemId: 'sword_wood',
+    name: 'Espada de Madera',
+    type: 'sword',
+    icon: '🗡️',
+    count: 1,
+    maxStack: 1,
+    description: 'Espada básica de combate.',
+    swordData: SWORDS_DATABASE[0]
+  };
+  inv[1] = {
+    id: 'slot_potion_hp',
+    itemId: 'potion_hp',
+    name: 'Poción de Vida',
+    type: 'potion',
+    icon: '🧪❤️',
+    count: 3,
+    maxStack: 10,
+    description: 'Restaura +45 HP instantáneamente.',
+    healHp: 45
+  };
+  inv[2] = {
+    id: 'slot_potion_mp',
+    itemId: 'potion_mp',
+    name: 'Poción de Maná',
+    type: 'potion',
+    icon: '🧪💙',
+    count: 2,
+    maxStack: 10,
+    description: 'Restaura +35 MP para conjurar magia.',
+    restoreMp: 35
+  };
+  inv[3] = {
+    id: 'slot_pickaxe_rustic',
+    itemId: 'pickaxe_rustic',
+    name: 'Pico Rústico de Madera',
+    type: 'pickaxe',
+    icon: '⛏️',
+    count: 1,
+    maxStack: 1,
+    description: 'Herramienta esencial para extraer piedra y minerales en el subterráneo.'
+  };
+  inv[4] = {
+    id: 'slot_fishing_rod',
+    itemId: 'fishing_rod',
+    name: 'Caña de Pescar de Roble',
+    type: 'fishing_rod',
+    icon: '🎣',
+    count: 1,
+    maxStack: 1,
+    description: 'Permite pescar en las charcas y lagos de agua del mapa principal.'
+  };
+
+  return inv;
+}
+
+export function loadGame(): SaveData {
+  try {
+    const raw =
+      localStorage.getItem(SAVE_KEY) ||
+      localStorage.getItem('lumberjacks_quest_save_v3') ||
+      localStorage.getItem('lumberjacks_quest_save_v2');
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (data && data.stats) {
+        const initial = createInitialStats();
+        const mergedStats: PlayerStats = {
+          ...initial,
+          ...data.stats,
+          gems: {
+            ruby: data.stats.gems?.ruby ?? 0,
+            sapphire: data.stats.gems?.sapphire ?? 0,
+            emerald: data.stats.gems?.emerald ?? 0
+          },
+          dreamEssence: data.stats.dreamEssence ?? 0,
+          difficulty: data.stats.difficulty || 'normal',
+          unlockedClasses: data.stats.unlockedClasses || ['lumberjack', 'dwarf', 'mage'],
+          unlockedSkins: data.stats.unlockedSkins || ['classic'],
+          unlockedWeapons: data.stats.unlockedWeapons || ['sword_wood'],
+          unlockedArmors: data.stats.unlockedArmors || [],
+          unlockedAchievements: data.stats.unlockedAchievements || [],
+          fishingRodTierIndex: data.stats.fishingRodTierIndex ?? 0,
+          activeElementFocus: data.stats.activeElementFocus || 'lava',
+          npcsTalked: Array.isArray(data.stats.npcsTalked) ? data.stats.npcsTalked : [],
+          bossesDefeated: data.stats.bossesDefeated ?? 0,
+          totalGoldEarned: data.stats.totalGoldEarned ?? (data.stats.gold ?? 50),
+          infernalChunksExplored: data.stats.infernalChunksExplored ?? 0,
+          infernalLandmarksFound: data.stats.infernalLandmarksFound ?? 0,
+          infernalDragonsSlain: data.stats.infernalDragonsSlain ?? 0,
+          discoveredChunkKeys: Array.isArray(data.stats.discoveredChunkKeys) ? data.stats.discoveredChunkKeys : [],
+          discoveredLandmarks: Array.isArray(data.stats.discoveredLandmarks) ? data.stats.discoveredLandmarks : [],
+          playerClass: data.stats.playerClass || 'lumberjack',
+          astralShards: data.stats.astralShards ?? 12,
+          gachaPity: data.stats.gachaPity ?? 0,
+          gachaPulls: data.stats.gachaPulls ?? 0,
+          unlockedCompanions: Array.isArray(data.stats.unlockedCompanions) ? data.stats.unlockedCompanions : [],
+          equippedCompanionId: data.stats.equippedCompanionId ?? null,
+          companionStars: data.stats.companionStars || {},
+          rescuesCompleted: data.stats.rescuesCompleted ?? 0,
+          eventsCompleted: data.stats.eventsCompleted ?? 0,
+          riddlesSolved: Array.isArray(data.stats.riddlesSolved) ? data.stats.riddlesSolved : [],
+          visitedHouseIds: Array.isArray(data.stats.visitedHouseIds) ? data.stats.visitedHouseIds : [],
+          appearance: {
+            ...initial.appearance,
+            ...(data.stats.appearance || {})
+          },
+          dungeonsCleared: {
+            ...initial.dungeonsCleared,
+            ...(data.stats.dungeonsCleared || {})
+          }
+        };
+
+        const loadedQuests = data.quests
+          ? ensureQuestResets({
+              ...createInitialQuestsState(),
+              ...data.quests,
+              progressMap: data.quests.progressMap || {},
+              claimedMilestones: data.quests.claimedMilestones || {},
+              achievements: Array.isArray(data.quests.achievements) ? data.quests.achievements : [],
+            })
+          : createInitialQuestsState();
+
+        return {
+          stats: mergedStats,
+          inventory: Array.isArray(data.inventory) ? data.inventory : createInitialInventory(),
+          openedChestIds: data.openedChestIds || [],
+          clearedDungeons: mergedStats.dungeonsCleared,
+          redeemedCodes: data.redeemedCodes || [],
+          lastDailyClaimTime: data.lastDailyClaimTime || 0,
+          dailyStreak: data.dailyStreak || 1,
+          mails: data.mails && data.mails.length > 0 ? data.mails : INITIAL_MAILS,
+          quests: loadedQuests,
+          savedAt: Date.now()
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('Could not read save from localStorage, creating fresh save:', err);
+  }
+
+  return {
+    stats: createInitialStats(),
+    inventory: createInitialInventory(),
+    openedChestIds: [],
+    clearedDungeons: {
+      overworld: false,
+      subterranean: false,
+      lava: false,
+      fire: false,
+      ice: false,
+      infernal: false,
+      imagination: false,
+      infernal_lands: false,
+      castle_interior: false,
+      house_interior: false,
+      cosmic_void: false
+    },
+    redeemedCodes: [],
+    lastDailyClaimTime: 0,
+    dailyStreak: 1,
+    mails: INITIAL_MAILS,
+    quests: createInitialQuestsState(),
+    savedAt: Date.now()
+  };
+}
+
+export function saveGame(data: SaveData): boolean {
+  try {
+    data.savedAt = Date.now();
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    return true;
+  } catch (err) {
+    console.error('Error saving game to localStorage:', err);
+    return false;
+  }
+}
+
+export function resetGameSave(): SaveData {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+    localStorage.removeItem('lumberjacks_quest_save_v3');
+    localStorage.removeItem('lumberjacks_quest_save_v2');
+  } catch {
+    // ignore
+  }
+  return loadGame();
+}
