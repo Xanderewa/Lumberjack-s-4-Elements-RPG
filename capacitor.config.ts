@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.shywuzar.lumberjacksquest',
-  appName: "Lumberjack's Quest",
+  appName: 'Zan Dur Dynasty: 4 Elements',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PlayerStats, QuestsState } from '../game/types';
@@ -17,6 +17,8 @@ import {
 import { getPlayerRankInfo, getTotalElementalCompleted } from '../game/quests';
 import { getCosmicVoidStatus } from '../game/shyWuZar';
 import { getCompanionById } from '../game/gacha';
+import { HERO_SKINS, getHeroSkinById } from '../game/skins';
+import { isBespokeSkinId } from '../game/three/heroSkinRigs';
 import { createTextureLibrary } from '../game/three/textures';
 import { createMaterialLibrary } from '../game/three/materials';
 import { buildHeroRig } from '../game/three/models';
@@ -48,9 +50,14 @@ function getWeaponRarity(tier: number, isLegendary?: boolean): number {
   return 1;
 }
 
-const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
+const HeroShowcase3D: React.FC<{ stats: PlayerStats; previewSkinId?: string }> = ({
+  stats,
+  previewSkinId,
+}) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef({ active: false, lastX: 0, yaw: 0.25, targetYaw: 0.25 });
+  const effectiveSkinId = previewSkinId || stats.appearance.skinId || 'classic';
+  const isBespoke = isBespokeSkinId(effectiveSkinId);
 
   useEffect(() => {
     const el = mountRef.current;
@@ -63,7 +70,7 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 1.12;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
     const w = el.clientWidth || 320;
@@ -77,67 +84,85 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
     scene.environment = envTex;
     pmrem.dispose();
 
-    const dragYawStart = -0.06;
+    const dragYawStart = -0.22;
     dragRef.current.yaw = dragYawStart;
     dragRef.current.targetYaw = dragYawStart;
 
     const camera = new THREE.PerspectiveCamera(35, w / h, 0.2, 40);
-    camera.position.set(0, 1.48, 5.75);
-    camera.lookAt(0, 1.04, 0);
+    camera.position.set(0, 1.54, isBespoke ? 6.45 : 5.85);
+    camera.lookAt(0, 1.08, 0);
 
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.8);
-    const key = new THREE.DirectionalLight(0xfff1d6, 1.55);
-    key.position.set(3.8, 4.6, 3.6);
-    const rim = new THREE.DirectionalLight(0x60a5fa, 1.25);
-    rim.position.set(-4.2, 3.0, -3.0);
+    const hemi = new THREE.HemisphereLight(0xf6ede0, 0x2a2420, 1.08);
+    const key = new THREE.DirectionalLight(0xffe9c2, 1.9);
+    key.position.set(3.8, 4.8, 4.2);
+    const rim = new THREE.DirectionalLight(0x93c5fd, 1.35);
+    rim.position.set(-4.2, 3.2, -3.2);
     scene.add(hemi, key, rim);
 
     const textures = createTextureLibrary(renderer);
     const mats = createMaterialLibrary(textures, isSoftwareGl);
 
-    // Gacha pedestal
+    // Dark-iron medieval pedestal
     const sword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
     const armor = stats.equippedArmorId ? ARMORS_DATABASE.find((a) => a.id === stats.equippedArmorId) || null : null;
     const axe = AXE_TIERS[Math.min(stats.axeTierIndex, AXE_TIERS.length - 1)] || AXE_TIERS[0];
     const pick = PICKAXE_TIERS[Math.min(stats.pickaxeTierIndex, PICKAXE_TIERS.length - 1)] || PICKAXE_TIERS[0];
+    const skinMeta = getHeroSkinById(effectiveSkinId);
 
-    const accentHex = armor?.color || sword.glowColor || sword.bladeColor || '#f59e0b';
+    const accentHex = isBespoke
+      ? skinMeta.accentColor
+      : armor?.color || sword.glowColor || sword.bladeColor || '#d97706';
     const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.18, 1.38, 0.24, 24),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.65 })
+      new THREE.CylinderGeometry(1.18, 1.38, 0.24, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.42, metalness: 0.68, flatShading: true })
     );
     base.position.y = -0.14;
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.16, 0.04, 8, 36),
+      new THREE.TorusGeometry(1.16, 0.036, 8, 36),
       new THREE.MeshBasicMaterial({ color: accentHex })
     );
     ring.rotation.x = Math.PI / 2;
     ring.position.y = -0.02;
     scene.add(base, ring);
 
-    const rig = buildHeroRig(stats.appearance, stats.playerClass, mats);
-    rig.updateAppearance(stats.appearance, stats.playerClass);
-    rig.updateArmor(armor);
-    // Display each class's iconic signature weapon matching the orthographic reference sheets
+    const effectiveAppearance = { ...stats.appearance, skinId: effectiveSkinId };
+    const rig = buildHeroRig(effectiveAppearance, stats.playerClass, mats);
+    rig.updateAppearance(effectiveAppearance, stats.playerClass);
+    if (!isBespoke) {
+      rig.updateArmor(armor);
+    }
+    // Display signature weapon cleanly without double-stacking on bespoke left-hand weapon rigs
     const showcaseTool =
       stats.playerClass === 'dwarf' ? 'pickaxe' : stats.playerClass === 'lumberjack' ? 'axe' : 'sword';
-    rig.updateWeapon(showcaseTool, sword, axe, pick);
+    if (!isBespoke) {
+      rig.updateWeapon(showcaseTool, sword, axe, pick);
+    } else if (effectiveSkinId === 'dragon_knight' || effectiveSkinId === 'viking') {
+      // Greatsword is strapped diagonally on back; keep right hand free for clean turnaround silhouette
+      rig.updateWeapon('sword', sword, axe, pick);
+      rig.weaponMount.visible = false;
+    } else {
+      // necromancer / witch_shadow / elf already carry iconic left-hand lantern staff / soul-cage staff / recurve bow
+      rig.weaponMount.visible = false;
+    }
     rig.root.position.y = 0;
     rig.root.scale.setScalar(1.16);
-    // Heroic standing grip pose (negative Z swings anatomical right arm at -X cleanly OUTWARD to viewer's left!)
-    rig.leftArm.rotation.z = 0.14;
-    if (stats.playerClass === 'mage') {
-      rig.rightArm.rotation.x = -0.14;
-      rig.rightArm.rotation.z = -0.18;
-      rig.weaponMount.rotation.set(0.16, 0, 0.12);
-    } else if (stats.playerClass === 'dwarf') {
-      rig.rightArm.rotation.x = -0.18;
-      rig.rightArm.rotation.z = -0.34;
-      rig.weaponMount.rotation.set(0.28, -Math.PI / 2, 0.28);
+    if (isBespoke) {
+      const hasLeftProp = effectiveSkinId !== 'dragon_knight' && effectiveSkinId !== 'viking';
+      rig.leftArm.rotation.x = hasLeftProp ? -0.12 : 0.04;
+      rig.leftArm.rotation.z = hasLeftProp ? 0.22 : 0.14;
+      rig.rightArm.rotation.x = 0.04;
+      rig.rightArm.rotation.z = -0.14;
     } else {
-      rig.rightArm.rotation.x = -0.2;
-      rig.rightArm.rotation.z = -0.34;
-      rig.weaponMount.rotation.set(0.28, -Math.PI / 2, 0.28);
+      rig.leftArm.rotation.z = 0.14;
+      if (stats.playerClass === 'mage') {
+        rig.rightArm.rotation.x = -0.14;
+        rig.rightArm.rotation.z = -0.18;
+        rig.weaponMount.rotation.set(0.16, 0, 0.12);
+      } else {
+        rig.rightArm.rotation.x = -0.2;
+        rig.rightArm.rotation.z = -0.34;
+        rig.weaponMount.rotation.set(0.28, -Math.PI / 2, 0.28);
+      }
     }
     scene.add(rig.root);
 
@@ -195,6 +220,8 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
     stats.appearance.shirtColor,
     stats.appearance.pantsColor,
     stats.appearance.skinId,
+    effectiveSkinId,
+    isBespoke,
     stats.playerClass,
     stats.equippedSwordId,
     stats.equippedArmorId,
@@ -236,8 +263,18 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onOpenSettings,
   onOpenQuests,
 }) => {
+  const [previewSkinId, setPreviewSkinId] = useState<string>(stats.appearance.skinId || 'classic');
+
+  useEffect(() => {
+    if (isOpen) {
+      setPreviewSkinId(stats.appearance.skinId || 'classic');
+    }
+  }, [isOpen, stats.appearance.skinId]);
+
   if (!isOpen) return null;
 
+  const previewSkin = getHeroSkinById(previewSkinId);
+  const previewIsBespoke = isBespokeSkinId(previewSkinId);
   const classProf = CLASS_PROFILES[stats.playerClass];
   const rank = getPlayerRankInfo(stats.level, quests);
   const sword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
@@ -314,23 +351,62 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
         {/* Landscape 2-Column Gacha RPG Showcase */}
         <div className="grid grid-cols-1 md:grid-cols-12 items-stretch overflow-y-auto flex-1">
-          {/* Left: 3D Equipped Character Stage */}
-          <div className="md:col-span-5 relative flex flex-col justify-between bg-gradient-to-b from-slate-900 via-neutral-950 to-neutral-950 border-b md:border-b-0 md:border-r border-neutral-800 min-h-[270px]">
-            <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none z-10 text-xs">
-              <span className={`font-bold ${rarity.text}`}>{rarity.label} · {sword.name}</span>
-              <span className="font-mono tabular-nums text-neutral-300">
+          {/* Left: 3D Equipped Character Stage + Interactive 10-Skin Selector */}
+          <div className="md:col-span-5 relative flex flex-col justify-between bg-gradient-to-b from-stone-900 via-stone-950 to-neutral-950 border-b md:border-b-0 md:border-r border-amber-900/40 min-h-[300px]">
+            <div className="absolute top-2.5 left-3 right-3 flex items-center justify-between pointer-events-none z-10 text-xs">
+              <div className="min-w-0">
+                <span className="font-serif font-bold text-amber-200 block truncate">
+                  {previewSkin.name}
+                </span>
+                <span className="text-[10px] text-stone-400">
+                  {previewSkin.role} {previewIsBespoke ? '· 3D Angular' : ''}
+                </span>
+              </div>
+              <span className="font-mono tabular-nums text-amber-400 text-[11px] shrink-0">
                 {'★'.repeat(rarityIdx)}
               </span>
             </div>
 
-            <div className="flex-1 w-full h-[260px] md:h-auto">
-              <HeroShowcase3D stats={stats} />
+            <div className="flex-1 w-full h-[250px] md:h-auto">
+              <HeroShowcase3D stats={stats} previewSkinId={previewSkinId} />
+            </div>
+
+            {/* Interactive 3D skin turnaround selector */}
+            <div className="px-2.5 py-2 border-t border-amber-900/35 bg-stone-950/90 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-[10px] text-stone-400 uppercase tracking-wider font-semibold">
+                <span>Vista previa 3D (10 Skins)</span>
+                <span className="text-amber-400/90 font-mono">Arrastra 360°</span>
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                {HERO_SKINS.map((sk) => {
+                  const active = previewSkinId === sk.id;
+                  const bespoke = isBespokeSkinId(sk.id);
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onClick={() => setPreviewSkinId(sk.id)}
+                      title={`${sk.name} · ${sk.role}${bespoke ? ' (Nuevo 3D Angular)' : ''}`}
+                      className={`relative w-8 h-8 rounded-md overflow-hidden border shrink-0 bg-stone-950 cursor-pointer transition-transform ${
+                        active ? 'scale-105 border-amber-400 ring-1 ring-amber-400/60' : bespoke ? 'border-amber-700/70 opacity-90 hover:opacity-100' : 'border-stone-700 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      <img
+                        src={sk.portraitUrl}
+                        alt={sk.name}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Bottom Key Combat Readout */}
-            <div className="px-4 py-3 border-t border-neutral-800/80 grid grid-cols-3 gap-2 text-center bg-neutral-900/70">
+            <div className="px-4 py-2.5 border-t border-stone-800/80 grid grid-cols-3 gap-2 text-center bg-stone-900/80">
               <div>
-                <div className="text-[10px] text-neutral-400">Ataque Base</div>
+                <div className="text-[10px] text-stone-400">Ataque Base</div>
                 <div className="text-sm font-mono font-bold tabular-nums text-orange-300">{dmgInfo.damage}</div>
               </div>
               <div>

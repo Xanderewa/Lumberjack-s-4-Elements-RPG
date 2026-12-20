@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BossStatusInfo,
   DungeonId,
@@ -133,6 +133,7 @@ export const HUD: React.FC<HUDProps> = ({
   waypoint,
   playerPos,
 }) => {
+  const [isHudMinimized, setIsHudMinimized] = useState(false);
   const currentSword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
   const equippedArmor = stats.equippedArmorId ? ARMORS_DATABASE.find((a) => a.id === stats.equippedArmorId) : null;
   const equippedCompanion = getCompanionById(stats.equippedCompanionId);
@@ -191,26 +192,26 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Top Landscape Bar */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-start justify-between gap-2">
-          {/* TOP-LEFT: Player Profile Avatar Button + Compact HP / MP / XP */}
-          <div className="flex items-start gap-2 pointer-events-auto">
+          {/* TOP-LEFT: Compact Medieval Emblem Avatar + Slim HP / MP / XP / Energía Bars */}
+          <div className="flex items-start gap-1.5 pointer-events-auto">
             <button
               onClick={onOpenProfile}
-              className={`relative w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-neutral-950/95 border-2 ${profileRing} shadow-2xl flex flex-col items-center justify-center cursor-pointer hover:bg-neutral-900 active:scale-95 transition-transform shrink-0`}
+              className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-md bg-stone-950/95 border ${profileRing} shadow-xl flex flex-col items-center justify-center cursor-pointer hover:bg-stone-900 active:scale-95 transition-transform shrink-0`}
               title="Perfil del Jugador (P)"
               aria-label="Abrir Perfil del Jugador"
             >
-              <span className="text-xl sm:text-2xl leading-none">{classProf.icon}</span>
-              <span className="text-[9px] font-black font-mono text-amber-300 leading-none mt-0.5">
-                Nv.{stats.level} <span style={{ color: ascension.color }}>{ascension.badge}</span>
+              <span className="text-lg sm:text-xl leading-none">{classProf.icon}</span>
+              <span className="text-[8px] font-bold font-mono text-amber-300 leading-none mt-0.5">
+                {stats.level} <span style={{ color: ascension.color }}>{ascension.badge}</span>
               </span>
               {stats.statPoints > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 px-1 h-4 min-w-[16px] rounded-full bg-amber-400 text-neutral-950 text-[8px] font-black flex items-center justify-center border border-neutral-950">
+                <span className="absolute -top-1 -right-1 px-1 h-3.5 min-w-[14px] rounded-sm bg-amber-500 text-stone-950 text-[8px] font-black flex items-center justify-center border border-stone-950">
                   +{stats.statPoints}
                 </span>
               )}
               {equippedArmor && (
                 <span
-                  className="absolute -bottom-1 -left-1 w-3.5 h-3.5 rounded-full border border-neutral-950 flex items-center justify-center text-[8px]"
+                  className="absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-sm border border-stone-950 flex items-center justify-center text-[7px]"
                   style={{ backgroundColor: equippedArmor.color }}
                   title={equippedArmor.name}
                 >
@@ -219,52 +220,52 @@ export const HUD: React.FC<HUDProps> = ({
               )}
             </button>
 
-            <div className="flex flex-col gap-1 bg-neutral-950/90 border border-neutral-800 rounded-xl px-2 py-1.5 shadow-xl min-w-[126px] sm:min-w-[154px] lg:min-w-[186px] shrink-0">
+            <div className="flex flex-col gap-[3px] bg-stone-950/90 border border-amber-900/50 rounded-md px-2 py-1 shadow-xl min-w-[122px] sm:min-w-[148px] shrink-0">
               {/* HP */}
               <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-mono font-bold text-red-400 w-5">HP</span>
-                <div className="flex-1 h-2 bg-neutral-900 rounded-full overflow-hidden border border-neutral-800">
-                  <div className="h-full bg-gradient-to-r from-red-600 to-rose-400 rounded-full" style={{ width: `${hpPercent}%` }} />
+                <span className="text-[8px] font-mono font-bold text-rose-400 w-3.5">HP</span>
+                <div className="flex-1 h-1.5 bg-stone-900 rounded-[2px] overflow-hidden border border-stone-800">
+                  <div className="h-full bg-gradient-to-r from-red-800 via-red-600 to-rose-400" style={{ width: `${hpPercent}%` }} />
                 </div>
-                <span className="text-[9px] sm:text-[10px] font-mono tabular-nums text-neutral-200 w-12 text-right">
+                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-stone-200 w-10 text-right leading-none">
                   {Math.round(stats.hp)}/{stats.maxHp}
                 </span>
               </div>
 
               {/* MP */}
               <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-mono font-bold text-sky-400 w-5">MP</span>
-                <div className="flex-1 h-1.5 bg-neutral-900 rounded-full overflow-hidden border border-neutral-800">
-                  <div className="h-full bg-gradient-to-r from-sky-600 to-cyan-300 rounded-full" style={{ width: `${mpPercent}%` }} />
+                <span className="text-[8px] font-mono font-bold text-sky-400 w-3.5">MP</span>
+                <div className="flex-1 h-1 bg-stone-900 rounded-[2px] overflow-hidden border border-stone-800/80">
+                  <div className="h-full bg-gradient-to-r from-sky-800 to-cyan-400" style={{ width: `${mpPercent}%` }} />
                 </div>
-                <span className="text-[9px] sm:text-[10px] font-mono tabular-nums text-neutral-300 w-12 text-right">
+                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-stone-300 w-10 text-right leading-none">
                   {Math.round(stats.mp)}/{stats.maxMp}
                 </span>
               </div>
 
               {/* XP */}
               <div className="flex items-center gap-1.5">
-                <span className="text-[9px] font-mono font-bold truncate max-w-[44px]" style={{ color: rank.color }}>
-                  {rank.badge}
+                <span className="text-[8px] font-mono font-bold w-3.5 truncate" style={{ color: rank.color }}>
+                  XP
                 </span>
-                <div className="flex-1 h-1 bg-neutral-900 rounded-full overflow-hidden">
-                  <div className="h-full bg-gradient-to-r from-indigo-500 to-sky-400 rounded-full" style={{ width: `${xpPercent}%` }} />
+                <div className="flex-1 h-[3px] bg-stone-900 rounded-[2px] overflow-hidden">
+                  <div className="h-full bg-gradient-to-r from-indigo-600 to-sky-400" style={{ width: `${xpPercent}%` }} />
                 </div>
-                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-neutral-400 w-12 text-right">
+                <span className="text-[7px] sm:text-[8px] font-mono tabular-nums text-stone-400 w-10 text-right leading-none">
                   {Math.round(stats.xp)}/{stats.nextXp}
                 </span>
               </div>
 
-              {/* Energía (500 máx., +10/min) */}
+              {/* Energía */}
               <div className="flex items-center gap-1.5" title="Energía para viajar por el Mapa Regional (+10/min)">
-                <span className="text-[9px] font-mono font-bold text-amber-300 w-5">⚡</span>
-                <div className="flex-1 h-1 bg-neutral-900 rounded-full overflow-hidden">
+                <span className="text-[8px] font-mono font-bold text-amber-400 w-3.5">EN</span>
+                <div className="flex-1 h-[3px] bg-stone-900 rounded-[2px] overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 rounded-full"
+                    className="h-full bg-gradient-to-r from-amber-600 to-yellow-300"
                     style={{ width: `${Math.max(0, Math.min(100, ((stats.energy ?? 500) / (stats.maxEnergy ?? 500)) * 100))}%` }}
                   />
                 </div>
-                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-amber-200 w-12 text-right">
+                <span className="text-[7px] sm:text-[8px] font-mono tabular-nums text-amber-200/90 w-10 text-right leading-none">
                   {Math.floor(stats.energy ?? 500)}/{stats.maxEnergy ?? 500}
                 </span>
               </div>
@@ -425,13 +426,13 @@ export const HUD: React.FC<HUDProps> = ({
             )}
           </div>
 
-          {/* TOP-RIGHT: Horizontal Action Buttons + Compact Resources */}
+          {/* TOP-RIGHT: Collapsible Action Buttons + Compact Resources + Minimap */}
           <div className="flex flex-col items-end gap-1 pointer-events-auto">
             <div className="flex items-center gap-1">
               {onOpenRegionalMap && (
                 <button
                   onClick={onOpenRegionalMap}
-                  className="px-2.5 h-8 rounded-xl bg-amber-600 hover:bg-amber-500 border border-amber-300 text-neutral-950 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-lg"
+                  className="px-2 h-7 rounded-md bg-amber-700/90 hover:bg-amber-600 border border-amber-400/70 text-stone-950 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-md"
                   title="Mapa Regional de Zar Du (30 km) y Energía"
                   aria-label="Abrir Mapa Regional"
                 >
@@ -439,128 +440,131 @@ export const HUD: React.FC<HUDProps> = ({
                   <span>Mapa</span>
                 </button>
               )}
-              {currentDungeon !== 'survival_base' && onEnterSurvivalBase && (
-                <button
-                  onClick={onEnterSurvivalBase}
-                  className="px-2 h-8 rounded-xl bg-emerald-950 hover:bg-emerald-900 border border-emerald-500/80 text-emerald-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
-                  title="Entrar a tu Base de Supervivencia dedicada 30×30"
-                >
-                  <span>🏡</span>
-                  <span className="hidden lg:inline">Base 30×30</span>
-                </button>
-              )}
-              {(currentDungeon === 'overworld' || currentDungeon === 'survival_base') && onToggleBuildMode && (
-                <button
-                  onClick={onToggleBuildMode}
-                  className={`px-2 h-8 rounded-xl border text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow ${
-                    isBuildMode
-                      ? 'bg-emerald-600 border-emerald-300 text-white'
-                      : 'bg-stone-900 hover:bg-stone-800 border-amber-500/70 text-amber-200'
-                  }`}
-                  title="Construir y mejorar tu Base (Nv.1 Madera / Nv.2 Roble / Nv.3 Piedra)"
-                  aria-label="Modo Construcción de Base"
-                >
-                  <span>🏗️</span>
-                  <span className="hidden lg:inline">Construir</span>
-                </button>
-              )}
-              {currentDungeon === 'overworld' && onEnterCastle && (
-                <button
-                  onClick={onEnterCastle}
-                  className="px-2 h-8 rounded-xl bg-amber-950 hover:bg-amber-900 border border-amber-500/80 text-amber-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
-                  title="Entrar al Palacio Imperial Shy Wu Zar"
-                >
-                  <span>🏯</span>
-                  <span className="hidden lg:inline">Palacio</span>
-                </button>
-              )}
-              {currentDungeon === 'overworld' && onEnterInfernalLands && (
-                <button
-                  onClick={onEnterInfernalLands}
-                  className="px-2 h-8 rounded-xl bg-orange-950 hover:bg-orange-900 border border-orange-500/80 text-orange-200 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
-                  title="Viajar a Tierra de Lava Infernal (Mapa Extenso por Chunks)"
-                >
-                  <span>🌋</span>
-                  <span className="hidden lg:inline">Lava</span>
-                </button>
-              )}
-              {onOpenGacha && (
-                <button
-                  onClick={onOpenGacha}
-                  className="px-2 h-8 rounded-xl bg-purple-950 hover:bg-purple-900 border border-purple-400 text-purple-100 text-[10px] font-black flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
-                  title="Altar de Invocación Astral (Gacha)"
-                  aria-label="Abrir Altar de Invocación"
-                >
-                  <span>🌟</span>
-                  <span className="hidden lg:inline">Invocar</span>
-                  <span className="font-mono text-amber-300 tabular-nums">{stats.astralShards || 0}</span>
-                </button>
-              )}
-              <button
-                onClick={onOpenQuests}
-                className="relative w-8 h-8 rounded-xl bg-indigo-950 border border-indigo-500 flex items-center justify-center text-white hover:bg-indigo-900 cursor-pointer text-sm shadow"
-                title="Misiones y Logros (J)"
-                aria-label="Abrir Misiones"
-              >
-                📜
-                {unclaimedQuests > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[15px] h-3.5 px-0.5 rounded-full bg-amber-400 text-neutral-950 font-black text-[8px] flex items-center justify-center">
-                    {unclaimedQuests}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={onOpenInventory}
-                className="w-8 h-8 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center justify-center text-neutral-200 hover:text-white cursor-pointer text-sm shadow"
-                title="Mochila (I)"
-                aria-label="Abrir Mochila"
-              >
-                🎒
-              </button>
-              <button
-                onClick={onOpenMailbox}
-                className="relative w-8 h-8 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center justify-center text-neutral-200 hover:text-white cursor-pointer text-sm shadow"
-                title="Buzón de Correo"
-                aria-label="Buzón de Correo"
-              >
-                📬
-                {unclaimedMailCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-red-500 text-white font-bold text-[8px] flex items-center justify-center">
-                    {unclaimedMailCount}
-                  </span>
-                )}
-              </button>
-              <button
-                onClick={onOpenShop}
-                className="w-8 h-8 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center justify-center text-neutral-200 hover:text-white cursor-pointer text-sm shadow"
-                title="Tienda & Códigos"
-                aria-label="Abrir Tienda"
-              >
-                🏪
-              </button>
-              {onOpenGuide && (
-                <button
-                  onClick={onOpenGuide}
-                  className="w-8 h-8 rounded-xl bg-sky-950 border border-sky-500/80 flex items-center justify-center text-sky-200 hover:bg-sky-900 cursor-pointer text-sm shadow"
-                  title="Guía e Instrucciones"
-                  aria-label="Abrir Guía e Instrucciones"
-                >
-                  📘
-                </button>
-              )}
-              {onToggleMusic && (
-                <button
-                  onClick={onToggleMusic}
-                  className="w-8 h-8 rounded-xl bg-neutral-900 border border-emerald-600/70 flex items-center justify-center text-emerald-200 hover:bg-neutral-800 cursor-pointer text-sm shadow"
-                  title={isMusicMuted ? 'Activar música' : 'Silenciar música'}
-                  aria-label={isMusicMuted ? 'Activar música' : 'Silenciar música'}
-                >
-                  {isMusicMuted ? '🔇' : '🎵'}
-                </button>
+              {!isHudMinimized && (
+                <>
+                  {currentDungeon !== 'survival_base' && onEnterSurvivalBase && (
+                    <button
+                      onClick={onEnterSurvivalBase}
+                      className="px-2 h-7 rounded-md bg-stone-950/92 hover:bg-stone-900 border border-emerald-700/70 text-emerald-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
+                      title="Entrar a tu Base de Supervivencia dedicada 30×30"
+                    >
+                      <span>🏡</span>
+                      <span className="hidden lg:inline">Base</span>
+                    </button>
+                  )}
+                  {(currentDungeon === 'overworld' || currentDungeon === 'survival_base') && onToggleBuildMode && (
+                    <button
+                      onClick={onToggleBuildMode}
+                      className={`px-2 h-7 rounded-md border text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow ${
+                        isBuildMode
+                          ? 'bg-emerald-700 border-emerald-400 text-white'
+                          : 'bg-stone-950/92 hover:bg-stone-900 border-amber-700/60 text-amber-200'
+                      }`}
+                      title="Construir y mejorar tu Base (Nv.1 Madera / Nv.2 Roble / Nv.3 Piedra)"
+                      aria-label="Modo Construcción de Base"
+                    >
+                      <span>🏗️</span>
+                      <span className="hidden lg:inline">Obra</span>
+                    </button>
+                  )}
+                  {currentDungeon === 'overworld' && onEnterCastle && (
+                    <button
+                      onClick={onEnterCastle}
+                      className="px-2 h-7 rounded-md bg-stone-950/92 hover:bg-stone-900 border border-amber-700/60 text-amber-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
+                      title="Entrar al Palacio Imperial Shy Wu Zar"
+                    >
+                      <span>🏯</span>
+                      <span className="hidden lg:inline">Palacio</span>
+                    </button>
+                  )}
+                  {currentDungeon === 'overworld' && onEnterInfernalLands && (
+                    <button
+                      onClick={onEnterInfernalLands}
+                      className="px-2 h-7 rounded-md bg-stone-950/92 hover:bg-stone-900 border border-orange-700/70 text-orange-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
+                      title="Viajar a Tierra de Lava Infernal (Mapa Extenso por Chunks)"
+                    >
+                      <span>🌋</span>
+                      <span className="hidden lg:inline">Lava</span>
+                    </button>
+                  )}
+                  {onOpenGacha && (
+                    <button
+                      onClick={onOpenGacha}
+                      className="px-1.5 h-7 rounded-md bg-stone-950/92 hover:bg-stone-900 border border-purple-700/70 text-purple-200 text-[10px] font-semibold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow"
+                      title="Altar de Invocación Astral (Gacha)"
+                      aria-label="Abrir Altar de Invocación"
+                    >
+                      <span>🌟</span>
+                      <span className="font-mono text-amber-300 tabular-nums">{stats.astralShards || 0}</span>
+                    </button>
+                  )}
+                  <button
+                    onClick={onOpenQuests}
+                    className="relative w-7 h-7 rounded-md bg-stone-950/92 border border-indigo-700/70 flex items-center justify-center text-stone-100 hover:bg-stone-900 cursor-pointer text-xs shadow"
+                    title="Misiones y Logros (J)"
+                    aria-label="Abrir Misiones"
+                  >
+                    📜
+                    {unclaimedQuests > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[14px] h-3.5 px-0.5 rounded-sm bg-amber-500 text-stone-950 font-black text-[8px] flex items-center justify-center">
+                        {unclaimedQuests}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    onClick={onOpenInventory}
+                    className="w-7 h-7 rounded-md bg-stone-950/92 border border-stone-700 flex items-center justify-center text-stone-200 hover:text-white cursor-pointer text-xs shadow"
+                    title="Mochila (I)"
+                    aria-label="Abrir Mochila"
+                  >
+                    🎒
+                  </button>
+                  <button
+                    onClick={onOpenMailbox}
+                    className="relative w-7 h-7 rounded-md bg-stone-950/92 border border-stone-700 flex items-center justify-center text-stone-200 hover:text-white cursor-pointer text-xs shadow"
+                    title="Buzón de Correo"
+                    aria-label="Buzón de Correo"
+                  >
+                    📬
+                    {unclaimedMailCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-sm bg-red-600 text-white font-bold text-[8px] flex items-center justify-center">
+                        {unclaimedMailCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    onClick={onOpenShop}
+                    className="w-7 h-7 rounded-md bg-stone-950/92 border border-stone-700 flex items-center justify-center text-stone-200 hover:text-white cursor-pointer text-xs shadow"
+                    title="Tienda & Códigos"
+                    aria-label="Abrir Tienda"
+                  >
+                    🏪
+                  </button>
+                  {onOpenGuide && (
+                    <button
+                      onClick={onOpenGuide}
+                      className="w-7 h-7 rounded-md bg-stone-950/92 border border-sky-700/70 flex items-center justify-center text-sky-200 hover:bg-stone-900 cursor-pointer text-xs shadow"
+                      title="Guía e Instrucciones"
+                      aria-label="Abrir Guía e Instrucciones"
+                    >
+                      📘
+                    </button>
+                  )}
+                  {onToggleMusic && (
+                    <button
+                      onClick={onToggleMusic}
+                      className="w-7 h-7 rounded-md bg-stone-950/92 border border-emerald-700/60 flex items-center justify-center text-emerald-200 hover:bg-stone-900 cursor-pointer text-xs shadow"
+                      title={isMusicMuted ? 'Activar música' : 'Silenciar música'}
+                      aria-label={isMusicMuted ? 'Activar música' : 'Silenciar música'}
+                    >
+                      {isMusicMuted ? '🔇' : '♪'}
+                    </button>
+                  )}
+                </>
               )}
               <button
                 onClick={onOpenSettings}
-                className="w-8 h-8 rounded-xl bg-neutral-900 border border-amber-500/60 flex items-center justify-center text-amber-200 hover:bg-neutral-800 cursor-pointer text-sm shadow"
+                className="w-7 h-7 rounded-md bg-stone-950/92 border border-amber-700/55 flex items-center justify-center text-amber-200 hover:bg-stone-900 cursor-pointer text-xs shadow"
                 title="Ajustes (FPS, Gráficos, Controles, Guardado)"
                 aria-label="Abrir Ajustes"
               >
@@ -568,50 +572,62 @@ export const HUD: React.FC<HUDProps> = ({
               </button>
               <button
                 onClick={onTogglePause}
-                className="w-8 h-8 rounded-xl bg-neutral-900 border border-neutral-700 flex items-center justify-center text-neutral-300 hover:text-white cursor-pointer text-xs shadow"
+                className="w-7 h-7 rounded-md bg-stone-950/92 border border-stone-700 flex items-center justify-center text-stone-300 hover:text-white cursor-pointer text-[11px] shadow"
                 title="Pausar (Esc)"
                 aria-label="Pausar"
               >
-                ⏸️
+                ⏸
+              </button>
+              <button
+                onClick={() => setIsHudMinimized((v) => !v)}
+                className="w-7 h-7 rounded-md bg-stone-950/92 hover:bg-stone-800 border border-amber-600/65 flex items-center justify-center text-amber-300 cursor-pointer text-xs font-black shadow"
+                title={isHudMinimized ? 'Expandir HUD' : 'Minimizar HUD para despejar la vista'}
+                aria-label={isHudMinimized ? 'Expandir HUD' : 'Minimizar HUD'}
+              >
+                {isHudMinimized ? '▾' : '▴'}
               </button>
             </div>
 
-            <div className="flex items-center gap-1 flex-wrap justify-end">
-              <span className="bg-yellow-950/90 border border-yellow-700/60 rounded-lg px-1.5 py-0.5 text-yellow-300 font-mono font-bold text-[10px] tabular-nums">
-                🪙{stats.gold}
-              </span>
-              <span className="bg-amber-950/90 border border-amber-700/60 rounded-lg px-1.5 py-0.5 text-amber-200 font-mono font-bold text-[10px] tabular-nums">
-                🪵{stats.wood}
-              </span>
-              <span className="bg-slate-900/90 border border-slate-700/60 rounded-lg px-1.5 py-0.5 text-slate-200 font-mono font-bold text-[10px] tabular-nums">
-                🪨{stats.stone}
-              </span>
-              <span className="bg-zinc-900/90 border border-zinc-700/60 rounded-lg px-1.5 py-0.5 text-zinc-300 font-mono font-bold text-[10px] tabular-nums">
-                🔩{stats.iron}
-              </span>
-              <span className="hidden md:inline-block bg-neutral-900 border border-neutral-700 px-1.5 py-0.5 rounded-lg text-pink-400 font-mono text-[10px] tabular-nums">
-                💎{stats.gems.ruby + stats.gems.sapphire + stats.gems.emerald}
-              </span>
-              <span className="bg-cyan-950/90 border border-cyan-700/60 px-1.5 py-0.5 rounded-lg text-cyan-300 font-mono font-bold text-[10px] tabular-nums">
-                💠{stats.diamonds || 0}
-              </span>
-              <span className="bg-amber-950/90 border border-amber-600/60 px-1.5 py-0.5 rounded-lg text-amber-200 font-mono font-bold text-[10px] tabular-nums">
-                ⭐{stats.stars || 0}
-              </span>
-              <span className="hidden md:inline-block bg-neutral-900 border border-neutral-700 px-1.5 py-0.5 rounded-lg text-purple-300 font-mono text-[10px] tabular-nums">
-                ✨{stats.magicEssence}
-              </span>
-            </div>
+            {!isHudMinimized && (
+              <>
+                <div className="flex items-center gap-1 flex-wrap justify-end">
+                  <span className="bg-stone-950/90 border border-yellow-700/50 rounded px-1.5 py-[1px] text-yellow-300 font-mono font-semibold text-[9px] tabular-nums">
+                    🪙{stats.gold}
+                  </span>
+                  <span className="bg-stone-950/90 border border-amber-800/50 rounded px-1.5 py-[1px] text-amber-200 font-mono font-semibold text-[9px] tabular-nums">
+                    🪵{stats.wood}
+                  </span>
+                  <span className="bg-stone-950/90 border border-stone-700/70 rounded px-1.5 py-[1px] text-stone-200 font-mono font-semibold text-[9px] tabular-nums">
+                    🪨{stats.stone}
+                  </span>
+                  <span className="bg-stone-950/90 border border-zinc-700/70 rounded px-1.5 py-[1px] text-zinc-300 font-mono font-semibold text-[9px] tabular-nums">
+                    🔩{stats.iron}
+                  </span>
+                  <span className="hidden md:inline-block bg-stone-950/90 border border-stone-700/70 px-1.5 py-[1px] rounded text-pink-400 font-mono text-[9px] tabular-nums">
+                    💎{stats.gems.ruby + stats.gems.sapphire + stats.gems.emerald}
+                  </span>
+                  <span className="bg-stone-950/90 border border-cyan-800/60 px-1.5 py-[1px] rounded text-cyan-300 font-mono font-semibold text-[9px] tabular-nums">
+                    💠{stats.diamonds || 0}
+                  </span>
+                  <span className="bg-stone-950/90 border border-amber-700/50 px-1.5 py-[1px] rounded text-amber-200 font-mono font-semibold text-[9px] tabular-nums">
+                    ⭐{stats.stars || 0}
+                  </span>
+                  <span className="hidden md:inline-block bg-stone-950/90 border border-purple-900/70 px-1.5 py-[1px] rounded text-purple-300 font-mono text-[9px] tabular-nums">
+                    ✨{stats.magicEssence}
+                  </span>
+                </div>
 
-            <div className="mt-0.5" data-tutorial-target="minimap-btn">
-              <Minimap
-                playerPos={playerPos}
-                currentDungeon={currentDungeon}
-                waypoint={waypoint || null}
-                activeEvent={activeEvent || null}
-                onOpenMap={onOpenMap}
-              />
-            </div>
+                <div className="mt-0.5" data-tutorial-target="minimap-btn">
+                  <Minimap
+                    playerPos={playerPos}
+                    currentDungeon={currentDungeon}
+                    waypoint={waypoint || null}
+                    activeEvent={activeEvent || null}
+                    onOpenMap={onOpenMap}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -632,58 +648,58 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Bottom Compact Horizontal Tool Dock */}
-      <div className="self-center pointer-events-auto flex items-center gap-1 bg-neutral-950/92 border border-neutral-800 rounded-2xl p-1 shadow-2xl">
+      {/* Bottom Compact Dark-Iron Tool Dock */}
+      <div className="self-center pointer-events-auto flex items-center gap-0.5 bg-stone-950/92 border border-amber-900/50 rounded-md p-0.5 shadow-2xl">
         <button
           onClick={() => onSelectTool('sword')}
-          className={`px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
-            activeTool === 'sword' ? 'bg-amber-600 text-white' : 'text-neutral-400 hover:text-white'
+          className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer flex items-center gap-1 ${
+            activeTool === 'sword' ? 'bg-amber-700/90 text-stone-950' : 'text-stone-400 hover:text-stone-100'
           }`}
         >
           <span>🗡️</span><span className="hidden lg:inline">Espada</span>
         </button>
         <button
           onClick={() => onSelectTool('axe')}
-          className={`px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
-            activeTool === 'axe' ? 'bg-emerald-600 text-white' : 'text-neutral-400 hover:text-white'
+          className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer flex items-center gap-1 ${
+            activeTool === 'axe' ? 'bg-emerald-700 text-white' : 'text-stone-400 hover:text-stone-100'
           }`}
         >
           <span>🪓</span><span className="hidden lg:inline">Hacha</span>
         </button>
         <button
           onClick={() => onSelectTool('pickaxe')}
-          className={`px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
-            activeTool === 'pickaxe' ? 'bg-sky-600 text-white' : 'text-neutral-400 hover:text-white'
+          className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer flex items-center gap-1 ${
+            activeTool === 'pickaxe' ? 'bg-sky-700 text-white' : 'text-stone-400 hover:text-stone-100'
           }`}
         >
           <span>⛏️</span><span className="hidden lg:inline">Pico</span>
         </button>
         <button
           onClick={() => onSelectTool('fishing_rod')}
-          className={`px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
-            activeTool === 'fishing_rod' ? 'bg-cyan-600 text-white' : 'text-neutral-400 hover:text-white'
+          className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer flex items-center gap-1 ${
+            activeTool === 'fishing_rod' ? 'bg-cyan-700 text-white' : 'text-stone-400 hover:text-stone-100'
           }`}
         >
           <span>🎣</span><span className="hidden lg:inline">Pesca</span>
         </button>
-        <div className="w-px h-4 bg-neutral-800 mx-0.5" />
+        <div className="w-px h-4 bg-stone-800 mx-0.5" />
         {onQuickHeal && (
           <button
             onClick={(e) => {
               onQuickHeal();
               e.currentTarget.blur();
             }}
-            className={`px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 border ${
+            className={`px-2 py-1 rounded text-[10px] font-semibold cursor-pointer flex items-center gap-1 border ${
               hpPercent < 80 && (quickHealCount > 0 || stats.fish > 0)
-                ? 'bg-rose-900 hover:bg-rose-800 text-rose-100 border-rose-400'
-                : 'bg-neutral-900 hover:bg-neutral-800 text-rose-300 border-neutral-700'
+                ? 'bg-rose-950 hover:bg-rose-900 text-rose-100 border-rose-500/80'
+                : 'bg-stone-900 hover:bg-stone-800 text-rose-300 border-stone-700'
             }`}
             title="Curación rápida (H): usa Poción de Vida o Pescado"
             aria-label="Curación rápida"
           >
             <span>{quickHealCount > 0 ? '🧪' : '🐟'}</span>
             <span className="font-mono text-[10px] tabular-nums">{quickHealCount > 0 ? quickHealCount : stats.fish}</span>
-            <span className="hidden lg:inline text-[9px] text-neutral-400">[H]</span>
+            <span className="hidden lg:inline text-[9px] text-stone-400">[H]</span>
           </button>
         )}
         <button
@@ -691,7 +707,7 @@ export const HUD: React.FC<HUDProps> = ({
             onToggleCamera();
             e.currentTarget.blur();
           }}
-          className="px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 bg-neutral-900 hover:bg-neutral-800 text-sky-300 border border-neutral-700"
+          className="px-2 py-1 rounded text-[10px] font-semibold cursor-pointer flex items-center gap-1 bg-stone-900 hover:bg-stone-800 text-sky-300 border border-stone-700"
           title="Cambiar vista 3D (V)"
         >
           <span>🎥</span><span className="hidden lg:inline">{cameraPreset === 'close' ? 'Cerca' : 'Iso'}</span>

@@ -21,10 +21,10 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           lang: 'es',
-          name: "Lumberjack's Quest: The 4 Elemental Dungeons",
-          short_name: 'Shy Wu Zar',
+          name: 'Zan Dur Dynasty: 4 Elements',
+          short_name: 'Zan Dur Dynasty',
           description:
-            'RPG de acción 3D con mundo abierto Shy Wu Zar, mazmorras elementales, casas explorables e invocación astral.',
+            'RPG de acción 3D en el continente Zan Dur con los 4 Elementos, casas explorables e invocación astral.',
           theme_color: '#060911',
           background_color: '#060911',
           display: 'fullscreen',

@@ -89,10 +89,10 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
           </div>
           <div className="text-left">
             <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.22em] text-emerald-300 font-bold">
-              Shy Wu Zar · Zar Du
+              Continente Zan Dur · Shy Wu Zar
             </div>
-            <h1 className="text-xl sm:text-3xl font-black uppercase tracking-tight text-white leading-none">
-              Lumberjack&apos;s Quest
+            <h1 className="text-lg sm:text-2xl font-black uppercase tracking-tight text-white leading-tight">
+              Zan Dur Dynasty: 4 Elements
             </h1>
             <p className="text-[11px] sm:text-xs text-amber-300 font-bold uppercase tracking-wider mt-0.5">
               Supervivencia · Forja · 4 Salas Elementales

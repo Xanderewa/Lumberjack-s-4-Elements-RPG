@@ -36,8 +36,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
 }) => {
   const [selectedClass, setSelectedClass] = useState<PlayerClass>(stats.playerClass || 'lumberjack');
   const [difficulty, setDifficulty] = useState<DifficultyMode>(stats.difficulty || 'normal');
+  const [highlightedSkinId, setHighlightedSkinId] = useState<string>('dragon_knight');
   const [bgFailed, setBgFailed] = useState(false);
   const [brokenPortraits, setBrokenPortraits] = useState<Record<string, boolean>>({});
+  const highlightedSkin = HERO_SKINS.find((s) => s.id === highlightedSkinId) || HERO_SKINS[0];
 
   useEffect(() => {
     setDifficulty(stats.difficulty || 'normal');
@@ -54,81 +56,95 @@ export const GameModals: React.FC<GameModalsProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [state, onStart, selectedClass, difficulty]);
 
-  if (state === 'playing') return null;
+  if (state === 'title' || state === 'paused' || state === 'fallen' || state === 'victory') {
+    // render below
+  } else {
+    return null;
+  }
 
   return (
     <div
       className={`fixed inset-0 z-40 flex select-none ${
         state === 'title'
-          ? 'items-end justify-center pb-3 sm:pb-5 px-2.5 sm:px-4 bg-neutral-950 overflow-hidden'
-          : 'items-center justify-center p-3 sm:p-4 bg-black/75'
+          ? 'items-end justify-center pb-3 sm:pb-6 px-2.5 sm:px-5 bg-stone-950 overflow-hidden'
+          : 'items-center justify-center p-3 sm:p-4 bg-black/78'
       }`}
     >
-      {/* Full-bleed Key Art Backdrop on Title Screen */}
+      {/* Full-bleed Key Art Backdrop with Serious Dark-Medieval Chiaroscuro Vignette */}
       {state === 'title' && (
         <>
           {!bgFailed && (
             <img
               src="/art/title_key_art.jpg"
-              alt="Campamento de supervivencia Zar Du frente a los 4 portales elementales"
+              alt="Crónicas de Zar Du frente a los 4 santuarios elementales"
               referrerPolicy="no-referrer"
               onError={() => setBgFailed(true)}
-              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none brightness-[0.82] contrast-[1.08] saturate-[0.78]"
             />
           )}
           <div
             className="absolute inset-0 pointer-events-none"
             style={{
               background:
-                'linear-gradient(180deg, rgba(6,12,16,0.35) 0%, rgba(6,12,16,0.18) 38%, rgba(6,10,14,0.82) 72%, rgba(5,7,10,0.96) 100%)',
+                'radial-gradient(ellipse at 50% 30%, rgba(28,18,12,0.16) 0%, rgba(12,10,9,0.58) 58%, rgba(8,7,6,0.96) 100%)',
+            }}
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(10,8,7,0.68) 0%, rgba(12,10,9,0.12) 28%, rgba(10,9,8,0.82) 70%, rgba(7,6,6,0.98) 100%)',
             }}
           />
 
           {/* Floating top-right title controls */}
-          <div className="absolute top-[max(10px,env(safe-area-inset-top))] right-[max(10px,env(safe-area-inset-right))] z-20 flex items-center gap-1.5">
+          <div className="absolute top-[max(12px,env(safe-area-inset-top))] right-[max(12px,env(safe-area-inset-right))] z-20 flex items-center gap-1.5">
             {onOpenGuide && (
               <button
                 onClick={onOpenGuide}
-                className="px-2.5 py-1.5 rounded-xl bg-neutral-950/90 hover:bg-neutral-900 border border-sky-500/80 text-sky-200 text-[11px] font-bold flex items-center gap-1 shadow-xl cursor-pointer"
+                className="px-3 py-1.5 rounded-md bg-stone-950/90 hover:bg-stone-900 border border-amber-700/60 text-amber-200 text-[11px] font-semibold tracking-wide flex items-center gap-1.5 shadow-xl cursor-pointer transition-colors"
                 aria-label="Abrir Guía e Instrucciones"
               >
-                <span>📘</span>
-                <span className="hidden sm:inline">Guía</span>
+                <span>Códice</span>
               </button>
             )}
             {onToggleMusic && (
               <button
                 onClick={onToggleMusic}
-                className="w-8 h-8 rounded-xl bg-neutral-950/90 hover:bg-neutral-900 border border-emerald-500/80 text-emerald-200 text-sm flex items-center justify-center shadow-xl cursor-pointer"
-                title={isMusicMuted ? 'Activar música de fondo' : 'Silenciar música de fondo'}
+                className="w-8 h-8 rounded-md bg-stone-950/90 hover:bg-stone-900 border border-amber-700/50 text-amber-200 text-xs flex items-center justify-center shadow-xl cursor-pointer transition-colors"
+                title={isMusicMuted ? 'Activar música medieval' : 'Silenciar música medieval'}
                 aria-label={isMusicMuted ? 'Activar música' : 'Silenciar música'}
               >
-                {isMusicMuted ? '🔇' : '🎵'}
+                {isMusicMuted ? '🔇' : '♪'}
               </button>
             )}
           </div>
         </>
       )}
 
-      {/* 1. TITLE SCREEN */}
+      {/* 1. SERIOUS ANCIENT MEDIEVAL TITLE SCREEN */}
       {state === 'title' && (
-        <div className="relative z-10 w-full max-w-3xl max-h-[92dvh] overflow-y-auto flex flex-col items-center gap-2 sm:gap-2.5 text-neutral-100">
-          {/* Title Crest floating cleanly over art */}
-          <div className="text-center mb-0.5">
-            <div className="text-[9px] sm:text-[10px] font-mono uppercase tracking-[0.26em] text-emerald-300 font-bold">
-              Shy Wu Zar · Zar Du
+        <div className="relative z-10 w-full max-w-3xl max-h-[92dvh] overflow-y-auto flex flex-col items-center gap-2.5 sm:gap-3 text-stone-100">
+          {/* Heraldic Editorial Crest */}
+          <div className="text-center mb-0.5 px-2">
+            <div className="flex items-center justify-center gap-2.5 mb-1">
+              <span className="h-px w-8 sm:w-14 bg-gradient-to-r from-transparent to-amber-600/80" />
+              <span className="text-[9px] sm:text-[10px] font-serif uppercase tracking-[0.34em] text-amber-400/90 font-semibold">
+                Continente Zan Dur · Shy Wu Zar
+              </span>
+              <span className="h-px w-8 sm:w-14 bg-gradient-to-l from-transparent to-amber-600/80" />
             </div>
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-white uppercase leading-none drop-shadow-[0_3px_10px_rgba(0,0,0,0.9)]">
-              Lumberjack&apos;s Quest 3D
+            <h1 className="font-serif text-2xl sm:text-4xl font-bold tracking-[0.06em] text-stone-100 uppercase leading-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)]">
+              Zan Dur Dynasty: 4 Elements
             </h1>
-            <p className="text-[11px] sm:text-xs font-bold text-amber-300 mt-0.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-              Supervivencia · Forja +10 · 10 Skins · 4 Salas Elementales
+            <p className="text-[10px] sm:text-xs font-serif tracking-[0.2em] uppercase text-amber-200/80 mt-1 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
+              Crónicas de Zan Dur y los Cuatro Elementos
             </p>
           </div>
 
-          {/* Main Compact Command Card */}
-          <div className="w-full bg-neutral-950/90 border-2 border-emerald-500/75 rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 shadow-2xl flex flex-col gap-2">
-            {/* 3 Starter Class Cards with AI Portraits */}
+          {/* Obsidian & Forged-Bronze War Hall Panel */}
+          <div className="w-full bg-stone-950/92 border border-amber-700/50 rounded-lg p-3 sm:p-4 shadow-[0_24px_80px_rgba(0,0,0,0.9)] flex flex-col gap-2.5">
+            {/* 3 Starter Class Cards */}
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
               {(['lumberjack', 'dwarf', 'mage'] as PlayerClass[]).map((cKey) => {
                 const prof = CLASS_PROFILES[cKey];
@@ -139,13 +155,13 @@ export const GameModals: React.FC<GameModalsProps> = ({
                   <button
                     key={cKey}
                     onClick={() => setSelectedClass(cKey)}
-                    className={`flex items-center gap-2 text-left p-1.5 sm:p-2 rounded-xl border-2 transition-all cursor-pointer ${
+                    className={`flex items-center gap-2 text-left p-1.5 sm:p-2 rounded-md border transition-all cursor-pointer ${
                       isSelected
-                        ? 'bg-emerald-950/95 border-emerald-400'
-                        : 'bg-neutral-900/90 border-neutral-800 hover:border-neutral-600'
+                        ? 'bg-amber-950/40 border-amber-500/85 shadow-[inset_0_0_20px_rgba(180,83,9,0.2)]'
+                        : 'bg-stone-900/75 border-stone-800 hover:border-amber-800/70'
                     }`}
                   >
-                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-lg overflow-hidden border border-neutral-700 shrink-0 bg-neutral-950">
+                    <div className="w-9 h-9 sm:w-11 sm:h-11 rounded overflow-hidden border border-stone-700 shrink-0 bg-stone-950">
                       {!failed ? (
                         <img
                           src={portrait}
@@ -163,10 +179,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
                       )}
                     </div>
                     <div className="min-w-0">
-                      <strong className="text-[11px] sm:text-xs text-white block truncate">
+                      <strong className="font-serif text-[11px] sm:text-xs text-stone-100 block truncate">
                         {prof.name}
                       </strong>
-                      <span className="text-[9px] sm:text-[10px] text-amber-300 font-semibold block truncate">
+                      <span className="text-[9px] sm:text-[10px] text-amber-400/85 block truncate">
                         {prof.title}
                       </span>
                     </div>
@@ -175,36 +191,58 @@ export const GameModals: React.FC<GameModalsProps> = ({
               })}
             </div>
 
-            {/* Preview strip of all 10 AI hero skins */}
-            <div className="hidden sm:flex [@media(max-height:520px)]:hidden items-center justify-between gap-2 bg-neutral-900/80 border border-neutral-800 rounded-xl px-2.5 py-1.5">
-              <span className="text-[10px] font-bold uppercase text-neutral-300 shrink-0">
-                10 Skins IA
-              </span>
-              <div className="flex items-center gap-1 overflow-x-auto">
-                {HERO_SKINS.map((skin) => (
-                  <div
-                    key={skin.id}
-                    title={`${skin.name} · ${skin.role}`}
-                    className="w-7 h-7 rounded-lg overflow-hidden border shrink-0 bg-neutral-950"
-                    style={{ borderColor: skin.starter ? skin.accentColor : '#3f3f46' }}
-                  >
-                    {!brokenPortraits[skin.id] ? (
-                      <img
-                        src={skin.portraitUrl}
-                        alt={skin.name}
-                        referrerPolicy="no-referrer"
-                        onError={() =>
-                          setBrokenPortraits((p) => ({ ...p, [skin.id]: true }))
-                        }
-                        className="w-full h-full object-cover object-top"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs">
-                        {skin.icon}
-                      </div>
-                    )}
-                  </div>
-                ))}
+            {/* Interactive 10-Skin Armory Preview Strip */}
+            <div className="hidden sm:flex [@media(max-height:520px)]:hidden items-center justify-between gap-3 bg-stone-900/65 border border-stone-800/90 rounded-md px-3 py-2">
+              <div className="min-w-0 shrink">
+                <div className="text-[9px] uppercase tracking-[0.22em] text-amber-400/85 font-semibold">
+                  Armería 3D · 10 Aspectos
+                </div>
+                <div className="text-[11px] text-stone-200 font-serif truncate">
+                  {highlightedSkin.name}{' '}
+                  <span className="text-stone-400 font-sans text-[10px]">· {highlightedSkin.role}</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1 overflow-x-auto shrink-0">
+                {HERO_SKINS.map((skin) => {
+                  const isActive = skin.id === highlightedSkinId;
+                  const isNew3d =
+                    skin.id === 'dragon_knight' ||
+                    skin.id === 'necromancer' ||
+                    skin.id === 'witch_shadow' ||
+                    skin.id === 'elf';
+                  return (
+                    <button
+                      key={skin.id}
+                      type="button"
+                      onClick={() => setHighlightedSkinId(skin.id)}
+                      onMouseEnter={() => setHighlightedSkinId(skin.id)}
+                      title={`${skin.name} · ${skin.role}${isNew3d ? ' (Modelo 3D Angular)' : ''}`}
+                      className={`w-7 h-7 rounded overflow-hidden border shrink-0 bg-stone-950 cursor-pointer transition-all ${
+                        isActive
+                          ? 'border-amber-400 scale-105'
+                          : isNew3d
+                            ? 'border-amber-700/75 opacity-90 hover:opacity-100'
+                            : 'border-stone-700 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      {!brokenPortraits[skin.id] ? (
+                        <img
+                          src={skin.portraitUrl}
+                          alt={skin.name}
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setBrokenPortraits((p) => ({ ...p, [skin.id]: true }))
+                          }
+                          className="w-full h-full object-cover object-top"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-xs">
+                          {skin.icon}
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -220,10 +258,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
                       setDifficulty(mode);
                       onChangeDifficulty(mode);
                     }}
-                    className={`py-1 sm:py-1.5 px-2 rounded-xl border text-[10px] sm:text-xs font-bold cursor-pointer transition-colors ${
+                    className={`py-1.5 px-2 rounded-md border text-[10px] sm:text-[11px] font-semibold tracking-wide uppercase cursor-pointer transition-colors ${
                       active
-                        ? 'bg-neutral-800 border-amber-400 text-white'
-                        : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:border-neutral-600'
+                        ? 'bg-stone-800/95 border-amber-500/80 text-amber-200'
+                        : 'bg-stone-900/70 border-stone-800 text-stone-400 hover:border-stone-600 hover:text-stone-200'
                     }`}
                   >
                     {prof.badge}
@@ -232,28 +270,28 @@ export const GameModals: React.FC<GameModalsProps> = ({
               })}
             </div>
 
-            {/* Primary CTA Row */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
+            {/* Primary Forged-Bronze CTA Row */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5">
               <button
                 data-start="true"
                 onClick={() => onStart(selectedClass, difficulty)}
-                className="flex-1 sm:flex-none px-7 sm:px-9 py-2 sm:py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-black text-xs sm:text-sm uppercase tracking-wider shadow-xl transition-all cursor-pointer active:scale-95"
+                className="flex-1 sm:flex-none px-8 sm:px-11 py-2.5 rounded-md bg-gradient-to-b from-amber-500 via-amber-600 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-300/60 text-stone-950 font-serif font-bold text-xs sm:text-sm uppercase tracking-[0.16em] shadow-xl transition-all cursor-pointer active:scale-[0.98]"
               >
-                ¡Comenzar Aventura!
+                Entrar a Zar Du
               </button>
               {onOpenGuide && (
                 <button
                   onClick={onOpenGuide}
-                  className="px-3.5 py-2 sm:py-2.5 rounded-2xl bg-neutral-900 hover:bg-neutral-800 border border-sky-600/80 text-sky-200 font-bold text-xs uppercase cursor-pointer"
+                  className="px-4 py-2.5 rounded-md bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-200 font-semibold text-xs uppercase tracking-wider cursor-pointer transition-colors"
                 >
-                  📘 Guía
+                  Guía
                 </button>
               )}
               <PWAInstallButton />
             </div>
 
-            <div className="text-[9px] sm:text-[10px] text-neutral-400 font-medium text-center truncate">
-              WASD Mover · Espacio Acción · Q/E/F/G/R Habilidades · C Forja · I Mochila · J Misiones · N Hablar · M Mapa
+            <div className="text-[9px] sm:text-[10px] text-stone-500 tracking-wide text-center truncate">
+              WASD Mover · Espacio Acción · Q/E/F/G/R Habilidades · P Perfil 3D · C Forja · I Mochila · M Mapa
             </div>
           </div>
         </div>

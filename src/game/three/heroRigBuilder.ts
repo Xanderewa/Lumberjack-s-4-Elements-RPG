@@ -10,6 +10,13 @@ import {
 import { MaterialLibrary } from './materials';
 import { HeroTextureLibrary, createHeroTextureLibrary } from './heroTextures';
 import { buildAngularToolMesh } from './heroWeapons';
+import {
+  buildDragonKnightParts,
+  buildEmeraldArcherParts,
+  buildLichNecromancerParts,
+  buildShadowWitchParts,
+  isBespokeSkinId,
+} from './heroSkinRigs';
 
 export interface HeroRigParts {
   bodyGroup: THREE.Group;
@@ -29,7 +36,7 @@ export interface HeroRigParts {
 }
 
 /** Small faceted angular plate helper with beveled ExtrudeGeometry */
-function makeBeveledPlate(
+export function makeBeveledPlate(
   pts: Array<[number, number]>,
   depth: number,
   mat: THREE.Material,
@@ -54,7 +61,7 @@ function makeBeveledPlate(
 }
 
 /** Articulated angular armored gauntlet fist wrapping cleanly around (0, -palmDrop, 0) */
-function makeGauntletFist(
+export function makeGauntletFist(
   gloveMat: THREE.Material,
   metalMat: THREE.Material,
   scale = 1
@@ -85,7 +92,7 @@ function makeGauntletFist(
 }
 
 /** Sculpted faceted head block with painted portrait front face texture (+Z) */
-function makeAngularHeadBlock(
+export function makeAngularHeadBlock(
   w: number,
   h: number,
   d: number,
@@ -131,7 +138,7 @@ function makeAngularHeadBlock(
  * Solid beveled curved shoulder pauldron arch lying in the XY plane, extruded front-to-back along Z.
  * Strictly hugs the TOP (+Y) and OUTER (sx * +X) deltoid of the arm pivot at (0,0,0).
  */
-function makeCurvedPauldronArch(
+export function makeCurvedPauldronArch(
   sx: number,
   radius: number,
   thickness: number,
@@ -173,7 +180,7 @@ function makeCurvedPauldronArch(
 }
 
 /** Faceted steel knee poleyn */
-function makeKneeGuard(mat: THREE.Material, s = 1): THREE.Mesh {
+export function makeKneeGuard(mat: THREE.Material, s = 1): THREE.Mesh {
   return makeBeveledPlate(
     [
       [0, 0.075 * s],
@@ -190,7 +197,7 @@ function makeKneeGuard(mat: THREE.Material, s = 1): THREE.Mesh {
 }
 
 /** Heavy angular warrior boot grounded precisely at local y = bottom */
-function makeHeavyBoot(
+export function makeHeavyBoot(
   leatherMat: THREE.Material,
   metalMat: THREE.Material,
   soleMat: THREE.Material,
@@ -1460,6 +1467,9 @@ function applySkinOverlay(
     parts.backAccessoryGroup.remove(parts.backAccessoryGroup.children[0]);
   }
 
+  // Bespoke angular archetypes already include full sculpted horns, crowns, hats, quivers & cloaks!
+  if (isBespokeSkinId(sid)) return;
+
   // Only tint non-classic skins so each base archetype retains its iconic reference sheet palette!
   const ironMat = new THREE.MeshPhysicalMaterial({
     color: 0xaab4be,
@@ -1644,6 +1654,11 @@ export function buildAngularHeroRig(
   root.add(whirlwindRing);
 
   const createPartsForClass = (cls: PlayerClass, app: CharacterAppearance): HeroRigParts => {
+    const sid = app.skinId;
+    if (sid === 'dragon_knight' || sid === 'viking') return buildDragonKnightParts(app, mats, heroTex);
+    if (sid === 'necromancer') return buildLichNecromancerParts(app, mats, heroTex);
+    if (sid === 'witch_shadow') return buildShadowWitchParts(app, mats, heroTex);
+    if (sid === 'elf') return buildEmeraldArcherParts(app, mats, heroTex);
     if (cls === 'mage') return buildElfMageParts(app, mats, heroTex);
     if (cls === 'dwarf') return buildDwarfMinerParts(app, mats, heroTex);
     return buildLumberjackParts(app, mats, heroTex);
@@ -1778,7 +1793,10 @@ export function buildAngularHeroRig(
     updateAppearance(app: CharacterAppearance, cls: PlayerClass) {
       const classChanged = cls !== activeClass;
       const skinChanged = app.skinId !== activeSkinId;
-      if (classChanged) {
+      const archetypeChanged =
+        isBespokeSkinId(app.skinId) ||
+        isBespokeSkinId(activeSkinId);
+      if (classChanged || (skinChanged && archetypeChanged)) {
         root.remove(parts.bodyGroup);
         activeClass = cls;
         activeSkinId = app.skinId;

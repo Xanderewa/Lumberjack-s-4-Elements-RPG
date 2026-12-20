@@ -66,107 +66,178 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/88 select-none">
-      <div className="w-full max-w-5xl max-h-[96vh] bg-neutral-950 border-2 border-amber-600/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col text-neutral-100">
+      <div className="w-full max-w-5xl max-h-[96vh] bg-stone-950 border border-amber-700/70 rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col text-stone-100">
         {/* Top Bar: Title + Energy Bar + Continent / Menu / Close */}
-        <div className="px-2.5 sm:px-4 py-1.5 sm:py-2 border-b border-neutral-800 bg-neutral-900 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
-            <span className="text-lg sm:text-xl">🗺️</span>
+        <div className="px-3 sm:px-4 py-2 border-b border-amber-900/45 bg-stone-900/95 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            <span className="text-lg">🧭</span>
             <div className="min-w-0">
-              <h2 className="text-xs sm:text-base font-black text-amber-300 uppercase leading-tight truncate">
-                Mapa Regional · 30 km
+              <h2 className="font-serif text-xs sm:text-base font-bold text-amber-200 uppercase tracking-wider leading-tight truncate">
+                Carta de Zar Du · 30 km
               </h2>
-              <p className="hidden lg:block text-[10px] text-neutral-400">
-                Base, Bosques, Acantilados, Mansión Vieja, Bases para Saquear, Mercader y Portales
+              <p className="hidden lg:block text-[10px] text-stone-400">
+                Rutas de caravanas, bosques, acantilados, refugios hostiles y portales elementales
               </p>
             </div>
           </div>
 
           {/* Energy Meter */}
-          <div className="flex items-center gap-1.5 sm:gap-2 bg-neutral-950 border border-amber-500/60 rounded-xl px-2 py-1 shrink-0">
-            <span className="text-xs sm:text-sm">⚡</span>
+          <div className="flex items-center gap-2 bg-stone-950 border border-amber-700/55 rounded-md px-2 py-1 shrink-0">
+            <span className="text-xs">⚡</span>
             <div className="w-20 sm:w-28">
-              <div className="flex justify-between text-[9px] sm:text-[10px] font-mono font-bold">
+              <div className="flex justify-between text-[9px] sm:text-[10px] font-mono font-bold leading-none">
                 <span className="text-amber-300 tabular-nums">
                   {energyInfo.energy}/{energyInfo.maxEnergy}
                 </span>
-                <span className="text-emerald-300">+{ENERGY_REGEN_PER_MIN}/m</span>
+                <span className="text-emerald-400">+{ENERGY_REGEN_PER_MIN}/m</span>
               </div>
-              <div className="w-full h-1.5 bg-neutral-800 rounded-full overflow-hidden mt-0.5">
+              <div className="w-full h-1 bg-stone-800 rounded-[2px] overflow-hidden mt-1">
                 <div
-                  className="h-full bg-gradient-to-r from-amber-500 to-yellow-300 rounded-full"
+                  className="h-full bg-gradient-to-r from-amber-600 to-yellow-300"
                   style={{ width: `${energyPct}%` }}
                 />
               </div>
             </div>
             {energyInfo.secondsToNextPoint > 0 && (
-              <span className="text-[9px] font-mono text-neutral-400 tabular-nums hidden lg:inline">
+              <span className="text-[9px] font-mono text-stone-400 tabular-nums hidden lg:inline">
                 +1 en {energyInfo.secondsToNextPoint}s
               </span>
             )}
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               onClick={onOpenContinentMap}
-              className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-sky-900 hover:bg-sky-800 border border-sky-500/70 text-sky-100 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-md bg-stone-800 hover:bg-stone-700 border border-sky-700/70 text-sky-200 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
             >
-              50km
+              50 km
             </button>
             <button
               onClick={onReturnToMenu}
-              className="px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-red-950 hover:bg-red-900 border border-red-600/80 text-red-100 text-[10px] font-bold cursor-pointer whitespace-nowrap"
+              className="px-2.5 py-1.5 rounded-md bg-red-950/85 hover:bg-red-900 border border-red-700/70 text-red-100 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
             >
               Menú Principal
             </button>
             <button
               onClick={onClose}
               aria-label="Cerrar Mapa"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-sm cursor-pointer shrink-0"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-sm cursor-pointer shrink-0 border border-stone-700"
             >
               ✕
             </button>
           </div>
         </div>
 
-        {/* Main Split Layout: Interactive Map Canvas + Zone Detail Card */}
+        {/* Main Split Layout: Illustrated Cartographic Board + Zone Detail Card */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
           {/* Interactive Map Board */}
-          <div className="relative flex-1 min-h-[210px] sm:min-h-[280px] bg-stone-900 overflow-hidden">
+          <div className="relative flex-1 min-h-[220px] sm:min-h-[300px] bg-stone-900 overflow-hidden">
             {!imgFailed ? (
               <img
                 src="/art/regional_map_bg.jpg"
                 alt="Mapa Regional de Zar Du"
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover opacity-90"
+                className="w-full h-full object-cover opacity-85 sepia-[0.28] contrast-[1.08] brightness-[0.82]"
               />
             ) : (
-              <div className="w-full h-full bg-gradient-to-br from-emerald-950 via-stone-900 to-amber-950" />
+              <div className="w-full h-full bg-gradient-to-br from-[#2b261d] via-[#1f261e] to-[#2e2017]" />
             )}
+            {/* Subtle aged parchment / dark vignette */}
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 50%, rgba(28,20,12,0.06) 35%, rgba(12,10,8,0.68) 100%)',
+              }}
+            />
 
-            {/* Concentric 10km / 20km / 30km range rings */}
+            {/* Illustrated Cartography SVG Overlay: Contours, Ridges, Trade Roads, Compass Rose */}
             <svg
               className="absolute inset-0 w-full h-full pointer-events-none"
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
             >
-              <circle cx="50" cy="50" r="16" fill="none" stroke="rgba(251,191,36,0.28)" strokeWidth="0.35" strokeDasharray="1.5 1.5" />
-              <circle cx="50" cy="50" r="30" fill="none" stroke="rgba(251,191,36,0.22)" strokeWidth="0.35" strokeDasharray="2 2" />
-              <circle cx="50" cy="50" r="44" fill="none" stroke="rgba(251,191,36,0.18)" strokeWidth="0.35" strokeDasharray="2.5 2.5" />
-              {/* Travel line from Base (50,50) to selected node */}
+              {/* Fine parchment lat/lon grid */}
+              <g stroke="rgba(217,178,108,0.12)" strokeWidth="0.18">
+                <line x1="25" y1="0" x2="25" y2="100" />
+                <line x1="50" y1="0" x2="50" y2="100" />
+                <line x1="75" y1="0" x2="75" y2="100" />
+                <line x1="0" y1="25" x2="100" y2="25" />
+                <line x1="0" y1="50" x2="100" y2="50" />
+                <line x1="0" y1="75" x2="100" y2="75" />
+              </g>
+
+              {/* Topographic contour rings & distance circles */}
+              <g fill="none" stroke="rgba(245,208,132,0.25)">
+                <ellipse cx="50" cy="50" rx="15" ry="13.5" strokeWidth="0.3" strokeDasharray="1.4 1.2" />
+                <ellipse cx="50" cy="50" rx="29" ry="26" strokeWidth="0.3" strokeDasharray="2 1.6" />
+                <ellipse cx="50" cy="50" rx="43" ry="39" strokeWidth="0.28" strokeDasharray="2.6 2" />
+                {/* Subtle organic elevation hills */}
+                <path d="M10,20 Q18,12 28,18 T42,14" strokeOpacity="0.32" strokeWidth="0.28" />
+                <path d="M62,15 Q74,8 84,18 T94,26" strokeOpacity="0.32" strokeWidth="0.28" />
+                <path d="M12,78 Q22,70 32,80 T46,88" strokeOpacity="0.28" strokeWidth="0.28" />
+              </g>
+
+              {/* Stylized mountain ridge chevrons (North & East) */}
+              <g fill="none" stroke="rgba(229,199,145,0.42)" strokeWidth="0.45" strokeLinejoin="round">
+                <polyline points="14,14 17,9 20,14" />
+                <polyline points="18,16 22,9.5 26,16" />
+                <polyline points="72,15 76,9.5 80,15" />
+                <polyline points="78,17 81.5,11 85,17" />
+                <polyline points="83,38 86.5,33 90,38" />
+                <polyline points="85,43 89,37 93,43" />
+              </g>
+
+              {/* Curved ancient trade roads radiating from Base Zar Du (50,50) */}
+              <g fill="none" stroke="rgba(214,173,108,0.4)" strokeWidth="0.42" strokeLinecap="round">
+                <path d="M50,50 Q38,44 26,40" />
+                <path d="M50,50 Q62,40 74,30" />
+                <path d="M50,50 Q42,64 30,72" />
+                <path d="M50,50 Q64,62 76,72" />
+                <path d="M50,50 Q52,32 50,18" />
+                <path d="M50,50 Q30,54 16,58" />
+              </g>
+
+              {/* Highlighted active route line from Base (50,50) to selected zone */}
               {selectedZone.id !== 'zar_du_base' && (
-                <line
-                  x1="50"
-                  y1="50"
-                  x2={selectedZone.mapX}
-                  y2={selectedZone.mapY}
+                <path
+                  d={`M50,50 Q${(50 + selectedZone.mapX) / 2},${(50 + selectedZone.mapY) / 2 - 4} ${selectedZone.mapX},${selectedZone.mapY}`}
+                  fill="none"
                   stroke="#fbbf24"
-                  strokeWidth="0.6"
-                  strokeDasharray="1.8 1.2"
+                  strokeWidth="0.72"
+                  strokeDasharray="1.8 1.1"
+                  strokeLinecap="round"
                 />
               )}
+
+              {/* Subtle Ring Labels */}
+              <text x="50" y="34.5" fill="rgba(253,224,71,0.72)" fontSize="2.3" textAnchor="middle" fontFamily="serif">10 km</text>
+              <text x="50" y="21.5" fill="rgba(253,224,71,0.62)" fontSize="2.3" textAnchor="middle" fontFamily="serif">20 km</text>
+              <text x="50" y="8.8" fill="rgba(253,224,71,0.52)" fontSize="2.3" textAnchor="middle" fontFamily="serif">30 km</text>
             </svg>
+
+            {/* Ornate Corner Compass Rose */}
+            <div className="absolute bottom-2.5 left-2.5 pointer-events-none w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center opacity-90">
+              <svg viewBox="0 0 64 64" className="w-full h-full drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                <circle cx="32" cy="32" r="24" fill="rgba(18,14,10,0.78)" stroke="#b45309" strokeWidth="1.5" />
+                <circle cx="32" cy="32" r="19" fill="none" stroke="rgba(251,191,36,0.35)" strokeWidth="0.8" />
+                <polygon points="32,8 36,30 32,26 28,30" fill="#fbbf24" />
+                <polygon points="32,56 36,34 32,38 28,34" fill="#a8a29e" />
+                <polygon points="56,32 34,28 38,32 34,36" fill="#d6d3d1" />
+                <polygon points="8,32 30,28 26,32 30,36" fill="#d6d3d1" />
+                <text x="32" y="6.5" fill="#fde047" fontSize="6" fontWeight="bold" textAnchor="middle" fontFamily="serif">N</text>
+              </svg>
+            </div>
+
+            {/* Subtle Biome Region Typography */}
+            <div className="hidden sm:block pointer-events-none absolute top-3 left-4 font-serif text-[10px] tracking-[0.26em] uppercase text-amber-200/55">
+              Tierras Altas
+            </div>
+            <div className="hidden sm:block pointer-events-none absolute bottom-3 right-4 font-serif text-[10px] tracking-[0.26em] uppercase text-amber-200/50">
+              Frontera de Ceniza
+            </div>
 
             {/* Zone Pins */}
             {REGIONAL_ZONES.map((zone) => {
@@ -194,21 +265,21 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
                   title={`${zone.name} (${zone.distanceKm} km · ⚡${zone.energyCost})`}
                 >
                   <span
-                    className={`w-7 h-7 sm:w-9 sm:h-9 rounded-full border-2 flex items-center justify-center text-sm sm:text-base shadow-xl ${
-                      isBase ? 'bg-emerald-950' : locked ? 'bg-neutral-900 opacity-70' : onCooldown ? 'bg-stone-800' : 'bg-neutral-950'
+                    className={`w-7 h-7 sm:w-9 sm:h-9 rounded-md border-2 flex items-center justify-center text-sm sm:text-base shadow-xl ${
+                      isBase ? 'bg-emerald-950' : locked ? 'bg-stone-900 opacity-70' : onCooldown ? 'bg-stone-800' : 'bg-stone-950/95'
                     }`}
                     style={{ borderColor: isSelected ? '#fde047' : zone.color }}
                   >
                     {locked ? '🔒' : zone.icon}
                   </span>
                   <span
-                    className={`px-1.5 py-0.5 rounded bg-neutral-950/92 border border-neutral-700 text-[9px] font-bold text-white whitespace-nowrap shadow ${
+                    className={`px-1.5 py-[1px] rounded-sm bg-stone-950/95 border border-amber-900/60 text-[9px] font-serif font-semibold text-stone-100 whitespace-nowrap shadow ${
                       isSelected || isBase ? 'block' : 'hidden lg:block'
                     }`}
                   >
                     {zone.name}
                     {zone.distanceKm > 0 && (
-                      <span className="text-amber-300 font-mono ml-1">{zone.distanceKm}km</span>
+                      <span className="text-amber-300 font-mono ml-1 text-[8px]">{zone.distanceKm}km</span>
                     )}
                   </span>
                 </button>

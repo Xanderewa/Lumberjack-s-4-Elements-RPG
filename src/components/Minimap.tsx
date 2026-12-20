@@ -68,11 +68,11 @@ export const Minimap: React.FC<MinimapProps> = ({
   return (
     <button
       onClick={onOpenMap}
-      className="group relative w-[86px] h-[94px] sm:w-[106px] sm:h-[114px] rounded-2xl bg-neutral-950/92 border-2 border-amber-500/70 hover:border-amber-300 shadow-2xl overflow-hidden flex flex-col cursor-pointer transition-colors shrink-0 pointer-events-auto"
+      className="group relative w-[86px] h-[94px] sm:w-[104px] sm:h-[112px] rounded-md bg-stone-950/95 border border-amber-700/65 hover:border-amber-400 shadow-2xl overflow-hidden flex flex-col cursor-pointer transition-colors shrink-0 pointer-events-auto"
       title="Abrir Mapa del Continente Shy Wu Zar (M)"
       aria-label="Abrir Mapa de Shy Wu Zar"
     >
-      <div className="relative flex-1 w-full bg-emerald-950/90 overflow-hidden">
+      <div className="relative flex-1 w-full bg-[#1a221c] overflow-hidden">
         <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-full block">
           {/* Radar Background */}
           <rect
@@ -82,26 +82,30 @@ export const Minimap: React.FC<MinimapProps> = ({
             height={size}
             fill={
               isContinent
-                ? '#143322'
+                ? '#1b261d'
                 : currentDungeon === 'survival_base'
-                  ? '#193b25'
+                  ? '#1d2b1f'
                   : currentDungeon === 'regional_zone'
-                    ? '#232d22'
+                    ? '#23281e'
                     : currentDungeon === 'cosmic_void'
-                      ? '#1e1033'
+                      ? '#19102b'
                       : currentDungeon === 'castle_interior'
-                        ? '#3b2416'
-                        : '#231c24'
+                        ? '#2f1f14'
+                        : '#211c1f'
             }
           />
+
+          {/* Topographic contour rings & compass crosshair */}
+          <g opacity="0.24">
+            <circle cx={half} cy={half} r={half * 0.42} fill="none" stroke="#d4a96a" strokeWidth="0.6" strokeDasharray="2 2" />
+            <circle cx={half} cy={half} r={half * 0.8} fill="none" stroke="#d4a96a" strokeWidth="0.6" />
+            <line x1={half} y1={0} x2={half} y2={size} stroke="#d4a96a" strokeWidth="0.35" strokeDasharray="2 3" />
+            <line x1={0} y1={half} x2={size} y2={half} stroke="#d4a96a" strokeWidth="0.35" strokeDasharray="2 3" />
+          </g>
 
           {/* Continental grid & roads */}
           {isContinent && (
             <>
-              <g opacity="0.18">
-                <circle cx={half} cy={half} r={half * 0.45} fill="none" stroke="#86efac" strokeWidth="0.6" />
-                <circle cx={half} cy={half} r={half * 0.85} fill="none" stroke="#86efac" strokeWidth="0.6" />
-              </g>
               {majorRoads.map((rx) => {
                 const px = half + kmToPx(rx - kmX);
                 if (px < -2 || px > size + 2) return null;
@@ -220,22 +224,31 @@ export const Minimap: React.FC<MinimapProps> = ({
           />
         </svg>
 
-        {/* Compass N badge */}
-        <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[7px] font-black text-amber-300 leading-none drop-shadow">
+        {/* Cardinal Compass Badges */}
+        <span className="absolute top-0.5 left-1/2 -translate-x-1/2 text-[7px] font-serif font-bold text-amber-300 leading-none drop-shadow">
           N
+        </span>
+        <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 text-[6px] font-serif text-stone-400/80 leading-none">
+          S
+        </span>
+        <span className="absolute left-0.5 top-1/2 -translate-y-1/2 text-[6px] font-serif text-stone-400/80 leading-none">
+          O
+        </span>
+        <span className="absolute right-0.5 top-1/2 -translate-y-1/2 text-[6px] font-serif text-stone-400/80 leading-none">
+          E
         </span>
         {/* Distance badge if waypoint active */}
         {guidance && (
-          <span className="absolute bottom-0.5 right-1 text-[7px] font-mono font-bold text-yellow-300 bg-neutral-950/85 px-1 rounded leading-tight">
+          <span className="absolute bottom-0.5 right-1 text-[7px] font-mono font-bold text-yellow-300 bg-stone-950/90 px-1 rounded leading-tight">
             {guidance.distMeters >= 1000 ? `${guidance.distKm.toFixed(1)}km` : `${guidance.distMeters}m`} {guidance.cardinal}
           </span>
         )}
       </div>
 
       {/* Footer caption */}
-      <div className="w-full px-1.5 py-0.5 bg-neutral-950 border-t border-amber-500/40 flex items-center justify-between text-[8px] font-mono leading-none">
-        <span className="text-amber-300 font-bold group-hover:text-yellow-200 truncate">Shy Wu Zar</span>
-        <span className="text-neutral-400 font-bold ml-1">[M]</span>
+      <div className="w-full px-1.5 py-0.5 bg-stone-950 border-t border-amber-800/50 flex items-center justify-between text-[8px] font-serif leading-none">
+        <span className="text-amber-300/95 font-semibold group-hover:text-amber-200 truncate">Zar Du</span>
+        <span className="text-stone-400 font-mono font-bold ml-1">[M]</span>
       </div>
     </button>
   );
