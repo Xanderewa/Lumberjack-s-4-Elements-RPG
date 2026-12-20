@@ -98,6 +98,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy'>(initialTab || 'recipes');
   const [recipeCategory, setRecipeCategory] = useState<RecipeFilterCategory>('todas');
+  const [onlyCraftable, setOnlyCraftable] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   React.useEffect(() => {
@@ -331,35 +332,74 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-1 overflow-x-auto pb-1">
-              {RECIPE_CATEGORY_LABELS.map((cat) => (
-                <button
-                  key={cat.id}
-                  onClick={() => setRecipeCategory(cat.id)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer ${
-                    recipeCategory === cat.id
-                      ? 'bg-emerald-500 text-neutral-950'
-                      : 'bg-neutral-900 text-neutral-300 hover:text-white border border-neutral-800'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
-            {ESSENTIAL_RECIPES.filter((r) => recipeCategory === 'todas' || r.category === recipeCategory).map((rec) => {
+            {(() => {
+              const isRecAffordable = (rec: EssentialRecipe) => {
+                const cost = rec.cost;
+                return (
+                  (!cost.wood || stats.wood >= cost.wood) &&
+                  (!cost.stone || stats.stone >= cost.stone) &&
+                  (!cost.coal || coalCount >= cost.coal) &&
+                  (!cost.ironOre || ironOreCount >= cost.ironOre) &&
+                  (!cost.iron || stats.iron >= cost.iron) &&
+                  (!cost.gold || stats.gold >= cost.gold) &&
+                  (!cost.diamonds || (stats.diamonds || 0) >= cost.diamonds)
+                );
+              };
+              const isRecDone = (rec: EssentialRecipe) => {
+                const targetBackpackLv = rec.actionKind === 'upgrade_backpack' ? Number(rec.targetId || 1) : 0;
+                return (
+                  (rec.actionKind === 'upgrade_backpack' && backpackLevel >= targetBackpackLv) ||
+                  (rec.actionKind === 'craft_structure' && rec.targetId === 'furnace' && hasFurnace)
+                );
+              };
+              const craftableNowCount = ESSENTIAL_RECIPES.filter(
+                (r) => !isRecDone(r) && !(r.requiresFurnace && !hasFurnace) && isRecAffordable(r)
+              ).length;
+              const filteredRecipes = ESSENTIAL_RECIPES.filter((r) => {
+                if (recipeCategory !== 'todas' && r.category !== recipeCategory) return false;
+                if (onlyCraftable) {
+                  return !isRecDone(r) && !(r.requiresFurnace && !hasFurnace) && isRecAffordable(r);
+                }
+                return true;
+              });
+
+              return (
+                <>
+                  <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                    <button
+                      onClick={() => setOnlyCraftable((v) => !v)}
+                      aria-pressed={onlyCraftable}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-black whitespace-nowrap cursor-pointer border shrink-0 ${
+                        onlyCraftable
+                          ? 'bg-amber-400 border-amber-200 text-neutral-950'
+                          : 'bg-neutral-900 border-amber-600/60 text-amber-200 hover:bg-neutral-800'
+                      }`}
+                    >
+                      ✅ Solo crafteables ({craftableNowCount})
+                    </button>
+                    {RECIPE_CATEGORY_LABELS.map((cat) => (
+                      <button
+                        key={cat.id}
+                        onClick={() => setRecipeCategory(cat.id)}
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer ${
+                          recipeCategory === cat.id
+                            ? 'bg-emerald-500 text-neutral-950'
+                            : 'bg-neutral-900 text-neutral-300 hover:text-white border border-neutral-800'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                  {filteredRecipes.length === 0 && (
+                    <div className="text-center py-6 px-3 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs text-neutral-400">
+                      No hay recetas disponibles con los filtros actuales. Recolecta más materiales o desactiva &laquo;Solo crafteables&raquo;.
+                    </div>
+                  )}
+                  {filteredRecipes.map((rec) => {
               const cost = rec.cost;
-              const affordable =
-                (!cost.wood || stats.wood >= cost.wood) &&
-                (!cost.stone || stats.stone >= cost.stone) &&
-                (!cost.coal || coalCount >= cost.coal) &&
-                (!cost.ironOre || ironOreCount >= cost.ironOre) &&
-                (!cost.iron || stats.iron >= cost.iron) &&
-                (!cost.gold || stats.gold >= cost.gold) &&
-                (!cost.diamonds || (stats.diamonds || 0) >= cost.diamonds);
-              const targetBackpackLv = rec.actionKind === 'upgrade_backpack' ? Number(rec.targetId || 1) : 0;
-              const alreadyDone =
-                (rec.actionKind === 'upgrade_backpack' && backpackLevel >= targetBackpackLv) ||
-                (rec.actionKind === 'craft_structure' && rec.targetId === 'furnace' && hasFurnace);
+              const affordable = isRecAffordable(rec);
+              const alreadyDone = isRecDone(rec);
               const needsFurnaceBlocked = Boolean(rec.requiresFurnace && !hasFurnace);
               return (
                 <div
@@ -410,6 +450,9 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                 </div>
               );
             })}
+                </>
+              );
+            })()}
           </div>
         )}
 

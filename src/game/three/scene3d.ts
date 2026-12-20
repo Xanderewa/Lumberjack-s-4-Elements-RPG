@@ -118,7 +118,15 @@ export class Scene3D {
   private raiderWallHandles = new Map<string, BaseStructureMeshHandle>();
   private lastRaiderSignature = '';
   private loadedTexCache = new Map<string, THREE.Texture>();
-  private texLoader = new THREE.TextureLoader();
+  private activeSkillVfx: Array<{
+    mesh: THREE.Mesh;
+    age: number;
+    maxAge: number;
+    startScale: number;
+    endScale: number;
+    spinSpeed: number;
+  }> = [];
+  private skillVfxGroup = new THREE.Group();
   private propsGroup = new THREE.Group();
   private dynamicGroup = new THREE.Group();
 
@@ -258,7 +266,7 @@ export class Scene3D {
     this.textures = createTextureLibrary(this.renderer);
     this.mats = createMaterialLibrary(this.textures, this.isSoftware);
 
-    this.scene.add(this.envGroup, this.propsGroup, this.dynamicGroup);
+    this.scene.add(this.envGroup, this.propsGroup, this.dynamicGroup, this.skillVfxGroup);
 
     // Initial Hero rig
     this.heroRig = buildHeroRig(
@@ -366,26 +374,129 @@ export class Scene3D {
   }
 
   private getPackedFloorMaterial(textureUrl: string, fallbackHex: number, repeat = 12): THREE.MeshStandardMaterial {
-    let tex = this.loadedTexCache.get(`${textureUrl}_${repeat}`);
-    if (!tex && typeof window !== 'undefined') {
-      try {
-        tex = this.texLoader.load(textureUrl);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(repeat, repeat);
-        tex.anisotropy = 4;
-        this.loadedTexCache.set(`${textureUrl}_${repeat}`, tex);
-      } catch {
-        tex = undefined;
+    const pickSet = () => {
+      if (textureUrl.includes('cliff') || textureUrl.includes('slate')) return this.textures.caveFloor;
+      if (textureUrl.includes('mansion') || textureUrl.includes('cobble') || textureUrl.includes('stone')) {
+        return this.textures.cobblestone;
+      }
+      if (textureUrl.includes('twilight') || textureUrl.includes('astral')) return this.textures.imaginationFloor;
+      if (textureUrl.includes('raid') || textureUrl.includes('earth')) return this.textures.dirt;
+      if (textureUrl.includes('wood')) return this.textures.woodPlank;
+      return this.textures.grass;
+    };
+
+    const pbr = pickSet();
+    const mapKey = `packed_map_${textureUrl}_${repeat}`;
+    const bumpKey = `packed_bump_${textureUrl}_${repeat}`;
+    const roughKey = `packed_rough_${textureUrl}_${repeat}`;
+
+    let mapTex = this.loadedTexCache.get(mapKey);
+    if (!mapTex) {
+      mapTex = pbr.map.clone();
+      mapTex.wrapS = THREE.RepeatWrapping;
+      mapTex.wrapT = THREE.RepeatWrapping;
+      mapTex.repeat.set(repeat, repeat);
+      mapTex.needsUpdate = true;
+      this.loadedTexCache.set(mapKey, mapTex);
+    }
+
+    let bumpTex = this.loadedTexCache.get(bumpKey);
+    if (!bumpTex) {
+      bumpTex = pbr.bumpMap.clone();
+      bumpTex.wrapS = THREE.RepeatWrapping;
+      bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(repeat, repeat);
+      bumpTex.needsUpdate = true;
+      this.loadedTexCache.set(bumpKey, bumpTex);
+    }
+
+    let roughTex: THREE.Texture | undefined;
+    if (pbr.roughnessMap) {
+      roughTex = this.loadedTexCache.get(roughKey);
+      if (!roughTex) {
+        roughTex = pbr.roughnessMap.clone();
+        roughTex.wrapS = THREE.RepeatWrapping;
+        roughTex.wrapT = THREE.RepeatWrapping;
+        roughTex.repeat.set(repeat, repeat);
+        roughTex.needsUpdate = true;
+        this.loadedTexCache.set(roughKey, roughTex);
       }
     }
+
+    const tint = textureUrl.includes('raid')
+      ? 0xb09373
+      : textureUrl.includes('cliff')
+        ? 0x9aa9bc
+        : textureUrl.includes('mansion')
+          ? 0xb3aca6
+          : textureUrl.includes('twilight')
+            ? 0xd8b4fe
+            : textureUrl.includes('meadow')
+              ? 0xffffff
+              : fallbackHex;
+
     return new THREE.MeshStandardMaterial({
-      color: tex ? 0xffffff : fallbackHex,
-      map: tex || undefined,
+      color: tint,
+      map: mapTex,
+      bumpMap: bumpTex,
+      bumpScale: 0.11,
+      ...(roughTex ? { roughnessMap: roughTex } : {}),
       roughness: 0.88,
-      metalness: 0.04,
+      metalness: 0.05,
     });
+  }
+
+  private lastHalfPx = WORLD_SIZE / 2;
+
+  public triggerSkillVfx(
+    kind: 'whirlwind' | 'frost' | 'dash' | 'ultimate' | 'magic',
+    x: number,
+    y: number,
+    color: string,
+    radiusPx = 95
+  ) {
+    const [wx, wz] = toWorld3D(x, y, this.lastHalfPx || WORLD_SIZE / 2);
+    const worldRadius = Math.max(1.2, radiusPx * PX_TO_3D);
+
+    const makeWave = (
+      geo: THREE.BufferGeometry,
+      matColor: string,
+      maxAge: number,
+      startScale: number,
+      endScale: number,
+      yPos: number,
+      rotX = -Math.PI / 2,
+      spinSpeed = 4
+    ) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: matColor,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(wx, yPos, wz);
+      mesh.rotation.x = rotX;
+      mesh.scale.setScalar(startScale);
+      this.skillVfxGroup.add(mesh);
+      this.activeSkillVfx.push({ mesh, age: 0, maxAge, startScale, endScale, spinSpeed });
+    };
+
+    if (kind === 'whirlwind') {
+      makeWave(new THREE.RingGeometry(0.42, 0.98, 28), color, 0.42, 0.6, worldRadius * 1.15, 0.25, -Math.PI / 2, 11);
+      makeWave(new THREE.TorusGeometry(0.7, 0.07, 6, 24), '#fde047', 0.36, 0.7, worldRadius * 1.05, 0.85, Math.PI / 2, -14);
+    } else if (kind === 'frost') {
+      makeWave(new THREE.RingGeometry(0.3, 0.95, 24), '#67e8f9', 0.48, 0.5, worldRadius * 1.2, 0.22, -Math.PI / 2, 6);
+      makeWave(new THREE.TorusGeometry(0.65, 0.09, 6, 18), '#e0f2fe', 0.52, 0.6, worldRadius * 0.95, 0.9, Math.PI / 2, -5);
+    } else if (kind === 'dash') {
+      makeWave(new THREE.RingGeometry(0.4, 0.88, 20), color, 0.3, 0.85, worldRadius * 0.85, 0.3, -Math.PI / 2, 8);
+    } else if (kind === 'ultimate') {
+      makeWave(new THREE.RingGeometry(0.25, 1.0, 32), color, 0.62, 0.5, worldRadius * 1.35, 0.24, -Math.PI / 2, 9);
+      makeWave(new THREE.TorusGeometry(0.75, 0.12, 8, 28), '#ffffff', 0.55, 0.55, worldRadius * 1.15, 0.75, Math.PI / 2, -9);
+    } else {
+      makeWave(new THREE.RingGeometry(0.35, 0.9, 20), color, 0.32, 0.4, worldRadius * 0.75, 0.35, -Math.PI / 2, 6);
+    }
   }
 
   private rebuildEnvironment(world: WorldManager) {
@@ -562,15 +673,38 @@ export class Scene3D {
 
   private buildSurvivalBaseEnv(world: WorldManager, halfPx: number) {
     const world3D = BASE_WORLD_WIDTH * PX_TO_3D;
-    const meadowMat = this.getPackedFloorMaterial('/textures/packs/tex_forest_meadow.jpg', 0x3b6e3c, 12);
+    const meadowMat = this.getPackedFloorMaterial('/textures/packs/tex_forest_meadow.jpg', 0x3b6e3c, Math.max(12, Math.round(world3D / 4.2)));
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(world3D, world3D), meadowMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.envGroup.add(floor);
 
-    // Clear central 12x12 earthen refuge pad around (15,15)
+    // Clear central 12x12 warm packed-earth refuge pad around (15,15)
     const padSize = 12 * TILE_SIZE * PX_TO_3D;
-    const padMat = this.getPackedFloorMaterial('/textures/packs/tex_cliff_slate.jpg', 0x7a654b, 5);
+    const padRep = Math.max(4, Math.round(padSize / 3.4));
+    const padMap = this.textures.dirt.map.clone();
+    padMap.wrapS = THREE.RepeatWrapping;
+    padMap.wrapT = THREE.RepeatWrapping;
+    padMap.repeat.set(padRep, padRep);
+    padMap.needsUpdate = true;
+    const padBump = this.textures.dirt.bumpMap.clone();
+    padBump.wrapS = THREE.RepeatWrapping;
+    padBump.wrapT = THREE.RepeatWrapping;
+    padBump.repeat.set(padRep, padRep);
+    padBump.needsUpdate = true;
+    this.loadedTexCache.set('base_pad_dirt_map', padMap);
+    this.loadedTexCache.set('base_pad_dirt_bump', padBump);
+    const padMat = new THREE.MeshStandardMaterial({
+      color: 0xd8c3a5,
+      map: padMap,
+      bumpMap: padBump,
+      bumpScale: 0.08,
+      roughness: 0.94,
+      metalness: 0.0,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
     const pad = new THREE.Mesh(
       new THREE.PlaneGeometry(padSize, padSize),
       padMat
@@ -638,26 +772,231 @@ export class Scene3D {
 
   private buildRegionalZoneEnv(world: WorldManager, bp: RegionalWorldBlueprint, halfPx: number) {
     const world3D = bp.widthTiles * bp.tileSize * PX_TO_3D;
-    const floorMat = this.getPackedFloorMaterial(bp.groundTextureUrl, 0x334155, 14);
+    const floorRepeat = Math.max(12, Math.round(world3D / 4.2));
+    const floorMat = this.getPackedFloorMaterial(bp.groundTextureUrl, 0x334155, floorRepeat);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(world3D, world3D), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.envGroup.add(floor);
 
-    // Subtle stone perimeter border around the playable zone
-    const borderMat = this.mats.stoneDark;
+    // Outer ground apron extending beyond biome edge into fog so there's never a void cut-off
+    const apronMat = this.getPackedFloorMaterial(bp.groundTextureUrl, 0x26313d, Math.round(floorRepeat * 1.9));
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(world3D * 1.9, world3D * 1.9), apronMat);
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.y = -0.04;
+    apron.receiveShadow = true;
+    this.envGroup.add(apron);
+
+    // Approach trails connecting return gate, campfire, and compound/sanctuary (proportional UVs)
+    const trailSet = bp.theme === 'mansion' || bp.theme === 'cliffs' ? this.textures.cobblestone : this.textures.dirt;
+    for (let i = 0; i < (bp.trailSegments || []).length; i++) {
+      const seg = bp.trailSegments[i];
+      const [sx0, sz0] = toWorld3D(seg.x0, seg.y0, halfPx);
+      const [sx1, sz1] = toWorld3D(seg.x1, seg.y1, halfPx);
+      const len = Math.hypot(sx1 - sx0, sz1 - sz0);
+      const w3d = seg.width * PX_TO_3D;
+      const repX = Math.max(1, Math.round(len / 3.4));
+      const repZ = Math.max(1, Math.round(w3d / 3.4));
+      const mapClone = trailSet.map.clone();
+      mapClone.wrapS = THREE.RepeatWrapping;
+      mapClone.wrapT = THREE.RepeatWrapping;
+      mapClone.repeat.set(repX, repZ);
+      mapClone.needsUpdate = true;
+      const bumpClone = trailSet.bumpMap.clone();
+      bumpClone.wrapS = THREE.RepeatWrapping;
+      bumpClone.wrapT = THREE.RepeatWrapping;
+      bumpClone.repeat.set(repX, repZ);
+      bumpClone.needsUpdate = true;
+      this.loadedTexCache.set(`trail_map_${bp.zoneId}_${i}`, mapClone);
+      this.loadedTexCache.set(`trail_bump_${bp.zoneId}_${i}`, bumpClone);
+
+      const segMat = new THREE.MeshStandardMaterial({
+        color: bp.theme === 'twilight' ? 0x9b7bb8 : bp.theme === 'mansion' ? 0x9ca3af : 0xd6bfa2,
+        map: mapClone,
+        bumpMap: bumpClone,
+        bumpScale: 0.08,
+        roughness: 0.94,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      });
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(len, w3d), segMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = -Math.atan2(sz1 - sz0, sx1 - sx0);
+      strip.position.set((sx0 + sx1) / 2, 0.018 + i * 0.002, (sz0 + sz1) / 2);
+      strip.receiveShadow = true;
+      this.envGroup.add(strip);
+    }
+
+    // Natural Biome Perimeter Rim (boulders, pines, gothic pillars, obsidian spires) replacing flat gray boxes
     const half3D = world3D / 2;
-    const wallH = 1.6;
-    const wallT = 1.2;
-    const nWall = new THREE.Mesh(new THREE.BoxGeometry(world3D + wallT, wallH, wallT), borderMat);
-    nWall.position.set(0, wallH / 2, -half3D);
-    const sWall = nWall.clone();
-    sWall.position.z = half3D;
-    const eWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, wallH, world3D + wallT), borderMat);
-    eWall.position.set(half3D, wallH / 2, 0);
-    const wWall = eWall.clone();
-    wWall.position.x = -half3D;
-    this.envGroup.add(nWall, sWall, eWall, wWall);
+    const stepCount = 22;
+    const rimRockMat = bp.theme === 'twilight'
+      ? this.mats.createOreCrystalMaterial('#581c87', 0.35)
+      : bp.theme === 'mansion'
+        ? this.mats.stoneDark
+        : bp.theme === 'cliffs'
+          ? this.mats.stoneDark
+          : this.mats.stoneLight;
+    const rimTreeKind: 'pine' | 'oak' | 'mystic' = bp.theme === 'twilight' ? 'mystic' : bp.theme === 'raid' ? 'oak' : 'pine';
+    const rockGeo = new THREE.DodecahedronGeometry(1.8, 0);
+    for (let side = 0; side < 4; side++) {
+      for (let i = 0; i <= stepCount; i++) {
+        const t = i / stepCount;
+        const coord = -half3D + t * world3D;
+        // Leave opening directly behind the southern return gate
+        if (side === 1 && Math.abs(coord) < 3.4) continue;
+        const jitter = Math.sin(i * 12.9898 + side * 78.233) * 0.85;
+        const x = side === 0 || side === 1 ? coord : side === 2 ? half3D + 0.6 + jitter * 0.4 : -half3D - 0.6 + jitter * 0.4;
+        const z = side === 2 || side === 3 ? coord : side === 0 ? -half3D - 0.6 + jitter * 0.4 : half3D + 0.6 + jitter * 0.4;
+
+        const boulder = new THREE.Mesh(rockGeo, rimRockMat);
+        const s = 0.85 + Math.abs(Math.cos(i * 3.1 + side * 1.7)) * 0.9;
+        boulder.scale.set(s * 1.15, s * (bp.theme === 'cliffs' ? 1.8 : 0.82), s);
+        boulder.position.set(x, s * (bp.theme === 'cliffs' ? 1.25 : 0.48), z);
+        boulder.rotation.set(0.2 * jitter, i * 0.7, 0.1 * jitter);
+        boulder.castShadow = true;
+        boulder.receiveShadow = true;
+        this.envGroup.add(boulder);
+
+        if ((bp.theme === 'forest' || bp.theme === 'twilight' || bp.theme === 'merchant' || bp.theme === 'raid') && i % 3 === 1) {
+          const rimTree = buildTreeModel(rimTreeKind, this.mats, 9000 + side * 100 + i);
+          rimTree.group.position.set(x + (side === 2 ? 1.8 : side === 3 ? -1.8 : 0), 0, z + (side === 0 ? -1.8 : side === 1 ? 1.8 : 0));
+          rimTree.group.scale.setScalar(1.08 + Math.abs(jitter) * 0.2);
+          this.envGroup.add(rimTree.group);
+        } else if (bp.theme === 'mansion' && i % 4 === 0) {
+          const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.56, 4.4, 8), this.mats.stoneDark);
+          pillar.position.set(x, 2.2, z);
+          pillar.castShadow = true;
+          this.envGroup.add(pillar);
+        }
+      }
+    }
+
+    // 3D Environmental Landmarks / POIs
+    for (const lm of bp.landmarks || []) {
+      const [lx, lz] = toWorld3D(lm.x, lm.y, halfPx);
+      const lmGroup = new THREE.Group();
+      lmGroup.position.set(lx, 0, lz);
+
+      if (lm.kind === 'campfire') {
+        const ringGeo = new THREE.DodecahedronGeometry(0.28, 0);
+        for (let r = 0; r < 8; r++) {
+          const ang = (r / 8) * Math.PI * 2;
+          const st = new THREE.Mesh(ringGeo, this.mats.stoneDark);
+          st.position.set(Math.cos(ang) * 0.95, 0.14, Math.sin(ang) * 0.95);
+          st.scale.set(1.2, 0.75, 1.0);
+          lmGroup.add(st);
+        }
+        const ash = new THREE.Mesh(new THREE.CircleGeometry(0.9, 12), new THREE.MeshStandardMaterial({ color: 0x2a2421, roughness: 0.98 }));
+        ash.rotation.x = -Math.PI / 2;
+        ash.position.y = 0.03;
+        lmGroup.add(ash);
+
+        for (let l = 0; l < 3; l++) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.3, 6), this.mats.bark);
+          log.rotation.z = Math.PI / 2;
+          log.rotation.y = (l / 3) * Math.PI;
+          log.position.y = 0.18;
+          lmGroup.add(log);
+        }
+        const flameOuter = new THREE.Mesh(
+          new THREE.ConeGeometry(0.42, 1.05, 7),
+          new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.88 })
+        );
+        flameOuter.position.y = 0.58;
+        const flameCore = new THREE.Mesh(
+          new THREE.ConeGeometry(0.22, 0.65, 6),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a })
+        );
+        flameCore.position.y = 0.44;
+        const fireLight = new THREE.PointLight(0xfb923c, 14, 15, 1.5);
+        fireLight.position.set(0, 1.4, 0);
+        lmGroup.add(flameOuter, flameCore, fireLight);
+        this.forgeAnim = { flameOuter, flameCore, fireLight };
+      } else if (lm.kind === 'pond') {
+        const pondMat = new THREE.MeshStandardMaterial({
+          color: bp.theme === 'mansion' ? 0x1e293b : 0x0ea5e9,
+          map: this.textures.water,
+          roughness: 0.18,
+          metalness: 0.35,
+          transparent: true,
+          opacity: 0.9,
+        });
+        const pond = new THREE.Mesh(new THREE.CircleGeometry(3.4, 24), pondMat);
+        pond.rotation.x = -Math.PI / 2;
+        pond.position.y = 0.025;
+        lmGroup.add(pond);
+        for (let s = 0; s < 9; s++) {
+          const ang = (s / 9) * Math.PI * 2;
+          const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), this.mats.stoneLight);
+          pebble.position.set(Math.cos(ang) * 3.45, 0.16, Math.sin(ang) * 3.45);
+          pebble.scale.set(1.3, 0.55, 0.9);
+          lmGroup.add(pebble);
+        }
+      } else if (lm.kind === 'ruin_pillar') {
+        const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 2.2), this.mats.stoneDark);
+        base.position.y = 0.22;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 3.6, 8), this.mats.stoneLight);
+        col.position.y = 2.0;
+        col.castShadow = true;
+        const broken = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.52, 1.3, 7), this.mats.stoneLight);
+        broken.position.set(1.3, 0.45, 0.6);
+        broken.rotation.z = Math.PI / 2.3;
+        const rune = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.32, 0),
+          this.mats.createOreCrystalMaterial(bp.theme === 'twilight' ? '#e879f9' : '#38bdf8', 0.85)
+        );
+        rune.position.y = 4.25;
+        lmGroup.add(base, col, broken, rune);
+      } else if (lm.kind === 'boulder') {
+        const big = new THREE.Mesh(new THREE.DodecahedronGeometry(1.85, 1), this.mats.stoneDark);
+        big.position.y = 1.1;
+        big.scale.set(1.35, 0.88, 1.05);
+        big.castShadow = true;
+        const sideRock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.0, 0), this.mats.stoneLight);
+        sideRock.position.set(1.6, 0.55, 0.8);
+        sideRock.castShadow = true;
+        lmGroup.add(big, sideRock);
+      } else if (lm.kind === 'fallen_log') {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.52, 3.8, 8), this.mats.bark);
+        log.rotation.z = Math.PI / 2;
+        log.rotation.y = 0.4;
+        log.position.y = 0.42;
+        log.castShadow = true;
+        const capMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.7 });
+        const shroom1 = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.25, 7), capMat);
+        shroom1.position.set(-0.6, 0.92, 0.2);
+        const shroom2 = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.2, 7), capMat);
+        shroom2.position.set(0.4, 0.88, -0.2);
+        lmGroup.add(log, shroom1, shroom2);
+      } else if (lm.kind === 'crystal_cluster') {
+        const colHex = bp.theme === 'twilight' ? '#c084fc' : '#38bdf8';
+        const cMat = this.mats.createOreCrystalMaterial(colHex, 0.85);
+        for (let k = 0; k < 5; k++) {
+          const spire = new THREE.Mesh(new THREE.ConeGeometry(0.32 + (k % 2) * 0.14, 1.6 + (k % 3) * 0.75, 5), cMat);
+          const ang = (k / 5) * Math.PI * 2;
+          spire.position.set(Math.cos(ang) * 0.7, 0.75 + (k % 3) * 0.25, Math.sin(ang) * 0.7);
+          spire.rotation.z = (k - 2) * 0.18;
+          spire.castShadow = true;
+          lmGroup.add(spire);
+        }
+        const glow = new THREE.PointLight(bp.theme === 'twilight' ? 0xc084fc : 0x38bdf8, 8, 12, 1.6);
+        glow.position.set(0, 1.8, 0);
+        lmGroup.add(glow);
+      } else if (lm.kind === 'signpost') {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.9, 6), this.mats.bark);
+        post.position.y = 0.95;
+        post.castShadow = true;
+        const board = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.34, 0.12), new THREE.MeshStandardMaterial({ color: 0x9a6534, roughness: 0.85 }));
+        board.position.set(0.28, 1.55, 0);
+        board.rotation.y = 0.25;
+        board.castShadow = true;
+        lmGroup.add(post, board);
+      }
+
+      this.envGroup.add(lmGroup);
+    }
 
     // Return gate portal arch back to Base 30x30
     const [gx, gz] = toWorld3D(bp.returnGateX, bp.returnGateY, halfPx);
@@ -683,15 +1022,16 @@ export class Scene3D {
     this.exitPortalMesh = retPv.group;
     this.portalVisuals.push(retPv);
 
-    // Optional Caravan Market Booths if merchant zone
+    // Optional Caravan Market Booths centered inside 42x42 merchant zone
     if (bp.isMerchantZone) {
-      const [mx, mz] = toWorld3D(15 * TILE_SIZE, 10.6 * TILE_SIZE, halfPx);
+      const midTile = Math.round(bp.widthTiles / 2);
+      const [mx, mz] = toWorld3D(midTile * TILE_SIZE, 16.2 * TILE_SIZE, halfPx);
       const stallBuilt = buildShyPropModel(
         {
           id: 'reg_merchant_stall',
           kind: 'market_stall',
-          x: 15 * TILE_SIZE,
-          y: 10.6 * TILE_SIZE,
+          x: midTile * TILE_SIZE,
+          y: 16.2 * TILE_SIZE,
           rotation: 0,
           scale: 1.25,
           collisionRadius: 28,
@@ -1066,21 +1406,44 @@ export class Scene3D {
     roadEW.receiveShadow = true;
     this.envGroup.add(roadEW);
 
-    // Rich Cobblestone Village Plaza Ring + Decorative Grass/Flower Accent Tufts
+    // Rich Cobblestone Village Plaza Ring + Walkways & Perimeter Fence Details
     const stoneTrimMat = new THREE.MeshStandardMaterial({
-      color: 0x9ca3af,
-      map: this.textures.stoneWall.map,
-      bumpMap: this.textures.stoneWall.bumpMap,
-      bumpScale: 0.06,
-      roughness: 0.85,
+      color: 0xd6d3cd,
+      map: this.textures.cobblestone.map,
+      bumpMap: this.textures.cobblestone.bumpMap,
+      bumpScale: 0.09,
+      roughness: 0.82,
     });
-    const walkwayN = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 16), stoneTrimMat);
+    const plazaRing = new THREE.Mesh(new THREE.CircleGeometry(4.4, 24), stoneTrimMat);
+    plazaRing.rotation.x = -Math.PI / 2;
+    plazaRing.position.set(0, 0.014, 0);
+    plazaRing.receiveShadow = true;
+    const walkwayN = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 18), stoneTrimMat);
     walkwayN.rotation.x = -Math.PI / 2;
-    walkwayN.position.set(0, 0.018, -12);
+    walkwayN.position.set(0, 0.018, -11);
     walkwayN.receiveShadow = true;
     const walkwayS = walkwayN.clone();
-    walkwayS.position.set(0, 0.018, 12);
-    this.envGroup.add(walkwayN, walkwayS);
+    walkwayS.position.set(0, 0.018, 11);
+    const walkwayW = new THREE.Mesh(new THREE.PlaneGeometry(18, 3.4), stoneTrimMat);
+    walkwayW.rotation.x = -Math.PI / 2;
+    walkwayW.position.set(-11, 0.017, 0);
+    walkwayW.receiveShadow = true;
+    this.envGroup.add(plazaRing, walkwayN, walkwayS, walkwayW);
+
+    // Timber fence posts & warm plaza trail lanterns for stronger village depth
+    const lanternGlassMat = this.mats.createOreCrystalMaterial('#fde047', 1.3);
+    const fencePositions: Array<[number, number]> = [
+      [-4.6, -5.6], [4.6, -5.6], [-4.6, 5.6], [4.6, 5.6],
+      [-6.3, -3.8], [6.3, -3.8], [-6.3, 3.8], [6.3, 3.8],
+    ];
+    for (const [fx, fz] of fencePositions) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 1.35, 6), this.mats.bark);
+      post.position.set(fx, 0.67, fz);
+      post.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), lanternGlassMat);
+      cap.position.set(fx, 1.44, fz);
+      this.envGroup.add(post, cap);
+    }
 
     // Lush Village Props right around the central Forge (Altar, Houses, Gardens, Market, Potion Stall, Villagers!)
     this.syncShyChunks(world, halfPx);
@@ -1243,37 +1606,85 @@ export class Scene3D {
       daisInner.position.y = 0.024;
       this.envGroup.add(daisInner);
 
-      // Organic rock boulders softening the perimeter corners (mobile-friendly low poly)
+      // Organic rock boulders & biome monument pillars around perimeter for stronger 3D depth
       const rockMat = room.id === 'ice'
-        ? this.mats.createOreCrystalMaterial('#7dd3fc', 0.2)
-        : this.mats.stoneDark;
-      for (let i = 0; i < 12; i++) {
-        const ang = (i / 12) * Math.PI * 2 + 0.2;
-        const rad = size3D * 0.445;
+        ? this.mats.createOreCrystalMaterial('#7dd3fc', 0.28)
+        : room.id === 'infernal'
+          ? new THREE.MeshStandardMaterial({ color: 0x3b0764, map: this.textures.infernalFloor.map, roughness: 0.45, metalness: 0.22 })
+          : this.mats.stoneDark;
+      const clusterCount = room.id === 'lava' || room.id === 'fire' || room.id === 'ice' || room.id === 'infernal' ? 16 : 12;
+      for (let i = 0; i < clusterCount; i++) {
+        const ang = (i / clusterCount) * Math.PI * 2 + 0.2;
+        const rad = size3D * 0.43;
         const boulder = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(1.0 + (i % 3) * 0.42, 0),
+          room.id === 'ice'
+            ? new THREE.ConeGeometry(0.95 + (i % 3) * 0.25, 2.5 + (i % 2) * 1.1, 6)
+            : new THREE.DodecahedronGeometry(1.1 + (i % 3) * 0.45, 0),
           rockMat
         );
-        boulder.scale.set(1.15, 0.72 + (i % 2) * 0.4, 1.0);
-        boulder.position.set(Math.cos(ang) * rad, 0.42, Math.sin(ang) * rad);
-        boulder.rotation.set(i * 0.4, ang, 0);
+        boulder.scale.set(1.15, room.id === 'ice' ? 1.0 : 0.78 + (i % 2) * 0.4, 1.0);
+        boulder.position.set(Math.cos(ang) * rad, room.id === 'ice' ? 1.1 : 0.48, Math.sin(ang) * rad);
+        boulder.rotation.set(room.id === 'ice' ? 0 : i * 0.4, ang, 0);
         boulder.castShadow = true;
         boulder.receiveShadow = true;
         this.envGroup.add(boulder);
       }
+
+      // Biome-specific architectural landmarks for the 4 main Elemental Arenas
+      if (room.id === 'lava' || room.id === 'fire' || room.id === 'ice' || room.id === 'infernal') {
+        const accentOrbMat = this.mats.createOreCrystalMaterial(room.accentColor, 1.35);
+        // 4 Mid-arena ruined elemental arches framing the boss dais
+        const archRadius = size3D * 0.26;
+        for (let a = 0; a < 4; a++) {
+          const theta = (a / 4) * Math.PI * 2 + Math.PI / 4;
+          const px = Math.cos(theta) * archRadius;
+          const pz = Math.sin(theta) * archRadius;
+          const obelisk = new THREE.Mesh(
+            room.id === 'ice'
+              ? new THREE.CylinderGeometry(0.28, 0.56, 3.6, 6)
+              : new THREE.BoxGeometry(0.95, 3.4, 0.95),
+            rockMat
+          );
+          obelisk.position.set(px, 1.7, pz);
+          obelisk.rotation.y = theta;
+          obelisk.castShadow = true;
+          const runeGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), accentOrbMat);
+          runeGem.position.set(px, 3.85, pz);
+          this.envGroup.add(obelisk, runeGem);
+        }
+        // Central elevated battle plinth slab
+        const battlePlinth = new THREE.Mesh(
+          new THREE.CylinderGeometry(3.8, 4.3, 0.14, 18),
+          this.mats.stoneDark
+        );
+        battlePlinth.position.set(0, 0.05, -2.5);
+        battlePlinth.receiveShadow = true;
+        this.envGroup.add(battlePlinth);
+
+        // Grand entrance walkway braziers framing the 30x30 arena approach
+        for (const [bx, bz] of [[-2.6, size3D * 0.34], [2.6, size3D * 0.34], [-4.2, size3D * 0.14], [4.2, size3D * 0.14]]) {
+          const brazierBase = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.44, 1.5, 6), this.mats.stoneDark);
+          brazierBase.position.set(bx, 0.75, bz);
+          brazierBase.castShadow = true;
+          const flameCrystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), accentOrbMat);
+          flameCrystal.position.set(bx, 1.72, bz);
+          this.envGroup.add(brazierBase, flameCrystal);
+        }
+      }
     }
 
-    // Textured perimeter walls (timber plaster for houses, stone for dungeons)
-    const wallH = room.id === 'house_interior' ? 3.2 : 3.8;
+    // Textured perimeter walls (timber plaster for houses, real cobblestone/basalt masonry for dungeons)
+    const wallH = room.id === 'house_interior' ? 3.2 : 4.2;
     const wallT = TILE_SIZE * PX_TO_3D;
     const wallMat =
       room.id === 'house_interior'
         ? this.mats.plasterTimber
         : new THREE.MeshStandardMaterial({
             color: room.wallColor,
+            map: this.textures.stoneWall.map,
             bumpMap: this.textures.stoneWall.bumpMap,
-            bumpScale: 0.08,
-            roughness: 0.86,
+            bumpScale: 0.12,
+            roughness: 0.84,
             metalness: 0.08,
           });
     const hWallGeo = new THREE.BoxGeometry(size3D + wallT, wallH, wallT);
@@ -1314,7 +1725,7 @@ export class Scene3D {
           crystal.position.set(sx, 2.75, sz);
           this.envGroup.add(pillar, bowl, crystal);
           if (lightAdded < 2 && sz < 0) {
-            const pLight = new THREE.PointLight(room.accentColor, 14, 24, 1.4);
+            const pLight = new THREE.PointLight(room.accentColor, 16, 28, 1.35);
             pLight.position.set(sx, 3.3, sz);
             this.envGroup.add(pLight);
             lightAdded++;
@@ -1554,6 +1965,7 @@ export class Scene3D {
     }
 
     const halfPx = this.getWorldHalfPx(world);
+    this.lastHalfPx = halfPx;
     if (world.currentDungeonId === 'infernal_lands') {
       this.syncInfernalChunks(world, halfPx);
     } else if (world.currentDungeonId === 'overworld') {
@@ -1671,10 +2083,12 @@ export class Scene3D {
     this.heroRig.bodyGroup.position.y = isMoving ? Math.abs(Math.sin(player.walkProgress * 12)) * 0.1 : Math.sin(this.timeAccum * 2.5) * 0.025;
 
     // Weapon swing & whirlwind animations
+    const isMageStaff = player.stats.playerClass === 'mage' && player.activeTool === 'sword';
     if (player.isWhirlwind) {
       this.heroRig.bodyGroup.rotation.y = player.whirlwindProgress * Math.PI * 8;
       this.heroRig.rightArm.rotation.x = -Math.PI / 2;
       this.heroRig.rightArm.rotation.z = -0.5;
+      this.heroRig.weaponMount.rotation.x = Math.PI / 2 - 0.12;
       this.heroRig.whirlwindRing.visible = true;
       this.heroRig.whirlwindRing.rotation.z += dt * 16;
       this.heroRig.slashArc.visible = false;
@@ -1683,14 +2097,19 @@ export class Scene3D {
       const p = player.swingProgress;
       this.heroRig.rightArm.rotation.x = -1.6 + Math.sin(p * Math.PI) * 0.5;
       this.heroRig.rightArm.rotation.z = -1.2 + p * 2.5;
+      this.heroRig.weaponMount.rotation.x = Math.PI / 2 - 0.18;
       this.heroRig.slashArc.visible = true;
       this.heroRig.slashArc.rotation.z = -0.8 + p * 1.4;
       (this.heroRig.slashArc.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.9;
       this.heroRig.whirlwindRing.visible = false;
     } else {
       this.heroRig.bodyGroup.rotation.y = 0;
-      this.heroRig.rightArm.rotation.x = isMoving ? walkSin * 0.4 - 0.25 : -0.2;
-      this.heroRig.rightArm.rotation.z = 0;
+      this.heroRig.rightArm.rotation.x = isMageStaff
+        ? (isMoving ? walkSin * 0.16 - 0.2 : -0.18)
+        : (isMoving ? walkSin * 0.36 - 0.2 : -0.18);
+      this.heroRig.rightArm.rotation.z = isMageStaff ? -0.16 : -0.1;
+      this.heroRig.weaponMount.rotation.x = isMageStaff ? 0.22 : Math.PI / 2 - 0.24;
+      this.heroRig.weaponMount.rotation.z = isMageStaff ? 0.1 : 0.08;
       this.heroRig.slashArc.visible = false;
       this.heroRig.whirlwindRing.visible = false;
     }
@@ -1741,13 +2160,20 @@ export class Scene3D {
           body.rotation.x = t * (Math.PI / 2);
           vis.scale.setScalar(Math.max(0.01, (1 - t) * (e.config.isBoss ? 1.4 : 1.0)));
         } else {
-          body.position.y = Math.abs(Math.sin(e.hopTimer)) * 0.14;
-          const flash = e.hurtTimer > 0 ? 1.18 : 1.0;
-          body.scale.set(flash, e.hurtTimer > 0 ? 0.86 : 1.0, flash);
+          const isWindingUp =
+            e.telegraphTimer > 0 ||
+            (!e.config.isPassiveAnimal && e.attackCooldown > 0 && e.attackCooldown < 0.22 && !e.config.isBoss);
+          const phasePulse = e.config.isBoss && e.phase >= 2 ? 1 + Math.sin(this.timeAccum * 6) * 0.03 * (e.phase - 1) : 1;
+          const hurtRecoil = e.hurtTimer > 0 ? 0.14 : 0;
+          body.position.y = Math.abs(Math.sin(e.hopTimer)) * 0.14 + hurtRecoil;
+          body.rotation.x = isWindingUp ? 0.24 : e.hurtTimer > 0 ? -0.18 : 0;
+          const scaleXZ = (e.hurtTimer > 0 ? 1.18 : isWindingUp ? 1.07 : 1.0) * phasePulse;
+          const scaleY = (e.hurtTimer > 0 ? 0.85 : isWindingUp ? 0.94 : 1.0) * phasePulse;
+          body.scale.set(scaleXZ, scaleY, scaleXZ);
           const lWing = body.getObjectByName('leftWing');
           const rWing = body.getObjectByName('rightWing');
           if (lWing && rWing) {
-            const flap = Math.sin(this.timeAccum * 6.5 + e.id) * 0.48;
+            const flap = Math.sin(this.timeAccum * (isWindingUp ? 11 : 6.5) + e.id) * 0.48;
             lWing.rotation.z = flap;
             rWing.rotation.z = -flap;
           }
@@ -1892,6 +2318,23 @@ export class Scene3D {
       }
     } else {
       this.tutorialArrow.visible = false;
+    }
+
+    // 11d. Update 3D Skill Shockwaves / Frost Nova / Dash Aura VFX
+    for (let i = this.activeSkillVfx.length - 1; i >= 0; i--) {
+      const vfx = this.activeSkillVfx[i];
+      vfx.age += dt;
+      const t = Math.min(1, vfx.age / vfx.maxAge);
+      const sc = THREE.MathUtils.lerp(vfx.startScale, vfx.endScale, 1 - Math.pow(1 - t, 2));
+      vfx.mesh.scale.setScalar(sc);
+      vfx.mesh.rotation.z += dt * vfx.spinSpeed;
+      (vfx.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, (1 - t) * 0.85);
+      if (vfx.age >= vfx.maxAge) {
+        this.skillVfxGroup.remove(vfx.mesh);
+        vfx.mesh.geometry.dispose();
+        (vfx.mesh.material as THREE.Material).dispose();
+        this.activeSkillVfx.splice(i, 1);
+      }
     }
 
     // 12. Update Camera (Title Flyover vs Smooth Gameplay Follow)
@@ -2218,6 +2661,11 @@ export class Scene3D {
     this.textures.dispose();
     this.mats.dispose();
     disposeBaseStructureCache();
+    for (const vfx of this.activeSkillVfx) {
+      vfx.mesh.geometry.dispose();
+      (vfx.mesh.material as THREE.Material).dispose();
+    }
+    this.activeSkillVfx = [];
     for (const tex of this.loadedTexCache.values()) {
       tex.dispose();
     }
@@ -2237,6 +2685,7 @@ export class Scene3D {
         else m.dispose();
       }
     });
+    this.heroRig.dispose?.();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

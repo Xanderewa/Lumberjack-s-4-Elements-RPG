@@ -9,8 +9,13 @@ interface VirtualControlsProps {
   onWhirlwind: () => void;
   onCastMagic: () => void;
   onIceShield: () => void;
+  onDash: () => void;
+  onUltimate: () => void;
   whirlwindCooldownPercent: number;
   magicCooldownPercent: number;
+  iceShieldCooldownPercent: number;
+  dashCooldownPercent: number;
+  ultimateCooldownPercent: number;
   onOpenInventory: () => void;
   onOpenCrafting: () => void;
   layout: ControlsLayout;
@@ -29,6 +34,8 @@ const GROUP_LABELS: Record<ControlGroupId, string> = {
   whirlwind: 'Giro [E]',
   magic: 'Magia [F]',
   iceShield: 'Escudo [G]',
+  dash: 'Dash [Q]',
+  ultimate: 'Definitiva [R]',
 };
 
 export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
@@ -37,8 +44,13 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
   onWhirlwind,
   onCastMagic,
   onIceShield,
+  onDash,
+  onUltimate,
   whirlwindCooldownPercent,
   magicCooldownPercent,
+  iceShieldCooldownPercent,
+  dashCooldownPercent,
+  ultimateCooldownPercent,
   onOpenInventory,
   onOpenCrafting,
   layout,
@@ -252,7 +264,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
       )}
 
       {/* Landscape Bottom Controls Anchor Row */}
-      <div className="w-full pb-2.5 sm:pb-4 px-3 sm:px-5 flex items-end justify-between gap-2">
+      <div className="w-full pb-3.5 sm:pb-5 px-3 sm:px-5 flex items-end justify-between gap-2">
         {/* Left Anchor: Quick Actions + Virtual Joystick arranged compactly for horizontal viewports */}
         <div className="flex items-end gap-2.5 pointer-events-none">
           <div
@@ -302,7 +314,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   </div>
                 </div>
               </div>
-              <span className="text-[8px] text-emerald-300/80 font-bold tracking-wider uppercase mt-0.5">
+              <span className="text-[8px] text-emerald-300 font-bold tracking-wider uppercase mt-0.5 bg-slate-950/75 px-1.5 rounded leading-tight">
                 Mover
               </span>
             </div>
@@ -344,88 +356,184 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
           </div>
         </div>
 
-        {/* Right Anchor: Skills & Primary Attack in clean horizontal arc */}
+        {/* Right Anchor: 5 Active Skills (2x3 arc) & Primary Attack kept compact on the edge */}
         <div className="flex items-end gap-1.5 sm:gap-2 pointer-events-none">
-          {/* Ice Shield [G] */}
-          <div
-            className={`pointer-events-auto relative ${editFrameClass('iceShield')}`}
-            style={groupStyle('iceShield')}
-            onPointerDown={beginDragGroup('iceShield')}
-          >
-            {isEditing && (
-              <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
-                {GROUP_LABELS.iceShield}
-              </span>
-            )}
-            <div className="flex flex-col items-center">
-              <button
-                onClick={() => !isEditing && onIceShield()}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-cyan-400 bg-gradient-to-tr from-cyan-700 to-sky-500 text-white flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer"
-                aria-label="Escudo de Hielo"
-                title="Escudo de Hielo (G)"
+          <div className="flex flex-col items-end gap-1.5 pointer-events-none">
+            {/* Upper row: Dash [Q] + Ultimate [R] */}
+            <div className="flex items-end gap-1.5 pointer-events-none">
+              {/* Dash [Q] */}
+              <div
+                className={`pointer-events-auto relative ${editFrameClass('dash')}`}
+                style={groupStyle('dash')}
+                onPointerDown={beginDragGroup('dash')}
               >
-                <span className="text-base sm:text-lg">❄️</span>
-              </button>
-              <span className="text-[8px] text-cyan-300 font-bold uppercase mt-0.5">[G]</span>
-            </div>
-          </div>
+                {isEditing && (
+                  <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
+                    {GROUP_LABELS.dash}
+                  </span>
+                )}
+                <div className="flex flex-col items-center">
+                  <button
+                    onClick={() => !isEditing && onDash()}
+                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                      dashCooldownPercent > 0 && !isEditing
+                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                        : 'border-emerald-400 bg-gradient-to-tr from-emerald-700 to-teal-500 text-white'
+                    }`}
+                    aria-label="Dash Táctico"
+                    title="Dash Táctico (Q / Shift)"
+                  >
+                    <span className="relative z-10 text-sm sm:text-base">💨</span>
+                    {dashCooldownPercent > 0 && !isEditing && (
+                      <div
+                        className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
+                        style={{ height: `${Math.min(100, Math.round(dashCooldownPercent * 100))}%` }}
+                      />
+                    )}
+                  </button>
+                  <span className="text-[7px] sm:text-[8px] text-emerald-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[Q]</span>
+                </div>
+              </div>
 
-          {/* Magic Projectile [F] */}
-          <div
-            className={`pointer-events-auto relative ${editFrameClass('magic')}`}
-            style={groupStyle('magic')}
-            onPointerDown={beginDragGroup('magic')}
-          >
-            {isEditing && (
-              <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
-                {GROUP_LABELS.magic}
-              </span>
-            )}
-            <div className="flex flex-col items-center">
-              <button
-                onClick={() => !isEditing && onCastMagic()}
-                disabled={!isEditing && magicCooldownPercent > 0}
-                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-sky-400 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                  magicCooldownPercent > 0 && !isEditing
-                    ? 'bg-neutral-800/80 border-neutral-600 opacity-60'
-                    : 'bg-gradient-to-tr from-sky-600 to-cyan-500 text-white'
-                }`}
-                aria-label="Disparo Mágico"
-                title="Disparo Mágico (F / R)"
+              {/* Class Ultimate [R] */}
+              <div
+                className={`pointer-events-auto relative ${editFrameClass('ultimate')}`}
+                style={groupStyle('ultimate')}
+                onPointerDown={beginDragGroup('ultimate')}
               >
-                <span className="text-base sm:text-lg">🔮</span>
-              </button>
-              <span className="text-[8px] text-sky-300 font-bold uppercase mt-0.5">[F]</span>
+                {isEditing && (
+                  <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
+                    {GROUP_LABELS.ultimate}
+                  </span>
+                )}
+                <div className="flex flex-col items-center">
+                  <button
+                    onClick={() => !isEditing && onUltimate()}
+                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                      ultimateCooldownPercent > 0 && !isEditing
+                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                        : 'border-fuchsia-400 bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-amber-500 text-white ring-1 ring-fuchsia-300/60'
+                    }`}
+                    aria-label="Definitiva de Clase"
+                    title="Definitiva de Clase (R)"
+                  >
+                    <span className="relative z-10 text-sm sm:text-base">💥</span>
+                    {ultimateCooldownPercent > 0 && !isEditing && (
+                      <div
+                        className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
+                        style={{ height: `${Math.min(100, Math.round(ultimateCooldownPercent * 100))}%` }}
+                      />
+                    )}
+                  </button>
+                  <span className="text-[7px] sm:text-[8px] text-fuchsia-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[R]</span>
+                </div>
+              </div>
             </div>
-          </div>
 
-          {/* Whirlwind [E] */}
-          <div
-            className={`pointer-events-auto relative ${editFrameClass('whirlwind')}`}
-            style={groupStyle('whirlwind')}
-            onPointerDown={beginDragGroup('whirlwind')}
-          >
-            {isEditing && (
-              <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
-                {GROUP_LABELS.whirlwind}
-              </span>
-            )}
-            <div className="flex flex-col items-center">
-              <button
-                data-tutorial-target="skill-btn"
-                onClick={() => !isEditing && onWhirlwind()}
-                disabled={!isEditing && whirlwindCooldownPercent > 0}
-                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 border-amber-400 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                  whirlwindCooldownPercent > 0 && !isEditing
-                    ? 'bg-neutral-800/80 border-neutral-600 opacity-60'
-                    : 'bg-gradient-to-tr from-amber-600 to-yellow-500 text-white'
-                }`}
-                aria-label="Giro de Hacha"
-                title="Giro de Hacha 360° (E / Q)"
+            {/* Lower row: Ice Shield [G] + Magic [F] + Whirlwind [E] */}
+            <div className="flex items-end gap-1.5 pointer-events-none">
+              {/* Ice Shield [G] */}
+              <div
+                className={`pointer-events-auto relative ${editFrameClass('iceShield')}`}
+                style={groupStyle('iceShield')}
+                onPointerDown={beginDragGroup('iceShield')}
               >
-                <span className="text-base sm:text-lg">🌪️</span>
-              </button>
-              <span className="text-[8px] text-amber-300 font-bold uppercase mt-0.5">[E]</span>
+                {isEditing && (
+                  <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
+                    {GROUP_LABELS.iceShield}
+                  </span>
+                )}
+                <div className="flex flex-col items-center">
+                  <button
+                    onClick={() => !isEditing && onIceShield()}
+                    className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                      iceShieldCooldownPercent > 0 && !isEditing
+                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                        : 'border-cyan-400 bg-gradient-to-tr from-cyan-700 to-sky-500 text-white'
+                    }`}
+                    aria-label="Escudo y Nova Glacial"
+                    title="Escudo + Nova Glacial (G)"
+                  >
+                    <span className="relative z-10 text-base sm:text-lg">❄️</span>
+                    {iceShieldCooldownPercent > 0 && !isEditing && (
+                      <div
+                        className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
+                        style={{ height: `${Math.min(100, Math.round(iceShieldCooldownPercent * 100))}%` }}
+                      />
+                    )}
+                  </button>
+                  <span className="text-[7px] sm:text-[8px] text-cyan-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[G]</span>
+                </div>
+              </div>
+
+              {/* Magic Projectile [F] */}
+              <div
+                className={`pointer-events-auto relative ${editFrameClass('magic')}`}
+                style={groupStyle('magic')}
+                onPointerDown={beginDragGroup('magic')}
+              >
+                {isEditing && (
+                  <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
+                    {GROUP_LABELS.magic}
+                  </span>
+                )}
+                <div className="flex flex-col items-center">
+                  <button
+                    onClick={() => !isEditing && onCastMagic()}
+                    className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                      magicCooldownPercent > 0 && !isEditing
+                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                        : 'border-sky-400 bg-gradient-to-tr from-sky-600 to-cyan-500 text-white'
+                    }`}
+                    aria-label="Disparo Mágico"
+                    title="Magia Elemental (F)"
+                  >
+                    <span className="relative z-10 text-base sm:text-lg">🔮</span>
+                    {magicCooldownPercent > 0 && !isEditing && (
+                      <div
+                        className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
+                        style={{ height: `${Math.min(100, Math.round(magicCooldownPercent * 100))}%` }}
+                      />
+                    )}
+                  </button>
+                  <span className="text-[7px] sm:text-[8px] text-sky-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[F]</span>
+                </div>
+              </div>
+
+              {/* Whirlwind [E] */}
+              <div
+                className={`pointer-events-auto relative ${editFrameClass('whirlwind')}`}
+                style={groupStyle('whirlwind')}
+                onPointerDown={beginDragGroup('whirlwind')}
+              >
+                {isEditing && (
+                  <span className="absolute -top-5 right-0 text-[9px] font-bold text-amber-300 bg-neutral-950 px-1.5 py-0.5 rounded whitespace-nowrap">
+                    {GROUP_LABELS.whirlwind}
+                  </span>
+                )}
+                <div className="flex flex-col items-center">
+                  <button
+                    data-tutorial-target="skill-btn"
+                    onClick={() => !isEditing && onWhirlwind()}
+                    className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                      whirlwindCooldownPercent > 0 && !isEditing
+                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                        : 'border-amber-400 bg-gradient-to-tr from-amber-600 to-yellow-500 text-white'
+                    }`}
+                    aria-label="Giro de Hacha"
+                    title="Giro de Hacha 360° (E)"
+                  >
+                    <span className="relative z-10 text-base sm:text-lg">🌪️</span>
+                    {whirlwindCooldownPercent > 0 && !isEditing && (
+                      <div
+                        className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
+                        style={{ height: `${Math.min(100, Math.round(whirlwindCooldownPercent * 100))}%` }}
+                      />
+                    )}
+                  </button>
+                  <span className="text-[7px] sm:text-[8px] text-amber-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[E]</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -460,7 +568,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
               >
                 <span className="text-2xl sm:text-3xl">⚔️</span>
               </button>
-              <span className="text-[8px] sm:text-[9px] text-orange-200 font-bold uppercase mt-0.5 tracking-wide">
+              <span className="text-[8px] sm:text-[9px] text-orange-200 font-bold uppercase mt-0.5 tracking-wide bg-slate-950/80 px-1.5 rounded leading-tight">
                 Acción
               </span>
             </div>

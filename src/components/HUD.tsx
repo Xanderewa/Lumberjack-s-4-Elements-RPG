@@ -74,6 +74,8 @@ interface HUDProps {
   onEnterSurvivalBase?: () => void;
   onTalkNpc: () => void;
   onInteractNearby?: () => void;
+  quickHealCount?: number;
+  onQuickHeal?: () => void;
   waypoint?: WaypointTarget | null;
   playerPos: { x: number; y: number };
 }
@@ -119,6 +121,8 @@ export const HUD: React.FC<HUDProps> = ({
   onOpenGuide,
   isMusicMuted = false,
   onToggleMusic,
+  quickHealCount = 0,
+  onQuickHeal,
   onClearWaypoint,
   onTrackEventWaypoint,
   onEnterInfernalLands,
@@ -663,6 +667,25 @@ export const HUD: React.FC<HUDProps> = ({
           <span>🎣</span><span className="hidden lg:inline">Pesca</span>
         </button>
         <div className="w-px h-4 bg-neutral-800 mx-0.5" />
+        {onQuickHeal && (
+          <button
+            onClick={(e) => {
+              onQuickHeal();
+              e.currentTarget.blur();
+            }}
+            className={`px-2 py-1 rounded-xl text-[11px] font-bold cursor-pointer flex items-center gap-1 border ${
+              hpPercent < 80 && (quickHealCount > 0 || stats.fish > 0)
+                ? 'bg-rose-900 hover:bg-rose-800 text-rose-100 border-rose-400'
+                : 'bg-neutral-900 hover:bg-neutral-800 text-rose-300 border-neutral-700'
+            }`}
+            title="Curación rápida (H): usa Poción de Vida o Pescado"
+            aria-label="Curación rápida"
+          >
+            <span>{quickHealCount > 0 ? '🧪' : '🐟'}</span>
+            <span className="font-mono text-[10px] tabular-nums">{quickHealCount > 0 ? quickHealCount : stats.fish}</span>
+            <span className="hidden lg:inline text-[9px] text-neutral-400">[H]</span>
+          </button>
+        )}
         <button
           onClick={(e) => {
             onToggleCamera();

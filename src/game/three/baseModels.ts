@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { BaseStructure, BaseStructureKind, BaseStructureTier } from '../types';
 import { BASE_GRID_SIZE, getStructureTierMeta } from '../survivalBase';
+import pbrTimberBarkUrl from '../../assets/textures/pbr_timber_bark.jpg';
+import pbrAncientCobbleUrl from '../../assets/textures/pbr_ancient_cobble.jpg';
 
 export interface BaseStructureMeshHandle {
   group: THREE.Group;
@@ -17,27 +19,128 @@ export interface BaseStructureMeshHandle {
 }
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
-const texCache = new Map<string, THREE.Texture>();
-let sharedLoader: THREE.TextureLoader | null = null;
+const texCache = new Map<string, { map: THREE.CanvasTexture; bump: THREE.CanvasTexture }>();
 
-function getLoadedTexture(url: string, repeatX = 1, repeatY = 1): THREE.Texture | null {
-  if (typeof window === 'undefined') return null;
-  const key = `${url}_${repeatX}_${repeatY}`;
-  const cached = texCache.get(key);
+function createProceduralTierTextures(url: string): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | null {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+  const cached = texCache.get(url);
   if (cached) return cached;
-  try {
-    if (!sharedLoader) sharedLoader = new THREE.TextureLoader();
-    const tex = sharedLoader.load(url);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 4;
-    texCache.set(key, tex);
-    return tex;
-  } catch {
-    return null;
+
+  const isStone = url.includes('stone');
+  const isOak = url.includes('oak') || url.includes('_t2');
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+
+  const bc = document.createElement('canvas');
+  bc.width = size;
+  bc.height = size;
+  const bCtx = bc.getContext('2d')!;
+
+  if (isStone) {
+    ctx.fillStyle = '#5b6778';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#262626';
+    bCtx.fillRect(0, 0, size, size);
+    const cell = 128;
+    for (let r = 0; r < 4; r++) {
+      for (let col = 0; col < 4; col++) {
+        const x = (col * cell + (r % 2 === 0 ? 0 : cell / 2)) % size;
+        const shade = 92 + ((r * 7 + col * 13) % 28);
+        ctx.fillStyle = `rgb(${shade},${shade + 6},${shade + 14})`;
+        ctx.fillRect(x + 3, r * cell + 3, cell - 6, cell - 6);
+        const bShade = 165 + ((r * 11 + col * 19) % 45);
+        bCtx.fillStyle = `rgb(${bShade},${bShade},${bShade})`;
+        bCtx.fillRect(x + 3, r * cell + 3, cell - 6, cell - 6);
+      }
+    }
+  } else {
+    ctx.fillStyle = isOak ? '#5c3a1e' : '#9a6534';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#9a9a9a';
+    bCtx.fillRect(0, 0, size, size);
+    const plankH = 128;
+    for (let p = 0; p < 4; p++) {
+      const y = p * plankH;
+      ctx.fillStyle = isOak
+        ? p % 2 === 0
+          ? '#684222'
+          : '#523319'
+        : p % 2 === 0
+          ? '#aa723c'
+          : '#8f5d2f';
+      ctx.fillRect(0, y + 3, size, plankH - 6);
+      ctx.fillStyle = 'rgba(20,10,4,0.72)';
+      ctx.fillRect(0, y, size, 6);
+      bCtx.fillStyle = '#202020';
+      bCtx.fillRect(0, y, size, 6);
+    }
   }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+
+  const bump = new THREE.CanvasTexture(bc);
+  bump.colorSpace = THREE.NoColorSpace;
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  bump.anisotropy = 8;
+  bump.needsUpdate = true;
+
+  const pair = { map, bump };
+  texCache.set(url, pair);
+
+  // Upgrade asynchronously with bundled AI PBR diffuse image (no network 404s)
+  const img = new Image();
+  img.onload = () => {
+    ctx.clearRect(0, 0, size, size);
+    ctx.drawImage(img, 0, 0, size, size);
+    if (isOak) {
+      ctx.fillStyle = 'rgba(38, 20, 8, 0.34)';
+      ctx.fillRect(0, 0, size, size);
+    } else if (!isStone) {
+      ctx.fillStyle = 'rgba(220, 150, 75, 0.14)';
+      ctx.fillRect(0, 0, size, size);
+    }
+
+    // Derive crisp 1:1 luminance bump map from the hydrated AI artwork
+    const srcData = ctx.getImageData(0, 0, size, size);
+    const bData = bCtx.createImageData(size, size);
+    for (let i = 0; i < srcData.data.length; i += 4) {
+      const lum = Math.round(srcData.data[i] * 0.299 + srcData.data[i + 1] * 0.587 + srcData.data[i + 2] * 0.114);
+      const v = Math.max(0, Math.min(255, Math.round((lum - 128) * 1.45 + 128)));
+      bData.data[i] = v;
+      bData.data[i + 1] = v;
+      bData.data[i + 2] = v;
+      bData.data[i + 3] = 255;
+    }
+    bCtx.putImageData(bData, 0, 0);
+
+    if (!isStone) {
+      const plankH = 128;
+      ctx.fillStyle = 'rgba(18, 9, 4, 0.72)';
+      bCtx.fillStyle = '#181818';
+      for (let p = 0; p < 4; p++) {
+        ctx.fillRect(0, p * plankH, size, 6);
+        bCtx.fillRect(0, p * plankH, size, 6);
+        // subtle specular bevel highlight beside each plank groove
+        ctx.fillStyle = 'rgba(255,230,190,0.12)';
+        ctx.fillRect(0, p * plankH + 6, size, 3);
+        ctx.fillStyle = 'rgba(18, 9, 4, 0.72)';
+      }
+    }
+    map.needsUpdate = true;
+    bump.needsUpdate = true;
+  };
+  img.src = isStone ? pbrAncientCobbleUrl : pbrTimberBarkUrl;
+
+  return pair;
 }
 
 function getCachedMat(
@@ -51,10 +154,10 @@ function getCachedMat(
 ): THREE.MeshStandardMaterial {
   const existing = matCache.get(key);
   if (existing) return existing;
-  const map = textureUrl ? getLoadedTexture(textureUrl, 1, 1) : null;
+  const pair = textureUrl ? createProceduralTierTextures(textureUrl) : null;
   const mat = new THREE.MeshStandardMaterial({
-    color: map ? 0xffffff : color,
-    map: map || undefined,
+    color: pair ? 0xffffff : color,
+    ...(pair ? { map: pair.map, bumpMap: pair.bump, bumpScale: 0.85 } : {}),
     roughness,
     metalness,
     emissive: emissive !== undefined ? emissive : 0x000000,
@@ -69,8 +172,9 @@ export function disposeBaseStructureCache() {
     mat.dispose();
   }
   matCache.clear();
-  for (const tex of texCache.values()) {
-    tex.dispose();
+  for (const pair of texCache.values()) {
+    pair.map.dispose();
+    pair.bump.dispose();
   }
   texCache.clear();
 }

@@ -117,6 +117,11 @@ export function createInitialStats(): PlayerStats {
     iceShieldCooldown: 0,
     iceShieldMaxCooldown: 8000,
     iceShieldTimer: 0,
+    dashCooldown: 0,
+    dashMaxCooldown: 3200,
+    dashTimer: 0,
+    ultimateCooldown: 0,
+    ultimateMaxCooldown: 12000,
     speedBuffTimer: 0,
     attackBuffTimer: 0,
     shield: 0,
@@ -333,6 +338,11 @@ export function loadGame(): SaveData {
           furnaceQueue: Array.isArray(data.stats.furnaceQueue) ? data.stats.furnaceQueue : [],
           storageChest: Array.isArray(data.stats.storageChest) ? data.stats.storageChest : new Array(16).fill(null),
           raidedBases: data.stats.raidedBases && typeof data.stats.raidedBases === 'object' ? data.stats.raidedBases : {},
+          dashCooldown: data.stats.dashCooldown ?? 0,
+          dashMaxCooldown: data.stats.dashMaxCooldown ?? 3200,
+          dashTimer: 0,
+          ultimateCooldown: data.stats.ultimateCooldown ?? 0,
+          ultimateMaxCooldown: data.stats.ultimateMaxCooldown ?? 12000,
         };
 
         // Aplicar regeneración de Energía (+10/min) por el tiempo transcurrido offline

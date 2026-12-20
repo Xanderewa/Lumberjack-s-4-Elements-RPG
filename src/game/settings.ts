@@ -13,6 +13,8 @@ export interface ControlsLayout {
   whirlwind: ControlOffset;
   magic: ControlOffset;
   iceShield: ControlOffset;
+  dash: ControlOffset;
+  ultimate: ControlOffset;
 }
 
 export interface GameSettings {
@@ -38,6 +40,8 @@ export const DEFAULT_CONTROLS_LAYOUT: ControlsLayout = {
   whirlwind: { x: 0, y: 0 },
   magic: { x: 0, y: 0 },
   iceShield: { x: 0, y: 0 },
+  dash: { x: 0, y: 0 },
+  ultimate: { x: 0, y: 0 },
 };
 
 export function createDefaultSettings(): GameSettings {
@@ -59,6 +63,8 @@ export function createDefaultSettings(): GameSettings {
       whirlwind: { ...DEFAULT_CONTROLS_LAYOUT.whirlwind },
       magic: { ...DEFAULT_CONTROLS_LAYOUT.magic },
       iceShield: { ...DEFAULT_CONTROLS_LAYOUT.iceShield },
+      dash: { ...DEFAULT_CONTROLS_LAYOUT.dash },
+      ultimate: { ...DEFAULT_CONTROLS_LAYOUT.ultimate },
     },
   };
 }
@@ -99,6 +105,8 @@ export function loadSettings(): GameSettings {
         whirlwind: parsed.controlsLayout?.whirlwind || { x: 0, y: 0 },
         magic: parsed.controlsLayout?.magic || { x: 0, y: 0 },
         iceShield: parsed.controlsLayout?.iceShield || { x: 0, y: 0 },
+        dash: parsed.controlsLayout?.dash || { x: 0, y: 0 },
+        ultimate: parsed.controlsLayout?.ultimate || { x: 0, y: 0 },
       },
     };
   } catch {

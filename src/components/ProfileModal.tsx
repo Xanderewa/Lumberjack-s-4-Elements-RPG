@@ -50,7 +50,7 @@ function getWeaponRarity(tier: number, isLegendary?: boolean): number {
 
 const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef({ active: false, lastX: 0, yaw: 0.45 });
+  const dragRef = useRef({ active: false, lastX: 0, yaw: 0.25, targetYaw: 0.25 });
 
   useEffect(() => {
     const el = mountRef.current;
@@ -63,7 +63,7 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.04;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
 
     const w = el.clientWidth || 320;
@@ -77,15 +77,19 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
     scene.environment = envTex;
     pmrem.dispose();
 
-    const camera = new THREE.PerspectiveCamera(34, w / h, 0.2, 40);
-    camera.position.set(0, 1.85, 5.2);
-    camera.lookAt(0, 0.95, 0);
+    const dragYawStart = -0.06;
+    dragRef.current.yaw = dragYawStart;
+    dragRef.current.targetYaw = dragYawStart;
 
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.95);
-    const key = new THREE.DirectionalLight(0xfff3d1, 2.2);
-    key.position.set(3, 5, 4);
-    const rim = new THREE.DirectionalLight(0x60a5fa, 1.1);
-    rim.position.set(-4, 3, -3);
+    const camera = new THREE.PerspectiveCamera(35, w / h, 0.2, 40);
+    camera.position.set(0, 1.48, 5.75);
+    camera.lookAt(0, 1.04, 0);
+
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.8);
+    const key = new THREE.DirectionalLight(0xfff1d6, 1.55);
+    key.position.set(3.8, 4.6, 3.6);
+    const rim = new THREE.DirectionalLight(0x60a5fa, 1.25);
+    rim.position.set(-4.2, 3.0, -3.0);
     scene.add(hemi, key, rim);
 
     const textures = createTextureLibrary(renderer);
@@ -114,11 +118,27 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
     const rig = buildHeroRig(stats.appearance, stats.playerClass, mats);
     rig.updateAppearance(stats.appearance, stats.playerClass);
     rig.updateArmor(armor);
-    rig.updateWeapon('sword', sword, axe, pick);
+    // Display each class's iconic signature weapon matching the orthographic reference sheets
+    const showcaseTool =
+      stats.playerClass === 'dwarf' ? 'pickaxe' : stats.playerClass === 'lumberjack' ? 'axe' : 'sword';
+    rig.updateWeapon(showcaseTool, sword, axe, pick);
     rig.root.position.y = 0;
-    rig.root.scale.setScalar(1.25);
-    rig.rightArm.rotation.x = -0.35;
-    rig.rightArm.rotation.z = -0.18;
+    rig.root.scale.setScalar(1.16);
+    // Heroic standing grip pose (negative Z swings anatomical right arm at -X cleanly OUTWARD to viewer's left!)
+    rig.leftArm.rotation.z = 0.14;
+    if (stats.playerClass === 'mage') {
+      rig.rightArm.rotation.x = -0.14;
+      rig.rightArm.rotation.z = -0.18;
+      rig.weaponMount.rotation.set(0.16, 0, 0.12);
+    } else if (stats.playerClass === 'dwarf') {
+      rig.rightArm.rotation.x = -0.18;
+      rig.rightArm.rotation.z = -0.34;
+      rig.weaponMount.rotation.set(0.28, -Math.PI / 2, 0.28);
+    } else {
+      rig.rightArm.rotation.x = -0.2;
+      rig.rightArm.rotation.z = -0.34;
+      rig.weaponMount.rotation.set(0.28, -Math.PI / 2, 0.28);
+    }
     scene.add(rig.root);
 
     let rafId = 0;
@@ -131,10 +151,11 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
       const dt = Math.min(0.05, (now - lastT) / 1000);
       lastT = now;
       if (!dragRef.current.active) {
-        dragRef.current.yaw += dt * 0.45;
+        dragRef.current.targetYaw += dt * 0.42;
       }
+      dragRef.current.yaw = THREE.MathUtils.damp(dragRef.current.yaw, dragRef.current.targetYaw, 8, dt);
       rig.root.rotation.y = dragRef.current.yaw;
-      rig.bodyGroup.position.y = Math.sin(now * 0.0028) * 0.04;
+      rig.bodyGroup.position.y = Math.sin(now * 0.0028) * 0.03;
       ring.rotation.z += dt * 0.6;
       renderer.render(scene, camera);
 
@@ -161,6 +182,7 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
       cancelAnimationFrame(rafId);
       clearTimeout(rafId);
       window.removeEventListener('resize', onResize);
+      rig.dispose?.();
       textures.dispose();
       mats.dispose();
       envTex.dispose();
@@ -192,7 +214,7 @@ const HeroShowcase3D: React.FC<{ stats: PlayerStats }> = ({ stats }) => {
         if (!dragRef.current.active) return;
         const dx = e.clientX - dragRef.current.lastX;
         dragRef.current.lastX = e.clientX;
-        dragRef.current.yaw += dx * 0.015;
+        dragRef.current.targetYaw += dx * 0.018;
       }}
       onPointerUp={() => {
         dragRef.current.active = false;

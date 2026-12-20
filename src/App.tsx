@@ -802,6 +802,8 @@ export default function App() {
       whirlwind: { ...DEFAULT_CONTROLS_LAYOUT.whirlwind },
       magic: { ...DEFAULT_CONTROLS_LAYOUT.magic },
       iceShield: { ...DEFAULT_CONTROLS_LAYOUT.iceShield },
+      dash: { ...DEFAULT_CONTROLS_LAYOUT.dash },
+      ultimate: { ...DEFAULT_CONTROLS_LAYOUT.ultimate },
     };
     handleControlsLayoutChange(clean);
   }, [handleControlsLayoutChange]);
@@ -1322,6 +1324,14 @@ export default function App() {
     if (engineRef.current) engineRef.current.triggerIceShield();
   }, []);
 
+  const handleDash = useCallback(() => {
+    if (engineRef.current) engineRef.current.triggerDash();
+  }, []);
+
+  const handleUltimate = useCallback(() => {
+    if (engineRef.current) engineRef.current.triggerUltimate();
+  }, []);
+
   // Inventory Handlers
   const handleEquipSword = useCallback((swordInput: string | SwordItem) => {
     if (!engineRef.current) return;
@@ -1786,6 +1796,9 @@ export default function App() {
 
   const whirlwindCooldownPercent = stats.whirlwindCooldown / stats.whirlwindMaxCooldown;
   const magicCooldownPercent = stats.magicCooldown / stats.magicMaxCooldown;
+  const iceShieldCooldownPercent = stats.iceShieldCooldown / stats.iceShieldMaxCooldown;
+  const dashCooldownPercent = (stats.dashCooldown ?? 0) / (stats.dashMaxCooldown ?? 3200);
+  const ultimateCooldownPercent = (stats.ultimateCooldown ?? 0) / (stats.ultimateMaxCooldown ?? 12000);
   const unclaimedMailCount = mails.filter(m => !m.claimed).length;
 
   return (
@@ -1862,6 +1875,8 @@ export default function App() {
             activeEvent={activeEvent}
             activeTool={activeTool}
             cameraPreset={cameraPreset}
+            quickHealCount={inventory.reduce((sum, s) => sum + (s && s.type === 'potion' && (s.healHp || 0) > 0 ? s.count : 0), 0)}
+            onQuickHeal={() => engineRef.current?.quickHeal()}
             fps={liveFps}
             showFpsCounter={settings.showFpsCounter}
             infernalStatus={infernalStatus}
@@ -1926,8 +1941,13 @@ export default function App() {
             onWhirlwind={handleWhirlwind}
             onCastMagic={handleCastMagic}
             onIceShield={handleIceShield}
+            onDash={handleDash}
+            onUltimate={handleUltimate}
             whirlwindCooldownPercent={whirlwindCooldownPercent}
             magicCooldownPercent={magicCooldownPercent}
+            iceShieldCooldownPercent={iceShieldCooldownPercent}
+            dashCooldownPercent={dashCooldownPercent}
+            ultimateCooldownPercent={ultimateCooldownPercent}
             onOpenInventory={openInventoryModal}
             onOpenCrafting={openCraftingModal}
             layout={settings.controlsLayout}

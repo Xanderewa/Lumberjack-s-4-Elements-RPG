@@ -92,23 +92,23 @@ export function createMaterialLibrary(
 
   const stoneDark = track(
     new THREE.MeshStandardMaterial({
-      color: 0x525a68,
+      color: 0x9ca3af,
+      map: textures.stoneWall.map,
       bumpMap: textures.stoneWall.bumpMap,
-      bumpScale: 0.08,
-      roughness: 0.88,
-      metalness: 0.06,
-      flatShading: true,
+      bumpScale: 0.1,
+      roughness: 0.86,
+      metalness: 0.08,
     })
   );
 
   const stoneLight = track(
     new THREE.MeshStandardMaterial({
-      color: 0x919aa9,
-      bumpMap: textures.stoneWall.bumpMap,
-      bumpScale: 0.06,
-      roughness: 0.78,
+      color: 0xdbe2ea,
+      map: textures.cobblestone.map,
+      bumpMap: textures.cobblestone.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.76,
       metalness: 0.08,
-      flatShading: true,
     })
   );
 

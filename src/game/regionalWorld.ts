@@ -1,27 +1,8 @@
-import type { RegionalZoneId } from './types';
-
-export type RegionalEnemyKind =
-  | 'slime'
-  | 'goblin'
-  | 'wolf'
-  | 'skeleton'
-  | 'bandit'
-  | 'golem'
-  | 'witch'
-  | 'knight';
-
-export interface RegionalEnemySpawn {
-  kind: RegionalEnemyKind;
-  x: number;
-  y: number;
-  hpMult: number;
-  dmgMult: number;
-  isGuard?: boolean;
-}
+import { RegionalZoneId } from './types';
 
 export interface RegionalBreakableWall {
   id: string;
-  kind: 'wall' | 'door';
+  kind: 'wall' | 'door' | 'window';
   tier: 1 | 2 | 3;
   gx: number;
   gy: number;
@@ -32,44 +13,40 @@ export interface RegionalBreakableWall {
   noiseOnBreak: number;
 }
 
-type RegionalTheme = 'forest' | 'cliffs' | 'valley' | 'mansion' | 'raider' | 'merchant' | 'twilight';
-type TreeKind = 'pine' | 'oak' | 'ancient' | 'autumn' | 'mystic';
-type OreKind = 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal';
-
-interface RegionalResource {
+export interface RegionalEnemySpawn {
+  kind: 'slime' | 'goblin' | 'wolf' | 'skeleton' | 'bandit' | 'golem' | 'witch' | 'knight';
   x: number;
   y: number;
-  kind: TreeKind;
+  hpMult: number;
+  dmgMult: number;
+  isGuard?: boolean;
 }
 
-interface RegionalOre {
+export interface RegionalLandmark {
+  id: string;
+  kind: 'campfire' | 'ruin_pillar' | 'boulder' | 'pond' | 'fallen_log' | 'crystal_cluster' | 'signpost';
   x: number;
   y: number;
-  kind: OreKind;
+  radius: number;
+  name: string;
+  xpReward: number;
 }
 
-interface RegionalChest {
-  x: number;
-  y: number;
-  tier: 'common' | 'rare' | 'vault';
-  loot: {
-    gold?: number;
-    wood?: number;
-    stone?: number;
-    coal?: number;
-    ironOre?: number;
-    iron?: number;
-    goldOre?: number;
-    diamonds?: number;
-    stars?: number;
-    magicEssence?: number;
-  };
+export interface RegionalTrailSegment {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  width: number;
 }
 
 export interface RegionalWorldBlueprint {
   zoneId: RegionalZoneId;
   zoneName: string;
-  theme: RegionalTheme;
+  theme: 'forest' | 'cliffs' | 'mansion' | 'raid' | 'merchant' | 'twilight';
+  isRaidZone: boolean;
+  isMerchantZone: boolean;
+  hasReturnGate: boolean;
   widthTiles: number;
   heightTiles: number;
   tileSize: number;
@@ -77,204 +54,569 @@ export interface RegionalWorldBlueprint {
   spawnY: number;
   returnGateX: number;
   returnGateY: number;
-  hasReturnGate: true;
+  skyColor: string;
+  fogColor: string;
+  ambientColor: string;
   groundTextureUrl: string;
   audioTrackUrl: string;
-  ambientColor: string;
-  fogColor: string;
-  skyColor: string;
-  isRaidZone: boolean;
-  isMerchantZone: boolean;
-  trees: RegionalResource[];
-  ores: RegionalOre[];
-  chests: RegionalChest[];
+  trees: Array<{ x: number; y: number; kind: 'pine' | 'oak' | 'autumn' | 'mystic' }>;
+  ores: Array<{ x: number; y: number; kind: 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' }>;
+  chests: Array<{
+    x: number;
+    y: number;
+    tier?: 'common' | 'rare' | 'vault';
+    loot: {
+      gold?: number;
+      wood?: number;
+      stone?: number;
+      coal?: number;
+      ironOre?: number;
+      iron?: number;
+      goldOre?: number;
+      diamonds?: number;
+      stars?: number;
+      magicEssence?: number;
+    };
+  }>;
   enemies: RegionalEnemySpawn[];
   raiderWalls: RegionalBreakableWall[];
+  landmarks: RegionalLandmark[];
+  trailSegments: RegionalTrailSegment[];
 }
 
-const TILE_SIZE = 48;
-const WIDTH_TILES = 30;
-const HEIGHT_TILES = 30;
-const CENTER = WIDTH_TILES / 2;
-
-const RAID_ZONES = new Set<RegionalZoneId>(['abandoned_base', 'bandit_fortress', 'iron_bastion', 'old_mansion']);
-const MINE_ZONES = new Set<RegionalZoneId>(['coal_cliffs', 'iron_cliffs', 'quartz_canyon']);
-const FOREST_ZONES = new Set<RegionalZoneId>(['pine_forest', 'ancient_forest']);
-const VALLEY_ZONES = new Set<RegionalZoneId>(['echo_valley', 'emerald_valley']);
-
-function point(index: number, offset = 0): { x: number; y: number; gx: number; gy: number } {
-  const gx = 3 + ((index * 7 + offset * 3) % 24);
-  const gy = 3 + ((index * 11 + offset * 5) % 24);
-  return { x: gx * TILE_SIZE, y: gy * TILE_SIZE, gx, gy };
+function seededRand(seedStr: string) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return () => {
+    h |= 0;
+    h = (h + 0x6d2b79f5) | 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-function makeTrees(count: number, kind: TreeKind, offset: number): RegionalResource[] {
-  return Array.from({ length: count }, (_, i) => ({ ...point(i, offset), kind }));
-}
-
-function makeOres(count: number, kinds: OreKind[], offset: number): RegionalOre[] {
-  return Array.from({ length: count }, (_, i) => ({
-    ...point(i, offset + 13),
-    kind: kinds[i % kinds.length],
-  }));
-}
-
-function makeChests(count: number, vault = false, offset = 0): RegionalChest[] {
-  return Array.from({ length: count }, (_, i) => {
-    const tier = vault && i === count - 1 ? 'vault' : i % 2 === 0 ? 'common' : 'rare';
-    const loot: RegionalChest['loot'] = { gold: 35 + i * 20, wood: 8, stone: 6 };
-    if (vault && tier === 'vault') Object.assign(loot, { iron: 8, goldOre: 6, diamonds: 2, stars: 1 });
-    return { ...point(i, offset + 29), tier, loot };
-  });
-}
-
-function makeEnemies(
-  count: number,
-  kinds: RegionalEnemyKind[],
-  multiplier: number,
-  isGuard = false
-): RegionalEnemySpawn[] {
-  return Array.from({ length: count }, (_, i) => ({
-    ...point(i, 41),
-    kind: kinds[i % kinds.length],
-    hpMult: multiplier,
-    dmgMult: multiplier,
-    ...(isGuard ? { isGuard: true } : {}),
-  }));
-}
-
-function makeRaidWalls(zoneId: RegionalZoneId): RegionalBreakableWall[] {
-  const tier: RegionalBreakableWall['tier'] =
-    zoneId === 'iron_bastion' || zoneId === 'old_mansion' ? 3 : zoneId === 'bandit_fortress' ? 2 : 1;
+function buildCompoundWalls(
+  tier: 1 | 2 | 3,
+  tileSize: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number
+): RegionalBreakableWall[] {
   const walls: RegionalBreakableWall[] = [];
-
-  for (let gx = 9; gx <= 20; gx++) {
-    for (const gy of [8, 20]) {
-      if (gy === 20 && gx === CENTER) continue;
+  const hpByTier = tier === 1 ? 140 : tier === 2 ? 260 : 420;
+  let idx = 1;
+  for (let gx = x0; gx <= x1; gx++) {
+    for (let gy = y0; gy <= y1; gy++) {
+      const isEdge = gx === x0 || gx === x1 || gy === y0 || gy === y1;
+      if (!isEdge) continue;
+      let kind: 'wall' | 'door' | 'window' = 'wall';
+      if (gy === y1 && (gx === Math.floor((x0 + x1) / 2) || gx === Math.ceil((x0 + x1) / 2))) {
+        kind = 'door';
+      } else if (gy === y0 && gx % 2 === 0) {
+        kind = 'window';
+      } else if ((gx === x0 || gx === x1) && gy % 3 === 0) {
+        kind = 'window';
+      }
+      const hp = kind === 'door' ? Math.round(hpByTier * 0.75) : hpByTier;
       walls.push({
-        id: `${zoneId}-wall-${walls.length}`,
-        kind: 'wall',
+        id: `rw_${tier}_${idx++}`,
+        kind,
         tier,
         gx,
         gy,
-        x: gx * TILE_SIZE,
-        y: gy * TILE_SIZE,
-        hp: 100 * tier,
-        maxHp: 100 * tier,
-        noiseOnBreak: tier * 8,
+        x: gx * tileSize,
+        y: gy * tileSize,
+        hp,
+        maxHp: hp,
+        noiseOnBreak: kind === 'door' ? 22 : kind === 'window' ? 16 : 30,
       });
     }
   }
-  walls.push({
-    id: `${zoneId}-door`,
-    kind: 'door',
-    tier,
-    gx: CENTER,
-    gy: 20,
-    x: CENTER * TILE_SIZE,
-    y: 20 * TILE_SIZE,
-    hp: 120 * tier,
-    maxHp: 120 * tier,
-    noiseOnBreak: tier * 12,
-  });
   return walls;
 }
 
 export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string): RegionalWorldBlueprint {
-  const isRaidZone = RAID_ZONES.has(zoneId);
+  const rand = seededRand(`${zoneId}_${zoneName}`);
+  const widthTiles = 42;
+  const heightTiles = 42;
+  const tileSize = 48;
+  const centerTile = 21;
+  const spawnX = centerTile * tileSize;
+  const spawnY = 35.8 * tileSize;
+  const returnGateX = centerTile * tileSize;
+  const returnGateY = 39.2 * tileSize;
+
   const isMerchantZone = zoneId === 'merchant_camp';
-  const theme: RegionalTheme = isMerchantZone
+  const isMansion = zoneId === 'old_mansion';
+  const isTwilight = zoneId === 'twilight_dimension';
+  const isCliffs = zoneId === 'coal_cliffs' || zoneId === 'iron_cliffs' || zoneId === 'quartz_canyon';
+  const isRaid =
+    zoneId === 'abandoned_base' ||
+    zoneId === 'bandit_fortress' ||
+    zoneId === 'iron_bastion' ||
+    zoneId === 'old_mansion';
+
+  const theme: RegionalWorldBlueprint['theme'] = isMerchantZone
     ? 'merchant'
-    : zoneId === 'old_mansion'
+    : isMansion
       ? 'mansion'
-      : zoneId === 'twilight_dimension' || zoneId === 'portal_imagination'
+      : isTwilight
         ? 'twilight'
-        : isRaidZone
-          ? 'raider'
-          : MINE_ZONES.has(zoneId)
-            ? 'cliffs'
-            : VALLEY_ZONES.has(zoneId)
-              ? 'valley'
-              : 'forest';
+        : isCliffs
+          ? 'cliffs'
+          : isRaid
+            ? 'raid'
+            : 'forest';
 
-  let trees: RegionalResource[] = [];
-  let ores: RegionalOre[] = [];
-  let enemies: RegionalEnemySpawn[] = [];
-  let chests: RegionalChest[];
+  const skyColor =
+    theme === 'mansion'
+      ? '#161124'
+      : theme === 'twilight'
+        ? '#1d1038'
+        : theme === 'cliffs'
+          ? '#64748b'
+          : theme === 'raid'
+            ? '#7c5338'
+            : theme === 'merchant'
+              ? '#93c5fd'
+              : '#7dd3fc';
 
-  if (MINE_ZONES.has(zoneId)) {
-    trees = makeTrees(5, 'pine', 2);
-    const oreKinds: OreKind[] =
-      zoneId === 'coal_cliffs'
-        ? ['coal', 'iron', 'coal', 'rock']
-        : zoneId === 'quartz_canyon'
-          ? ['diamond', 'gold', 'iron', 'rock']
-          : ['iron', 'gold', 'coal', 'rock'];
-    ores = makeOres(zoneId === 'coal_cliffs' ? 24 : 16, oreKinds, 4);
-    enemies = makeEnemies(4, ['golem', 'golem', 'wolf'], 1.15);
-  } else if (zoneId === 'twilight_dimension' || zoneId === 'portal_imagination') {
-    trees = makeTrees(16, 'mystic', 7);
-    ores = makeOres(12, ['diamond', 'dream_crystal', 'sapphire'], 9);
-    enemies = makeEnemies(6, ['witch', 'golem', 'skeleton'], 1.45);
-  } else if (zoneId === 'old_mansion') {
-    trees = makeTrees(4, 'autumn', 11);
-    ores = makeOres(12, ['iron', 'diamond', 'gold'], 12);
-    enemies = makeEnemies(8, ['skeleton', 'witch', 'knight'], 1.3, true);
-  } else if (isRaidZone) {
-    trees = makeTrees(6, 'oak', 14);
-    ores = makeOres(12, ['iron', 'coal', 'gold'], 15);
-    enemies = makeEnemies(8, ['bandit', 'goblin', 'knight'], zoneId === 'iron_bastion' ? 1.8 : 1.3, true);
-  } else if (isMerchantZone) {
-    trees = makeTrees(8, 'oak', 18);
-    ores = makeOres(6, ['rock', 'iron'], 19);
-    enemies = [];
-  } else if (VALLEY_ZONES.has(zoneId)) {
-    trees = makeTrees(22, zoneId === 'emerald_valley' ? 'oak' : 'ancient', 21);
-    ores = makeOres(10, ['iron', 'gold', 'rock'], 22);
-    enemies = makeEnemies(4, ['slime', 'wolf'], 1);
-  } else if (FOREST_ZONES.has(zoneId)) {
-    trees = makeTrees(24, zoneId === 'ancient_forest' ? 'mystic' : 'pine', 25);
-    ores = makeOres(8, ['coal', 'iron', 'rock'], 26);
-    enemies = makeEnemies(5, ['slime', 'wolf', 'goblin'], zoneId === 'ancient_forest' ? 1.35 : 1);
-  } else {
-    trees = makeTrees(12, 'pine', 30);
-    ores = makeOres(8, ['rock', 'coal', 'iron'], 31);
-    enemies = makeEnemies(5, ['slime', 'goblin'], 1);
-  }
+  const fogColor =
+    theme === 'mansion'
+      ? '#1c152e'
+      : theme === 'twilight'
+        ? '#2c1752'
+        : theme === 'cliffs'
+          ? '#475569'
+          : skyColor;
 
-  chests = makeChests(isRaidZone ? 4 : 3, isRaidZone, 34);
-  const texture =
+  const ambientColor =
+    theme === 'mansion'
+      ? '#c4b5fd'
+      : theme === 'twilight'
+        ? '#e879f9'
+        : theme === 'cliffs'
+          ? '#e2e8f0'
+          : '#fef3c7';
+
+  const groundTextureUrl =
     theme === 'cliffs'
       ? '/textures/packs/tex_cliff_slate.jpg'
       : theme === 'mansion'
-        ? '/textures/packs/tex_mansion_stone.jpg'
+        ? '/textures/packs/tex_mansion_cobble.jpg'
         : theme === 'twilight'
-          ? '/textures/packs/tex_twilight_ground.jpg'
-          : '/textures/packs/tex_forest_meadow.jpg';
+          ? '/textures/packs/tex_twilight_astral.jpg'
+          : theme === 'raid'
+            ? '/textures/packs/tex_raid_earth.jpg'
+            : '/textures/packs/tex_forest_meadow.jpg';
+
+  const audioTrackUrl =
+    theme === 'cliffs'
+      ? '/audio/packs/theme_cliffs_mine.wav'
+      : theme === 'mansion'
+        ? '/audio/packs/theme_mansion_gothic.wav'
+        : theme === 'twilight'
+          ? '/audio/packs/theme_twilight_dimension.wav'
+          : theme === 'raid'
+            ? '/audio/packs/theme_raid_combat.wav'
+            : theme === 'merchant'
+              ? '/audio/packs/theme_base_hearth.wav'
+              : '/audio/packs/theme_forest_valley.wav';
+
+  const trees: RegionalWorldBlueprint['trees'] = [];
+  const ores: RegionalWorldBlueprint['ores'] = [];
+  const chests: RegionalWorldBlueprint['chests'] = [];
+  const enemies: RegionalEnemySpawn[] = [];
+  const landmarks: RegionalLandmark[] = [];
+  const trailSegments: RegionalTrailSegment[] = [];
+  let raiderWalls: RegionalBreakableWall[] = [];
+
+  // Trail spine connecting return gate -> rest campfire -> central clearing / compound
+  trailSegments.push({
+    x0: centerTile * tileSize,
+    y0: 39.0 * tileSize,
+    x1: centerTile * tileSize,
+    y1: isRaid ? 21.5 * tileSize : isMerchantZone ? 16.5 * tileSize : 11.5 * tileSize,
+    width: tileSize * 2.1,
+  });
+  trailSegments.push({
+    x0: 10.5 * tileSize,
+    y0: 30.8 * tileSize,
+    x1: 31.5 * tileSize,
+    y1: 30.8 * tileSize,
+    width: tileSize * 1.6,
+  });
+  if (!isRaid) {
+    trailSegments.push({
+      x0: 11 * tileSize,
+      y0: 14.5 * tileSize,
+      x1: 31 * tileSize,
+      y1: 14.5 * tileSize,
+      width: tileSize * 1.5,
+    });
+  }
+
+  // Deterministic Landmarks & POIs (Valheim / LDoE exploration rhythm)
+  landmarks.push({
+    id: `${zoneId}_lm_campfire`,
+    kind: 'campfire',
+    x: centerTile * tileSize,
+    y: 30.8 * tileSize,
+    radius: 115,
+    name: isMerchantZone ? 'Hoguera de la Caravana' : 'Hoguera de Explorador',
+    xpReward: 25,
+  });
+  landmarks.push({
+    id: `${zoneId}_lm_signpost`,
+    kind: 'signpost',
+    x: (centerTile + 2.4) * tileSize,
+    y: 34.4 * tileSize,
+    radius: 72,
+    name: isRaid ? 'Señal de Peligro del Recinto' : 'Hito del Sendero',
+    xpReward: 15,
+  });
+  if (theme === 'twilight' || theme === 'cliffs') {
+    landmarks.push(
+      {
+        id: `${zoneId}_lm_crystal_w`,
+        kind: 'crystal_cluster',
+        x: 9.5 * tileSize,
+        y: 19 * tileSize,
+        radius: 95,
+        name: theme === 'twilight' ? 'Afloramiento Astral' : 'Geoda de los Acantilados',
+        xpReward: 40,
+      },
+      {
+        id: `${zoneId}_lm_crystal_e`,
+        kind: 'crystal_cluster',
+        x: 32.5 * tileSize,
+        y: 22 * tileSize,
+        radius: 95,
+        name: theme === 'twilight' ? 'Prisma del Crepúsculo' : 'Veta Antigua',
+        xpReward: 40,
+      }
+    );
+  } else {
+    landmarks.push(
+      {
+        id: `${zoneId}_lm_pond`,
+        kind: 'pond',
+        x: 9.5 * tileSize,
+        y: 23.5 * tileSize,
+        radius: 110,
+        name: theme === 'mansion' ? 'Estanque Sombrío' : 'Laguna Clara',
+        xpReward: 35,
+      },
+      {
+        id: `${zoneId}_lm_log`,
+        kind: 'fallen_log',
+        x: 32 * tileSize,
+        y: 24 * tileSize,
+        radius: 80,
+        name: 'Claro del Tronco Caído',
+        xpReward: 25,
+      }
+    );
+  }
+  landmarks.push(
+    {
+      id: `${zoneId}_lm_ruin_nw`,
+      kind: 'ruin_pillar',
+      x: 11 * tileSize,
+      y: 9.5 * tileSize,
+      radius: 90,
+      name: 'Pilar de las Ruinas',
+      xpReward: 45,
+    },
+    {
+      id: `${zoneId}_lm_boulder_ne`,
+      kind: 'boulder',
+      x: 31.5 * tileSize,
+      y: 10.5 * tileSize,
+      radius: 88,
+      name: 'Peña del Vigía',
+      xpReward: 35,
+    }
+  );
+
+  const isClearSpot = (gx: number, gy: number) => {
+    if (Math.hypot(gx - centerTile, gy - 36.8) < 4.8) return false;
+    if (Math.abs(gx - centerTile) < 2.2 && gy >= 21 && gy <= 40) return false;
+    if (isRaid && gx >= 14.5 && gx <= 27.5 && gy >= 10.5 && gy <= 22.5) return false;
+    if (isMerchantZone && Math.hypot(gx - centerTile, gy - 17.5) < 5.5) return false;
+    if (landmarks.some((lm) => Math.hypot(gx * tileSize - lm.x, gy * tileSize - lm.y) < lm.radius * 0.95 + 26)) {
+      return false;
+    }
+    return true;
+  };
+
+  // Generate Trees across 42x42 territory
+  const targetTrees = theme === 'forest' ? 48 : theme === 'twilight' ? 28 : theme === 'cliffs' ? 14 : 26;
+  for (let i = 0; i < targetTrees * 3 && trees.length < targetTrees; i++) {
+    const gx = 2.5 + Math.floor(rand() * (widthTiles - 5));
+    const gy = 2.5 + Math.floor(rand() * (heightTiles - 5));
+    if (!isClearSpot(gx, gy)) continue;
+    const tx = gx * tileSize + (rand() - 0.5) * 14;
+    const ty = gy * tileSize + (rand() - 0.5) * 14;
+    if (trees.some((t) => Math.hypot(t.x - tx, t.y - ty) < 58)) continue;
+    const kind: RegionalWorldBlueprint['trees'][number]['kind'] = isTwilight
+      ? 'mystic'
+      : zoneId === 'echo_valley' || zoneId === 'emerald_valley'
+        ? rand() > 0.45
+          ? 'oak'
+          : 'autumn'
+        : rand() > 0.65
+          ? 'oak'
+          : 'pine';
+    trees.push({ x: tx, y: ty, kind });
+  }
+
+  // Generate Mineral Ores
+  const targetOres = theme === 'cliffs' ? 36 : theme === 'twilight' ? 24 : 15;
+  for (let i = 0; i < targetOres * 3 && ores.length < targetOres; i++) {
+    const gx = 2.5 + Math.floor(rand() * (widthTiles - 5));
+    const gy = 2.5 + Math.floor(rand() * (heightTiles - 5));
+    if (!isClearSpot(gx, gy)) continue;
+    const ox = gx * tileSize;
+    const oy = gy * tileSize;
+    if (trees.some((t) => Math.hypot(t.x - ox, t.y - oy) < 50)) continue;
+    if (ores.some((o) => Math.hypot(o.x - ox, o.y - oy) < 56)) continue;
+
+    let kind: RegionalWorldBlueprint['ores'][number]['kind'] = 'rock';
+    if (zoneId === 'coal_cliffs') {
+      kind = rand() > 0.28 ? 'coal' : rand() > 0.5 ? 'iron' : 'rock';
+    } else if (zoneId === 'iron_cliffs') {
+      kind = rand() > 0.35 ? 'iron' : rand() > 0.45 ? 'coal' : 'gold';
+    } else if (zoneId === 'quartz_canyon') {
+      kind = rand() > 0.62 ? 'diamond' : rand() > 0.35 ? 'gold' : 'iron';
+    } else if (zoneId === 'twilight_dimension') {
+      kind = rand() > 0.45 ? 'diamond' : 'gold';
+    } else if (theme === 'forest') {
+      kind = rand() > 0.5 ? 'coal' : 'rock';
+    } else {
+      kind = rand() > 0.6 ? 'iron' : 'rock';
+    }
+    ores.push({ x: ox, y: oy, kind });
+  }
+
+  // Guarantee primary resource presence for each specialized biome
+  if (zoneId === 'coal_cliffs' && !ores.some((o) => o.kind === 'coal')) {
+    ores.push({ x: 10 * tileSize, y: 15 * tileSize, kind: 'coal' });
+  }
+  if (isTwilight && !ores.some((o) => o.kind === 'diamond')) {
+    ores.push({ x: centerTile * tileSize, y: 11 * tileSize, kind: 'diamond' });
+  }
+  if (isTwilight && !trees.some((t) => t.kind === 'mystic')) {
+    trees.push({ x: 12 * tileSize, y: 17 * tileSize, kind: 'mystic' });
+  }
+
+  // Raid / Mansion Breakable Compounds & Vaults (centered inside 42x42)
+  if (isRaid) {
+    const tier: 1 | 2 | 3 =
+      zoneId === 'iron_bastion' || zoneId === 'old_mansion'
+        ? 3
+        : zoneId === 'bandit_fortress'
+          ? 2
+          : 1;
+    raiderWalls = buildCompoundWalls(tier, tileSize, 16, 12, 26, 21);
+
+    chests.push(
+      {
+        x: 19 * tileSize,
+        y: 15.5 * tileSize,
+        tier: 'vault',
+        loot: {
+          gold: 180 + tier * 140,
+          iron: 4 + tier * 4,
+          coal: 6 + tier * 3,
+          diamonds: tier >= 3 ? 3 : 1,
+          stars: tier >= 3 ? 2 : 0,
+        },
+      },
+      {
+        x: 23 * tileSize,
+        y: 15.5 * tileSize,
+        tier: 'vault',
+        loot: {
+          gold: 210 + tier * 150,
+          ironOre: 8 + tier * 4,
+          goldOre: tier >= 2 ? 6 : 2,
+          diamonds: tier >= 2 ? 2 : 0,
+          magicEssence: isMansion ? 6 : 2,
+        },
+      },
+      {
+        x: 8.5 * tileSize,
+        y: 28 * tileSize,
+        tier: 'rare',
+        loot: { gold: 105, wood: 28, stone: 22, coal: 6 },
+      },
+      {
+        x: 33 * tileSize,
+        y: 14 * tileSize,
+        tier: 'rare',
+        loot: { gold: 140, ironOre: 6, coal: 5, stars: tier >= 3 ? 1 : 0 },
+      }
+    );
+  } else if (isMerchantZone) {
+    chests.push(
+      {
+        x: 14.5 * tileSize,
+        y: 17.5 * tileSize,
+        tier: 'common',
+        loot: { gold: 120, wood: 20, stone: 15, coal: 4 },
+      },
+      {
+        x: 27.5 * tileSize,
+        y: 17.5 * tileSize,
+        tier: 'rare',
+        loot: { gold: 180, iron: 4, magicEssence: 3 },
+      },
+      {
+        x: centerTile * tileSize,
+        y: 9 * tileSize,
+        tier: 'common',
+        loot: { gold: 90, wood: 25, ironOre: 4 },
+      }
+    );
+  } else {
+    chests.push(
+      {
+        x: 8 * tileSize,
+        y: 13 * tileSize,
+        tier: 'common',
+        loot: { gold: 90, wood: 26, stone: 20, coal: 5 },
+      },
+      {
+        x: 33 * tileSize,
+        y: 16 * tileSize,
+        tier: 'rare',
+        loot: {
+          gold: 155,
+          ironOre: 6,
+          goldOre: isCliffs || isTwilight ? 4 : 1,
+          diamonds: isTwilight || zoneId === 'quartz_canyon' ? 2 : 0,
+        },
+      },
+      {
+        x: centerTile * tileSize,
+        y: 6.5 * tileSize,
+        tier: 'rare',
+        loot: { gold: 195, iron: 5, stars: isTwilight ? 2 : 0 },
+      },
+      {
+        x: 10 * tileSize,
+        y: 33 * tileSize,
+        tier: 'common',
+        loot: { gold: 75, wood: 20, stone: 16, coal: 4 },
+      }
+    );
+  }
+
+  // Enemies (0 in Merchant Camp) spaced naturally across 42x42
+  if (!isMerchantZone) {
+    if (zoneId === 'pine_forest' || zoneId === 'echo_valley') {
+      const kinds: RegionalEnemySpawn['kind'][] = ['slime', 'wolf', 'goblin'];
+      for (let i = 0; i < 8; i++) {
+        enemies.push({
+          kind: kinds[i % kinds.length],
+          x: (6 + ((i * 5) % 28)) * tileSize,
+          y: (7 + Math.floor(i / 2) * 6) * tileSize,
+          hpMult: 0.9,
+          dmgMult: 0.85,
+        });
+      }
+    } else if (zoneId === 'ancient_forest' || zoneId === 'emerald_valley') {
+      const kinds: RegionalEnemySpawn['kind'][] = ['wolf', 'goblin', 'bandit'];
+      for (let i = 0; i < 10; i++) {
+        enemies.push({
+          kind: kinds[i % kinds.length],
+          x: (6 + ((i * 4.2) % 30)) * tileSize,
+          y: (6.5 + Math.floor(i / 2) * 5) * tileSize,
+          hpMult: 1.15,
+          dmgMult: 1.05,
+        });
+      }
+    } else if (isCliffs) {
+      const kinds: RegionalEnemySpawn['kind'][] = zoneId === 'quartz_canyon' ? ['golem', 'skeleton', 'bandit'] : ['goblin', 'skeleton', 'golem'];
+      for (let i = 0; i < 10; i++) {
+        enemies.push({
+          kind: kinds[i % kinds.length],
+          x: (6 + ((i * 4.5) % 28)) * tileSize,
+          y: (6 + Math.floor(i / 2) * 5) * tileSize,
+          hpMult: zoneId === 'quartz_canyon' ? 1.3 : 1.05,
+          dmgMult: zoneId === 'quartz_canyon' ? 1.2 : 1.0,
+        });
+      }
+    } else if (zoneId === 'old_mansion') {
+      const kinds: RegionalEnemySpawn['kind'][] = ['skeleton', 'witch', 'skeleton', 'knight'];
+      for (let i = 0; i < 10; i++) {
+        const isGuard = i >= 5;
+        enemies.push({
+          kind: kinds[i % kinds.length],
+          x: (isGuard ? 18 + (i % 3) * 3 : 8 + (i * 6.2)) * tileSize,
+          y: (isGuard ? 15 + (i % 2) * 3 : 25.5) * tileSize,
+          hpMult: 1.25,
+          dmgMult: 1.15,
+          isGuard,
+        });
+      }
+    } else if (isRaid) {
+      const guardKind: RegionalEnemySpawn['kind'] = zoneId === 'iron_bastion' ? 'knight' : 'bandit';
+      for (let i = 0; i < 8; i++) {
+        enemies.push({
+          kind: i < 3 ? 'goblin' : guardKind,
+          x: (17.5 + (i % 3) * 3.5) * tileSize,
+          y: (i < 3 ? 25.5 : 14.5 + (i % 2) * 3.5) * tileSize,
+          hpMult: zoneId === 'iron_bastion' ? 1.4 : zoneId === 'bandit_fortress' ? 1.2 : 0.95,
+          dmgMult: zoneId === 'iron_bastion' ? 1.25 : 1.0,
+          isGuard: i >= 3,
+        });
+      }
+    } else if (isTwilight) {
+      const kinds: RegionalEnemySpawn['kind'][] = ['witch', 'knight', 'golem', 'skeleton'];
+      for (let i = 0; i < 10; i++) {
+        enemies.push({
+          kind: kinds[i % kinds.length],
+          x: (6 + ((i * 4.5) % 30)) * tileSize,
+          y: (6.5 + Math.floor(i / 2) * 5) * tileSize,
+          hpMult: 1.45,
+          dmgMult: 1.25,
+        });
+      }
+    }
+  }
 
   return {
     zoneId,
     zoneName,
     theme,
-    widthTiles: WIDTH_TILES,
-    heightTiles: HEIGHT_TILES,
-    tileSize: TILE_SIZE,
-    spawnX: CENTER * TILE_SIZE,
-    spawnY: 17 * TILE_SIZE,
-    returnGateX: CENTER * TILE_SIZE,
-    returnGateY: 27 * TILE_SIZE,
-    hasReturnGate: true,
-    groundTextureUrl: texture,
-    audioTrackUrl: `/audio/regional_${theme}.wav`,
-    ambientColor: theme === 'mansion' ? '#30243f' : theme === 'twilight' ? '#5b3b85' : '#d9e8d0',
-    fogColor: theme === 'mansion' ? '#21192d' : theme === 'twilight' ? '#24183d' : '#9bb69a',
-    skyColor: theme === 'mansion' ? '#17111f' : theme === 'twilight' ? '#140d29' : '#87a8c7',
-    isRaidZone,
+    isRaidZone: isRaid,
     isMerchantZone,
+    hasReturnGate: true,
+    widthTiles,
+    heightTiles,
+    tileSize,
+    spawnX,
+    spawnY,
+    returnGateX,
+    returnGateY,
+    skyColor,
+    fogColor,
+    ambientColor,
+    groundTextureUrl,
+    audioTrackUrl,
     trees,
     ores,
     chests,
     enemies,
-    raiderWalls: isRaidZone ? makeRaidWalls(zoneId) : [],
+    raiderWalls,
+    landmarks,
+    trailSegments,
   };
 }

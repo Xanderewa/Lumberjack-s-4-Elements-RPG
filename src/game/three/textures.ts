@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import pbrMeadowGrassUrl from '../../assets/textures/pbr_meadow_grass.jpg';
+import pbrAncientCobbleUrl from '../../assets/textures/pbr_ancient_cobble.jpg';
+import pbrTimberBarkUrl from '../../assets/textures/pbr_timber_bark.jpg';
+import pbrVolcanicBasaltUrl from '../../assets/textures/pbr_volcanic_basalt.jpg';
+import pbrGlacialIceUrl from '../../assets/textures/pbr_glacial_ice.jpg';
+import pbrInfernalObsidianUrl from '../../assets/textures/pbr_infernal_obsidian.jpg';
 
 export interface PBRTextureSet {
   map: THREE.CanvasTexture;
@@ -30,7 +36,7 @@ export interface TextureLibrary {
   dispose: () => void;
 }
 
-function makeCanvas(size = 256): [HTMLCanvasElement, CanvasRenderingContext2D] {
+function makeCanvas(size = 512): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -71,14 +77,124 @@ function finishTexture(
   return tex;
 }
 
+interface HydrateOptions {
+  tint?: [number, number, number];
+  brightness?: number;
+  roughMin?: number;
+  roughMax?: number;
+  invertRoughness?: boolean;
+  preserveEmissiveOverlay?: boolean;
+  plankSeamCount?: number;
+}
+
+/**
+ * Hydrates a synchronous procedural PBRTextureSet with a bundled AI-generated PBR texture
+ * once decoded in the browser, computing 1:1 luminance-based bump and roughness maps so
+ * lighting highlights & micro-relief match the AI diffuse artwork cleanly with zero 404s.
+ */
+function hydrateSetFromAiImage(
+  set: PBRTextureSet,
+  url: string,
+  opts: HydrateOptions = {}
+) {
+  if (typeof window === 'undefined' || !url) return;
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    const mapCanvas = set.map.image as HTMLCanvasElement;
+    const bumpCanvas = set.bumpMap.image as HTMLCanvasElement;
+    const roughCanvas = set.roughnessMap?.image as HTMLCanvasElement | undefined;
+    const emisCanvas = set.emissiveMap?.image as HTMLCanvasElement | undefined;
+    if (!mapCanvas || !bumpCanvas) return;
+
+    const w = mapCanvas.width;
+    const h = mapCanvas.height;
+    const mCtx = mapCanvas.getContext('2d');
+    const bCtx = bumpCanvas.getContext('2d');
+    const rCtx = roughCanvas?.getContext('2d');
+    if (!mCtx || !bCtx) return;
+
+    mCtx.clearRect(0, 0, w, h);
+    mCtx.drawImage(img, 0, 0, w, h);
+
+    // Optional carpentry plank / shingle seams over AI wood grain
+    if (opts.plankSeamCount && opts.plankSeamCount > 0) {
+      const ph = h / opts.plankSeamCount;
+      mCtx.fillStyle = 'rgba(20, 10, 4, 0.72)';
+      for (let p = 0; p < opts.plankSeamCount; p++) {
+        mCtx.fillRect(0, Math.round(p * ph), w, 2.5);
+        mCtx.fillStyle = 'rgba(255, 225, 190, 0.12)';
+        mCtx.fillRect(0, Math.round(p * ph) + 2.5, w, 1.5);
+        mCtx.fillStyle = 'rgba(20, 10, 4, 0.72)';
+      }
+    }
+
+    const imgData = mCtx.getImageData(0, 0, w, h);
+    const px = imgData.data;
+    const bumpData = bCtx.createImageData(w, h);
+    const bPx = bumpData.data;
+    const roughData = rCtx ? rCtx.createImageData(w, h) : null;
+    const rPx = roughData?.data;
+
+    const tint = opts.tint || [1, 1, 1];
+    const bright = opts.brightness ?? 1.0;
+    const roughMin = opts.roughMin ?? 115;
+    const roughMax = opts.roughMax ?? 235;
+
+    for (let i = 0; i < px.length; i += 4) {
+      const r = Math.min(255, Math.round(px[i] * tint[0] * bright));
+      const g = Math.min(255, Math.round(px[i + 1] * tint[1] * bright));
+      const b = Math.min(255, Math.round(px[i + 2] * tint[2] * bright));
+      px[i] = r;
+      px[i + 1] = g;
+      px[i + 2] = b;
+
+      const lum = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+      // Contrast-boosted height value for crisp normal/bump relief
+      const bumpVal = Math.max(0, Math.min(255, Math.round(128 + (lum - 128) * 1.45)));
+      bPx[i] = bumpVal;
+      bPx[i + 1] = bumpVal;
+      bPx[i + 2] = bumpVal;
+      bPx[i + 3] = 255;
+
+      if (rPx) {
+        const norm = lum / 255;
+        const rFactor = opts.invertRoughness ? norm : 1 - norm;
+        const rVal = Math.round(roughMin + rFactor * (roughMax - roughMin));
+        rPx[i] = rVal;
+        rPx[i + 1] = rVal;
+        rPx[i + 2] = rVal;
+        rPx[i + 3] = 255;
+      }
+    }
+
+    mCtx.putImageData(imgData, 0, 0);
+    bCtx.putImageData(bumpData, 0, 0);
+    if (rCtx && roughData) rCtx.putImageData(roughData, 0, 0);
+
+    // Composite glowing magma/astral fissures back on top of diffuse & deepen fissure bump
+    if (opts.preserveEmissiveOverlay && emisCanvas) {
+      mCtx.save();
+      mCtx.globalCompositeOperation = 'screen';
+      mCtx.globalAlpha = 0.88;
+      mCtx.drawImage(emisCanvas, 0, 0, w, h);
+      mCtx.restore();
+    }
+
+    set.map.needsUpdate = true;
+    set.bumpMap.needsUpdate = true;
+    if (set.roughnessMap) set.roughnessMap.needsUpdate = true;
+  };
+  img.src = url;
+}
+
 function createGrassSet(maxAniso: number): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(101);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
   const [cRough, rCtx] = makeCanvas(size);
 
-  // Base rich meadow green
   ctx.fillStyle = '#235a2a';
   ctx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
@@ -86,7 +202,6 @@ function createGrassSet(maxAniso: number): PBRTextureSet {
   rCtx.fillStyle = '#d4d4d4';
   rCtx.fillRect(0, 0, size, size);
 
-  // Soft mossy patches
   for (let i = 0; i < 45; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -103,7 +218,6 @@ function createGrassSet(maxAniso: number): PBRTextureSet {
     }
   }
 
-  // Painted grass blades (seamless wrap)
   for (let i = 0; i < 950; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -134,7 +248,6 @@ function createGrassSet(maxAniso: number): PBRTextureSet {
     }
   }
 
-  // Wildflowers & clovers (golden, white, rose, sky dots)
   const petalColors = ['#fde047', '#fef9c3', '#f472b6', '#93c5fd'];
   for (let i = 0; i < 40; i++) {
     const x = rand() * size;
@@ -147,15 +260,22 @@ function createGrassSet(maxAniso: number): PBRTextureSet {
     rCtx.fillRect(x - 1, y - 1, 2, 2);
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, 32, 32),
     bumpMap: finishTexture(cBump, false, maxAniso, 32, 32),
     roughnessMap: finishTexture(cRough, false, maxAniso, 32, 32),
   };
+  hydrateSetFromAiImage(set, pbrMeadowGrassUrl, {
+    tint: [0.95, 1.03, 0.92],
+    brightness: 1.0,
+    roughMin: 155,
+    roughMax: 242,
+  });
+  return set;
 }
 
 function createDirtSet(maxAniso: number, repeatX = 2, repeatY = 10): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(202);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
@@ -165,31 +285,30 @@ function createDirtSet(maxAniso: number, repeatX = 2, repeatY = 10): PBRTextureS
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 160; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 8 + rand() * 20;
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(110, 72, 38, 0.25)' : 'rgba(164, 122, 74, 0.22)';
+    const r = 12 + rand() * 34;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(110, 72, 38, 0.22)' : 'rgba(164, 122, 74, 0.20)';
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Pebbles & soil grit
-  for (let i = 0; i < 380; i++) {
+  for (let i = 0; i < 950; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    const r = 1 + rand() * 3.5;
+    const r = 1.6 + rand() * 5.2;
     const colors = ['#6b4827', '#9c7144', '#b39068', '#5c4b3c'];
     ctx.fillStyle = colors[Math.floor(rand() * colors.length)];
     ctx.beginPath();
-    ctx.ellipse(x, y, r, r * 0.75, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.ellipse(x, y, r, r * 0.78, rand() * Math.PI, 0, Math.PI * 2);
     ctx.fill();
 
     const g = Math.floor(110 + rand() * 120);
     bCtx.fillStyle = `rgb(${g},${g},${g})`;
     bCtx.beginPath();
-    bCtx.ellipse(x, y, r, r * 0.75, 0, 0, Math.PI * 2);
+    bCtx.ellipse(x, y, r, r * 0.78, 0, 0, Math.PI * 2);
     bCtx.fill();
   }
 
@@ -200,13 +319,12 @@ function createDirtSet(maxAniso: number, repeatX = 2, repeatY = 10): PBRTextureS
 }
 
 function createCobblestoneSet(maxAniso: number): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(303);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
   const [cRough, rCtx] = makeCanvas(size);
 
-  // Mossy soil bed with subtle organic patches
   ctx.fillStyle = '#363d33';
   ctx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#202020';
@@ -224,7 +342,6 @@ function createCobblestoneSet(maxAniso: number): PBRTextureSet {
     ctx.fill();
   }
 
-  // Hand-laid irregular rounded flagstones (offset organic sizes)
   const drawStone = (ox: number, oy: number, rx: number, ry: number, rot: number, base: number, warm: number) => {
     ctx.save();
     ctx.translate(ox, oy);
@@ -276,15 +393,22 @@ function createCobblestoneSet(maxAniso: number): PBRTextureSet {
     }
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, 3, 3),
     bumpMap: finishTexture(cBump, false, maxAniso, 3, 3),
     roughnessMap: finishTexture(cRough, false, maxAniso, 3, 3),
   };
+  hydrateSetFromAiImage(set, pbrAncientCobbleUrl, {
+    tint: [1.0, 0.99, 0.96],
+    brightness: 0.98,
+    roughMin: 120,
+    roughMax: 230,
+  });
+  return set;
 }
 
 function createBarkSet(maxAniso: number): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(404);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
@@ -306,7 +430,6 @@ function createBarkSet(maxAniso: number): PBRTextureSet {
     bCtx.fillRect(x, 0, w, size);
   }
 
-  // Horizontal bark ridges & cracks
   for (let i = 0; i < 160; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -317,14 +440,19 @@ function createBarkSet(maxAniso: number): PBRTextureSet {
     bCtx.fillRect(x, y, 2, h);
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, 1, 2),
     bumpMap: finishTexture(cBump, false, maxAniso, 1, 2),
   };
+  hydrateSetFromAiImage(set, pbrTimberBarkUrl, {
+    tint: [0.85, 0.72, 0.58],
+    brightness: 0.9,
+  });
+  return set;
 }
 
 function createWoodPlankSet(maxAniso: number): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(505);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
@@ -342,19 +470,16 @@ function createWoodPlankSet(maxAniso: number): PBRTextureSet {
     ctx.fillStyle = `rgb(${tone + 18}, ${Math.floor(tone * 0.72)}, ${Math.floor(tone * 0.38)})`;
     ctx.fillRect(0, y + 1, size, ph - 2);
 
-    // Grain streaks
     for (let g = 0; g < 14; g++) {
       ctx.fillStyle = rand() > 0.5 ? 'rgba(60, 32, 12, 0.22)' : 'rgba(210, 165, 110, 0.14)';
       ctx.fillRect(0, y + 2 + rand() * (ph - 4), size, 1.5);
     }
 
-    // Seam gap
     ctx.fillStyle = '#2d1a0b';
     ctx.fillRect(0, y, size, 2.5);
     bCtx.fillStyle = '#141414';
     bCtx.fillRect(0, y, size, 3);
 
-    // Brass/iron nails
     ctx.fillStyle = '#332920';
     ctx.beginPath();
     ctx.arc(16, y + ph * 0.5, 2.5, 0, Math.PI * 2);
@@ -362,10 +487,16 @@ function createWoodPlankSet(maxAniso: number): PBRTextureSet {
     ctx.fill();
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, 1, 1),
     bumpMap: finishTexture(cBump, false, maxAniso, 1, 1),
   };
+  hydrateSetFromAiImage(set, pbrTimberBarkUrl, {
+    tint: [1.08, 0.92, 0.74],
+    brightness: 1.05,
+    plankSeamCount: 6,
+  });
+  return set;
 }
 
 function createOrganicDungeonFloorSet(
@@ -376,9 +507,11 @@ function createOrganicDungeonFloorSet(
   veinCoreColor: string | null,
   isIcy: boolean,
   maxAniso: number,
-  repeat = 4
+  repeat = 4,
+  aiTextureUrl?: string,
+  aiOpts?: HydrateOptions
 ): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(seed);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
@@ -394,7 +527,6 @@ function createOrganicDungeonFloorSet(
   eCtx.fillStyle = '#000000';
   eCtx.fillRect(0, 0, size, size);
 
-  // Seamless organic radial strata patches (eliminates flat square grids completely!)
   for (let i = 0; i < 62; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -429,7 +561,6 @@ function createOrganicDungeonFloorSet(
     }
   }
 
-  // Irregular rock plates / mineral slabs (soft polygons, NOT squares!)
   for (let i = 0; i < 26; i++) {
     const cx = rand() * size;
     const cy = rand() * size;
@@ -475,7 +606,6 @@ function createOrganicDungeonFloorSet(
     }
   }
 
-  // Organic micro-grit & mineral speckles
   for (let i = 0; i < 420; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -493,7 +623,6 @@ function createOrganicDungeonFloorSet(
     bCtx.fillRect(x, y, 2, 2);
   }
 
-  // Winding branching fissures / magma veins / glacial fractures
   if (veinColor) {
     const veinCount = isIcy ? 11 : 9;
     for (let v = 0; v < veinCount; v++) {
@@ -545,12 +674,16 @@ function createOrganicDungeonFloorSet(
     }
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, repeat, repeat),
     bumpMap: finishTexture(cBump, false, maxAniso, repeat, repeat),
     roughnessMap: finishTexture(cRough, false, maxAniso, repeat, repeat),
     emissiveMap: veinCoreColor ? finishTexture(cEmis, true, maxAniso, repeat, repeat) : undefined,
   };
+  if (aiTextureUrl) {
+    hydrateSetFromAiImage(set, aiTextureUrl, aiOpts);
+  }
+  return set;
 }
 
 function createStoneWallSet(maxAniso: number): PBRTextureSet {
@@ -562,23 +695,23 @@ function createStoneWallSet(maxAniso: number): PBRTextureSet {
     null,
     false,
     maxAniso,
-    3
+    3,
+    pbrAncientCobbleUrl,
+    { tint: [0.88, 0.9, 0.94], brightness: 0.92, roughMin: 130, roughMax: 230 }
   );
 }
 
 function createPlasterTimberSet(maxAniso: number): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(612);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
 
-  // Warm stucco plaster base
   ctx.fillStyle = '#efe4cf';
   ctx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#929292';
   bCtx.fillRect(0, 0, size, size);
 
-  // Subtle plaster trowel speckles
   for (let i = 0; i < 360; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -592,7 +725,6 @@ function createPlasterTimberSet(maxAniso: number): PBRTextureSet {
     bCtx.fillRect(x, y, 3, 3);
   }
 
-  // Timber frame beams (border + cross-brace + mid rail)
   const drawBeam = (x: number, y: number, w: number, h: number) => {
     ctx.fillStyle = '#5c381f';
     ctx.fillRect(x, y, w, h);
@@ -616,7 +748,7 @@ function createPlasterTimberSet(maxAniso: number): PBRTextureSet {
 }
 
 function createRoofShingleSet(maxAniso: number): PBRTextureSet {
-  const size = 256;
+  const size = 512;
   const rand = mulberry32(619);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
@@ -708,7 +840,6 @@ function createLavaPoolTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fillRect(0, 0, size, size);
   }
 
-  // Dark cooled crust veins
   ctx.strokeStyle = 'rgba(40, 14, 10, 0.65)';
   ctx.lineWidth = 4;
   for (let i = 0; i < 20; i++) {
@@ -754,7 +885,6 @@ function createPortalSwirlTexture(): THREE.CanvasTexture {
   ctx.arc(cx, cy, size * 0.48, 0, Math.PI * 2);
   ctx.fill();
 
-  // Spiral arms
   ctx.strokeStyle = 'rgba(255,255,255,0.8)';
   ctx.lineWidth = 6;
   for (let arm = 0; arm < 4; arm++) {
@@ -782,8 +912,8 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
 
   const lib: TextureLibrary = {
     grass: createGrassSet(maxAniso),
-    dirt: createDirtSet(maxAniso, 2, 10),
-    dirtEW: createDirtSet(maxAniso, 10, 2),
+    dirt: createDirtSet(maxAniso, 2, 20),
+    dirtEW: createDirtSet(maxAniso, 20, 2),
     cobblestone: createCobblestoneSet(maxAniso),
     bark: createBarkSet(maxAniso),
     woodPlank: createWoodPlankSet(maxAniso),
@@ -798,7 +928,9 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
       null,
       false,
       maxAniso,
-      4
+      4,
+      pbrAncientCobbleUrl,
+      { tint: [0.58, 0.64, 0.75], brightness: 0.8, roughMin: 150, roughMax: 245 }
     ),
     lavaFloor: createOrganicDungeonFloorSet(
       902,
@@ -808,7 +940,9 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
       '#fde047',
       false,
       maxAniso,
-      4
+      6,
+      pbrVolcanicBasaltUrl,
+      { tint: [1.05, 0.86, 0.78], brightness: 1.0, roughMin: 140, roughMax: 235, preserveEmissiveOverlay: true }
     ),
     fireFloor: createOrganicDungeonFloorSet(
       903,
@@ -818,7 +952,9 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
       '#fb923c',
       false,
       maxAniso,
-      4
+      6,
+      pbrVolcanicBasaltUrl,
+      { tint: [1.22, 0.72, 0.62], brightness: 1.05, roughMin: 135, roughMax: 225, preserveEmissiveOverlay: true }
     ),
     iceFloor: createOrganicDungeonFloorSet(
       904,
@@ -828,7 +964,9 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
       '#e0f2fe',
       true,
       maxAniso,
-      4
+      6,
+      pbrGlacialIceUrl,
+      { tint: [0.95, 1.03, 1.12], brightness: 1.0, roughMin: 40, roughMax: 145, invertRoughness: false, preserveEmissiveOverlay: true }
     ),
     infernalFloor: createOrganicDungeonFloorSet(
       905,
@@ -838,7 +976,9 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
       '#f0abfc',
       false,
       maxAniso,
-      4
+      6,
+      pbrInfernalObsidianUrl,
+      { tint: [0.98, 0.85, 1.15], brightness: 1.05, roughMin: 80, roughMax: 190, preserveEmissiveOverlay: true }
     ),
     imaginationFloor: createOrganicDungeonFloorSet(
       906,
@@ -848,7 +988,9 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
       '#67e8f9',
       true,
       maxAniso,
-      4
+      4,
+      pbrInfernalObsidianUrl,
+      { tint: [1.15, 0.88, 1.35], brightness: 1.15, roughMin: 60, roughMax: 170, preserveEmissiveOverlay: true }
     ),
     water: createWaterTexture(maxAniso),
     lavaPool: createLavaPoolTexture(maxAniso),

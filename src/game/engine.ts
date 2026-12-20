@@ -29,6 +29,7 @@ import { sound } from './sound';
 import { Scene3D } from './three/scene3d';
 import { 
   calculatePlayerDamage, 
+  calculateMagicDamage,
   calculateHazardDamage, 
   applyLevelUp, 
   canLevelUp, 
@@ -131,6 +132,7 @@ export class GameEngine {
   private portalCooldown: number = 0;
   private isPortalTransitioning: boolean = false;
   private portalWarnCooldown: number = 0;
+  private discoveredLandmarkIds = new Set<string>();
 
   // Active Boss Info
   public activeBoss: Enemy | null = null;
@@ -729,14 +731,20 @@ export class GameEngine {
       }
       this.heldKeys.add(e.code);
 
-      if (e.code === 'KeyE' || e.code === 'KeyQ') {
+      if (e.code === 'KeyE') {
         this.triggerWhirlwind();
       }
-      if (e.code === 'KeyF' || e.code === 'KeyR') {
+      if (e.code === 'KeyF') {
         this.triggerMagic();
       }
       if (e.code === 'KeyG') {
         this.triggerIceShield();
+      }
+      if (e.code === 'KeyQ' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+        this.triggerDash();
+      }
+      if (e.code === 'KeyR') {
+        this.triggerUltimate();
       }
       if (e.code === 'KeyV') {
         const preset = this.toggleCameraPreset();
@@ -780,11 +788,11 @@ export class GameEngine {
       if (e.code === 'KeyN') {
         this.interactWithNearby();
       }
+      if (e.code === 'KeyH') {
+        this.quickHeal();
+      }
       if (e.code === 'KeyM') {
         this.callbacks.onOpenMap?.();
-      }
-      if (e.code === 'KeyG') {
-        this.triggerIceShield();
       }
       if (e.code === 'Escape') {
         if (this.state === 'playing') {
@@ -853,6 +861,16 @@ export class GameEngine {
     }
   }
 
+  private lastSkillErrorMs = 0;
+
+  private notifySkillFailure(message: string) {
+    const now = performance.now();
+    if (now - this.lastSkillErrorMs < 650) return;
+    this.lastSkillErrorMs = now;
+    sound.playSkillError();
+    this.addFloatingText(message, this.player.x, this.player.y - 34, '#fca5a5');
+  }
+
   public triggerWhirlwind() {
     if (this.state !== 'playing' || this.isModalOpen) return;
     const success = this.player.startWhirlwind();
@@ -861,20 +879,31 @@ export class GameEngine {
       this.emitPrologueEvent({ type: 'use_skill' });
       this.checkMeleeHits(true);
       this.particles.emitHitSparks(this.player.x, this.player.y, 16, '#facc15');
+      this.scene3d.triggerSkillVfx('whirlwind', this.player.x, this.player.y, '#facc15', 105);
       this.addCameraTrauma(0.35);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    } else if (this.player.stats.whirlwindCooldown > 0) {
+      this.notifySkillFailure(`Giro: ${(this.player.stats.whirlwindCooldown / 1000).toFixed(1)}s`);
     }
   }
 
   public triggerMagic() {
     if (this.state !== 'playing' || this.isModalOpen) return;
+    const manaCost = this.player.getMagicManaCost();
     const success = this.player.castMagic((p) => {
       this.projectiles.push(p);
-      this.particles.emitFire(this.player.x, this.player.y, 10);
+      this.particles.emitHitSparks(this.player.x, this.player.y, 10, p.color);
+      this.scene3d.triggerSkillVfx('magic', this.player.x, this.player.y, p.color, 65);
     });
     if (success) {
       this.emitQuestEvent('magic_cast', 1);
       this.emitPrologueEvent({ type: 'use_skill' });
-      this.addCameraTrauma(0.24);
+      this.addCameraTrauma(0.22);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    } else if (this.player.stats.mp < manaCost) {
+      this.notifySkillFailure(`Sin Maná (${manaCost} MP)`);
+    } else if (this.player.stats.magicCooldown > 0) {
+      this.notifySkillFailure(`Magia: ${(this.player.stats.magicCooldown / 1000).toFixed(1)}s`);
     }
   }
 
@@ -884,9 +913,173 @@ export class GameEngine {
     if (success) {
       this.emitQuestEvent('ice_shield_used', 1);
       this.emitPrologueEvent({ type: 'use_skill' });
-      this.particles.emitFrost(this.player.x, this.player.y, 18);
-      this.addFloatingText('¡Escudo de Hielo Activado!', this.player.x, this.player.y - 30, '#38bdf8');
+      this.particles.emitFrost(this.player.x, this.player.y, 24);
+      this.scene3d.triggerSkillVfx('frost', this.player.x, this.player.y, '#38bdf8', 135);
+      // Frost Nova AoE: damages & pushes back nearby enemies
+      const novaRadius = 135;
+      const novaDmg = Math.max(14, Math.round(calculateMagicDamage(this.player.stats) * 0.65));
+      for (const enemy of this.enemies) {
+        if (enemy.isDead) continue;
+        const d = getDistance(this.player.x, this.player.y, enemy.x, enemy.y);
+        if (d <= novaRadius + enemy.config.size) {
+          const ang = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
+          enemy.vx = Math.cos(ang) * 260;
+          enemy.vy = Math.sin(ang) * 260;
+          const died = enemy.takeDamage(novaDmg, this.particles);
+          this.addFloatingText(`❄️ -${novaDmg}`, enemy.x, enemy.y - 24, '#67e8f9');
+          if (died) this.handleEnemyKilled(enemy);
+        }
+      }
+      this.addFloatingText('¡Escudo + Nova Glacial!', this.player.x, this.player.y - 34, '#38bdf8', true);
+      this.addCameraTrauma(0.24);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    } else if (this.player.stats.mp < 25) {
+      this.notifySkillFailure('Sin Maná (25 MP)');
+    } else if (this.player.stats.iceShieldCooldown > 0) {
+      this.notifySkillFailure(`Escudo: ${(this.player.stats.iceShieldCooldown / 1000).toFixed(1)}s`);
     }
+  }
+
+  public triggerDash() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    let moveX = this.joystickX;
+    let moveY = this.joystickY;
+    if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) moveX -= 1;
+    if (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight')) moveX += 1;
+    if (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp')) moveY -= 1;
+    if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) moveY += 1;
+
+    const success = this.player.startDash(moveX, moveY);
+    if (success) {
+      this.emitPrologueEvent({ type: 'use_skill' });
+      this.particles.emitHitSparks(this.player.x, this.player.y, 12, '#34d399');
+      this.scene3d.triggerSkillVfx('dash', this.player.x, this.player.y, '#34d399', 80);
+      this.addFloatingText('💨 Dash', this.player.x, this.player.y - 28, '#6ee7b7');
+      this.addCameraTrauma(0.14);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+    } else if (this.player.stats.mp < 10) {
+      this.notifySkillFailure('Sin Maná (10 MP)');
+    } else if ((this.player.stats.dashCooldown ?? 0) > 0) {
+      this.notifySkillFailure(`Dash: ${((this.player.stats.dashCooldown ?? 0) / 1000).toFixed(1)}s`);
+    }
+  }
+
+  public triggerUltimate() {
+    if (this.state !== 'playing' || this.isModalOpen) return;
+    const success = this.player.startUltimate();
+    if (!success) {
+      if (this.player.stats.mp < 35) {
+        this.notifySkillFailure('Sin Maná (35 MP)');
+      } else if ((this.player.stats.ultimateCooldown ?? 0) > 0) {
+        this.notifySkillFailure(`Definitiva: ${((this.player.stats.ultimateCooldown ?? 0) / 1000).toFixed(1)}s`);
+      }
+      return;
+    }
+
+    this.emitPrologueEvent({ type: 'use_skill' });
+    this.emitQuestEvent('whirlwind_used', 1);
+    const pClass = this.player.stats.playerClass;
+    const baseHit = calculatePlayerDamage(this.player.stats.equippedSwordId, this.player.stats, true, true);
+    const ultDmg = Math.round(Math.max(baseHit.damage * 2.1, calculateMagicDamage(this.player.stats) * 1.9));
+
+    if (pClass === 'mage') {
+      this.scene3d.triggerSkillVfx('ultimate', this.player.x, this.player.y, '#c084fc', 165);
+      this.addFloatingText('✨ ¡Nova Elemental!', this.player.x, this.player.y - 44, '#e879f9', true);
+      const colors = ['#ef4444', '#f97316', '#38bdf8', '#a855f7', '#ec4899'];
+      for (let i = 0; i < 5; i++) {
+        const spread = (i - 2) * 0.24;
+        const a = this.player.facingAngle + spread;
+        this.projectiles.push({
+          id: Math.random(),
+          x: this.player.x + Math.cos(a) * 18,
+          y: this.player.y + Math.sin(a) * 18,
+          vx: Math.cos(a) * 370,
+          vy: Math.sin(a) * 370,
+          damage: Math.round(ultDmg * 0.65),
+          radius: 12,
+          color: colors[i],
+          fromPlayer: true,
+          life: 2.2,
+          isMagicBall: true,
+          splashRadius: 72,
+          isChill: i === 2,
+          elementTag: 'imagination',
+        });
+      }
+      // Restore mana per nearby enemy
+      const nearbyCount = this.enemies.filter((e) => !e.isDead && getDistance(this.player.x, this.player.y, e.x, e.y) < 180).length;
+      if (nearbyCount > 0) {
+        const mpGain = nearbyCount * 6;
+        this.player.stats.mp = Math.min(this.player.stats.maxMp, this.player.stats.mp + mpGain);
+        this.addFloatingText(`+${mpGain} MP`, this.player.x, this.player.y - 60, '#60a5fa');
+      }
+    } else if (pClass === 'dwarf') {
+      this.scene3d.triggerSkillVfx('ultimate', this.player.x, this.player.y, '#fbbf24', 175);
+      this.addFloatingText('🔨 ¡Martillo Telúrico!', this.player.x, this.player.y - 44, '#fde047', true);
+      this.player.stats.shield = Math.min(this.player.stats.maxShield + 30, this.player.stats.shield + 30);
+      this.particles.emitHitSparks(this.player.x, this.player.y, 28, '#fbbf24');
+      for (const enemy of this.enemies) {
+        if (enemy.isDead) continue;
+        if (getDistance(this.player.x, this.player.y, enemy.x, enemy.y) <= 175 + enemy.config.size) {
+          const ang = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
+          enemy.vx = Math.cos(ang) * 320;
+          enemy.vy = Math.sin(ang) * 320;
+          const died = enemy.takeDamage(ultDmg, this.particles);
+          this.addFloatingText(`¡TELÚRICO! -${ultDmg}`, enemy.x, enemy.y - 26, '#fbbf24', true);
+          if (died) this.handleEnemyKilled(enemy);
+        }
+      }
+      // Shatter nearby ores
+      const minePower = calculateMiningPower(this.player.stats) * 2.2;
+      for (const vein of this.world.oreVeins) {
+        if (vein.isMined) continue;
+        if (getDistance(this.player.x, this.player.y, vein.x, vein.y) <= 160 + vein.data.radius) {
+          const res = vein.takeHit(minePower, this.particles);
+          if (res.mined) {
+            this.player.stats.rocksMined++;
+            this.emitQuestEvent('ore_mined', 1);
+            this.emitPrologueEvent({ type: 'gather', amount: 1 });
+            this.player.stats.stone += 3;
+            this.spawnPickup(vein.x, vein.y, 'stone_drop', 3);
+            this.addXp(24);
+          }
+        }
+      }
+    } else {
+      // Lumberjack: Tajo Sísmico (massive AoE + chops nearby trees)
+      this.scene3d.triggerSkillVfx('ultimate', this.player.x, this.player.y, '#f97316', 180);
+      this.addFloatingText('🪓 ¡Tajo Sísmico!', this.player.x, this.player.y - 44, '#fb923c', true);
+      this.particles.emitFire(this.player.x, this.player.y, 26);
+      for (const enemy of this.enemies) {
+        if (enemy.isDead) continue;
+        if (getDistance(this.player.x, this.player.y, enemy.x, enemy.y) <= 180 + enemy.config.size) {
+          const ang = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
+          enemy.vx = Math.cos(ang) * 340;
+          enemy.vy = Math.sin(ang) * 340;
+          const died = enemy.takeDamage(ultDmg, this.particles);
+          this.addFloatingText(`¡SÍSMICO! -${ultDmg}`, enemy.x, enemy.y - 26, '#fb923c', true);
+          if (died) this.handleEnemyKilled(enemy);
+        }
+      }
+      for (const tree of this.world.trees) {
+        if (tree.isFelled) continue;
+        if (getDistance(this.player.x, this.player.y, tree.x, tree.y) <= 155) {
+          const res = tree.takeHit(baseHit.damage * 2, this.particles);
+          if (res.felled) {
+            this.player.stats.treesFelled++;
+            this.emitQuestEvent('tree_felled', 1);
+            this.emitPrologueEvent({ type: 'gather', amount: 1 });
+            const drops = getTreeDrops(tree.data.type, this.player.stats.axeTierIndex, this.player.stats.playerClass);
+            this.spawnPickup(tree.x, tree.y, 'wood_drop', drops.wood);
+            this.spawnPickup(tree.x + 12, tree.y, 'gold_coin', drops.gold);
+            this.addXp(drops.xp);
+          }
+        }
+      }
+    }
+    this.addCameraTrauma(0.55);
+    this.hitstopTimer = 0.06;
+    this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
   }
 
   private checkFishing() {
@@ -1109,6 +1302,8 @@ export class GameEngine {
         const dist = getDistance(this.player.x, this.player.y, w.x, w.y);
         if (dist <= reach) {
           w.hp = Math.max(0, w.hp - baseHit.damage);
+          this.hitstopTimer = 0.04;
+          this.addCameraTrauma(w.hp <= 0 ? 0.36 : 0.16);
           sound.playTreeChop();
           this.particles.emitStoneDust(w.x, w.y, 10, '#f97316');
           this.addFloatingText(`-${baseHit.damage}`, w.x, w.y - 26, '#fb923c');
@@ -1128,6 +1323,42 @@ export class GameEngine {
         }
       }
     }
+  }
+
+  public quickHeal(): boolean {
+    if (this.player.stats.hp >= this.player.stats.maxHp) {
+      this.addFloatingText('Salud al máximo', this.player.x, this.player.y - 26, '#4ade80');
+      return false;
+    }
+
+    const potIdx = this.inventory.findIndex((s) => s && s.type === 'potion' && (s.healHp || 0) > 0);
+    if (potIdx >= 0) {
+      const slot = this.inventory[potIdx]!;
+      const heal = slot.healHp || 45;
+      this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + heal);
+      slot.count -= 1;
+      if (slot.count <= 0) this.inventory[potIdx] = null;
+      this.particles.emitHeal(this.player.x, this.player.y);
+      sound.playPickup();
+      this.addFloatingText(`+${heal} HP`, this.player.x, this.player.y - 28, '#4ade80', true);
+      this.callbacks.onInventoryUpdate([...this.inventory]);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+      return true;
+    }
+
+    if ((this.player.stats.fish || 0) >= 1) {
+      this.player.stats.fish -= 1;
+      const heal = 28;
+      this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + heal);
+      this.particles.emitHeal(this.player.x, this.player.y);
+      sound.playPickup();
+      this.addFloatingText(`🐟 +${heal} HP`, this.player.x, this.player.y - 28, '#4ade80', true);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+      return true;
+    }
+
+    this.addFloatingText('Sin pociones ni pescado', this.player.x, this.player.y - 26, '#fca5a5');
+    return false;
   }
 
   private handleEnemyKilled(enemy: Enemy) {
@@ -1303,11 +1534,19 @@ export class GameEngine {
   }
 
   public addFloatingText(text: string, x: number, y: number, color: string, isCrit?: boolean) {
+    let targetY = y;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const collides = this.floatingTexts.some(
+        (ft) => ft.life > 0.25 && Math.abs(ft.x - x) < 110 && Math.abs(ft.y - targetY) < 22
+      );
+      if (!collides) break;
+      targetY -= 24;
+    }
     this.floatingTexts.push({
       id: Math.random(),
       text,
       x,
-      y,
+      y: targetY,
       color,
       size: isCrit ? 16 : 13,
       life: 0.85,
@@ -1484,7 +1723,7 @@ export class GameEngine {
         this.saveCurrentGame();
       },
       {
-        bannerArt: '/art/survival_base_30x30_art.jpg',
+        bannerArt: '/art/furnace_base_art.jpg',
         titleOverride: 'Base Zar Du · Terreno 30×30',
         subtitleOverride: 'Refugio propio con construcción libre, horno y almacén',
       }
@@ -1503,6 +1742,7 @@ export class GameEngine {
         this.callbacks.onBossStatusUpdate(null);
         this.callbacks.onInfernalStatusChange?.(null);
         this.world.enterRegionalZone(blueprint, this.player.stats.difficulty);
+        this.discoveredLandmarkIds.clear();
         this.player.stats.activeRegionalZoneId = zone.id;
         this.player.stats.raidNoise = zone.raidCooldownMs ? 10 : 0;
         this.player.x = blueprint.spawnX;
@@ -1691,8 +1931,8 @@ export class GameEngine {
       sound.playPortalEnter();
       const room = this.world.enterDungeon(dungeonId, this.openedChestIds, floor, this.player.stats.difficulty);
       if (room) {
-        this.player.x = targetX;
-        this.player.y = targetY;
+        this.player.x = room.exitPortal ? room.exitPortal.x : targetX;
+        this.player.y = room.exitPortal ? room.exitPortal.y - 56 : targetY;
         this.spawnDungeonEnemies(room);
         if (dungeonId === 'imagination') {
           this.player.stats.imaginationVisited = true;
@@ -1814,6 +2054,14 @@ export class GameEngine {
     // Flush buffered attack immediately on ready frame for zero-latency combat!
     if (this.player.attackBufferTimer > 0 && this.player.attackCooldownTimer <= 0) {
       this.triggerAttack();
+    }
+
+    // Second-pulse Whirlwind strike halfway through the 360° spin!
+    if (this.player.isWhirlwind && !this.player.whirlwindSecondHitDone && this.player.whirlwindProgress >= 0.52) {
+      this.player.whirlwindSecondHitDone = true;
+      this.checkMeleeHits(true);
+      this.particles.emitHitSparks(this.player.x, this.player.y, 14, '#fde047');
+      this.scene3d.triggerSkillVfx('whirlwind', this.player.x, this.player.y, '#fbbf24', 96);
     }
 
     // Collision with world boundaries (overworld Shy Wu Zar 50x50km & infernal_lands are open-world chunk-streamed!)
@@ -1966,6 +2214,33 @@ export class GameEngine {
         }
       }
 
+      if (this.world.currentDungeonId === 'regional_zone' && this.world.currentRegionalBlueprint) {
+        for (const lm of this.world.currentRegionalBlueprint.landmarks || []) {
+          const dist = getDistance(this.player.x, this.player.y, lm.x, lm.y);
+          if (dist < lm.radius && !this.discoveredLandmarkIds.has(lm.id)) {
+            this.discoveredLandmarkIds.add(lm.id);
+            this.addXp(lm.xpReward);
+            sound.playPickup();
+            this.addFloatingText(`🧭 ${lm.name} (+${lm.xpReward} XP)`, this.player.x, this.player.y - 44, '#fde047', true);
+            this.callbacks.onQuestCompleteToast?.(`¡Lugar descubierto: ${lm.name}! (+${lm.xpReward} XP)`);
+          }
+          if (lm.kind === 'campfire' && dist < 120) {
+            let healed = false;
+            if (this.player.stats.hp < this.player.stats.maxHp) {
+              this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + 5);
+              healed = true;
+            }
+            if (this.player.stats.mp < this.player.stats.maxMp) {
+              this.player.stats.mp = Math.min(this.player.stats.maxMp, this.player.stats.mp + 3);
+            }
+            if (healed) {
+              this.particles.emitHeal(this.player.x, this.player.y);
+              this.addFloatingText('+5 HP Hoguera', this.player.x, this.player.y - 26, '#fb923c');
+            }
+          }
+        }
+      }
+
       const readyJobs = (this.player.stats.furnaceQueue || []).filter((j) => nowMs >= j.endsAt);
       for (const job of readyJobs) {
         if (!this.notifiedSmeltIds.has(job.id)) {
@@ -2054,8 +2329,8 @@ export class GameEngine {
               sound.playPortalEnter();
               const room = this.world.enterDungeon(portal.id, this.openedChestIds, 1, this.player.stats.difficulty);
               if (room) {
-                this.player.x = portal.targetX;
-                this.player.y = portal.targetY;
+                this.player.x = room.exitPortal ? room.exitPortal.x : portal.targetX;
+                this.player.y = room.exitPortal ? room.exitPortal.y - 56 : portal.targetY;
                 this.spawnDungeonEnemies(room);
                 if (portal.id === 'imagination') {
                   this.player.stats.imaginationVisited = true;
@@ -2246,8 +2521,8 @@ export class GameEngine {
         const nextRoom = this.world.enterDungeon(nextId, this.openedChestIds, nextFloor, this.player.stats.difficulty);
         if (nextRoom) {
           this.portalCooldown = 1.4;
-          this.player.x = 11 * TILE_SIZE;
-          this.player.y = 18.5 * TILE_SIZE;
+          this.player.x = nextRoom.exitPortal ? nextRoom.exitPortal.x : 11 * TILE_SIZE;
+          this.player.y = nextRoom.exitPortal ? nextRoom.exitPortal.y - 56 : 18.5 * TILE_SIZE;
           this.spawnDungeonEnemies(nextRoom);
           this.callbacks.onFloorChange?.(nextId, nextFloor);
           this.addFloatingText(
@@ -2371,10 +2646,37 @@ export class GameEngine {
         for (let eIdx = 0; eIdx < this.enemies.length; eIdx++) {
           const enemy = this.enemies[eIdx];
           if (!enemy.isDead && getDistance(p.x, p.y, enemy.x, enemy.y) < enemy.config.size + p.radius) {
+            const splashR = p.splashRadius ?? 0;
+            const impactColor = p.color || '#38bdf8';
+            this.scene3d.triggerSkillVfx('magic', enemy.x, enemy.y, impactColor, Math.max(58, splashR));
+            if (p.isIce || p.isChill) {
+              this.particles.emitFrost(enemy.x, enemy.y, 14);
+            } else if (p.isFire) {
+              this.particles.emitFire(enemy.x, enemy.y, 14);
+            } else {
+              this.particles.emitHitSparks(enemy.x, enemy.y, 14, impactColor);
+            }
             const died = enemy.takeDamage(p.damage, this.particles);
-            this.addFloatingText(`¡MAGIA! -${p.damage}`, enemy.x, enemy.y - 25, '#38bdf8', true);
-            this.particles.emitFrost(enemy.x, enemy.y, 14);
+            if (p.isChill) {
+              const ang = Math.atan2(enemy.y - p.y, enemy.x - p.x);
+              enemy.vx = Math.cos(ang) * 140;
+              enemy.vy = Math.sin(ang) * 140;
+            }
+            this.addFloatingText(`¡MAGIA! -${p.damage}`, enemy.x, enemy.y - 25, impactColor, true);
             if (died) this.handleEnemyKilled(enemy);
+
+            // Elemental splash AoE on secondary nearby targets
+            if (splashR > 0) {
+              const splashDmg = Math.max(6, Math.round(p.damage * 0.55));
+              for (const other of this.enemies) {
+                if (other === enemy || other.isDead) continue;
+                if (getDistance(enemy.x, enemy.y, other.x, other.y) <= splashR + other.config.size) {
+                  const otherDied = other.takeDamage(splashDmg, this.particles);
+                  this.addFloatingText(`-${splashDmg}`, other.x, other.y - 20, impactColor);
+                  if (otherDied) this.handleEnemyKilled(other);
+                }
+              }
+            }
             p.life = 0;
             break;
           }

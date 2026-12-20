@@ -46,6 +46,9 @@ export class Player {
   public isWhirlwind: boolean = false;
   public whirlwindProgress: number = 0;
   public whirlwindDuration: number = 0.45;
+  public whirlwindSecondHitDone: boolean = false;
+  public dashDirX: number = 0;
+  public dashDirY: number = 0;
   public walkProgress: number = 0;
   public hurtTimer: number = 0;
   public attackCooldownTimer: number = 0;
@@ -100,6 +103,15 @@ export class Player {
     }
     if (this.stats.iceShieldTimer > 0) {
       this.stats.iceShieldTimer -= dt;
+    }
+    if ((this.stats.dashCooldown ?? 0) > 0) {
+      this.stats.dashCooldown = Math.max(0, (this.stats.dashCooldown ?? 0) - dt * 1000);
+    }
+    if ((this.stats.dashTimer ?? 0) > 0) {
+      this.stats.dashTimer = Math.max(0, (this.stats.dashTimer ?? 0) - dt);
+    }
+    if ((this.stats.ultimateCooldown ?? 0) > 0) {
+      this.stats.ultimateCooldown = Math.max(0, (this.stats.ultimateCooldown ?? 0) - dt * 1000);
     }
 
     if (this.attackCooldownTimer > 0) {
@@ -190,11 +202,17 @@ export class Player {
       this.walkProgress = 0;
     }
 
-    // Friction on normal vs ice
-    const hasIceTraction = this.equippedArtifact?.iceTraction ?? false;
-    const friction = (isSlippery && !hasIceTraction) ? 0.08 : 0.28;
-    this.vx += (targetVx - this.vx) * friction;
-    this.vy += (targetVy - this.vy) * friction;
+    // Friction on normal vs ice (or smooth burst override while dashing)
+    if ((this.stats.dashTimer ?? 0) > 0) {
+      const dashSpeed = Math.max(460, baseSpeed * 2.85);
+      this.vx = this.dashDirX * dashSpeed;
+      this.vy = this.dashDirY * dashSpeed;
+    } else {
+      const hasIceTraction = this.equippedArtifact?.iceTraction ?? false;
+      const friction = (isSlippery && !hasIceTraction) ? 0.08 : 0.28;
+      this.vx += (targetVx - this.vx) * friction;
+      this.vy += (targetVy - this.vy) * friction;
+    }
 
     this.x += this.vx * dt;
     this.y += this.vy * dt;
@@ -245,14 +263,19 @@ export class Player {
     }
     this.isWhirlwind = true;
     this.whirlwindProgress = 0;
+    this.whirlwindSecondHitDone = false;
     this.stats.whirlwindCooldown = this.stats.whirlwindMaxCooldown;
     sound.playWhirlwind();
     return true;
   }
 
-  public castMagic(spawnProjectile: (p: Projectile) => void): boolean {
+  public getMagicManaCost(): number {
     const classProf = CLASS_PROFILES[this.stats.playerClass];
-    const MANA_COST = Math.round(18 * classProf.magicCostMod);
+    return Math.round(18 * classProf.magicCostMod);
+  }
+
+  public castMagic(spawnProjectile: (p: Projectile) => void): boolean {
+    const MANA_COST = this.getMagicManaCost();
     if (this.stats.mp < MANA_COST || this.stats.magicCooldown > 0) {
       return false;
     }
@@ -261,23 +284,48 @@ export class Player {
     this.stats.magicCooldown = Math.round(this.stats.magicMaxCooldown * (this.stats.playerClass === 'mage' ? 0.7 : 1.0));
     sound.playPortalEnter();
 
-    const pSpeed = 310;
+    const swordId = this.currentSword.id;
+    const elem =
+      this.currentSword.element ??
+      (swordId === 'sword_ruby'
+        ? 'fire'
+        : swordId === 'sword_sapphire'
+          ? 'ice'
+          : swordId === 'sword_demonic' || swordId === 'sword_obsidian'
+            ? 'infernal'
+            : undefined);
+    const elemMeta =
+      elem === 'fire'
+        ? { color: '#ef4444', speed: 340, radius: 10, splash: 62, isFire: true, isIce: false, isChill: false }
+        : elem === 'lava'
+          ? { color: '#f97316', speed: 300, radius: 12, splash: 78, isFire: true, isIce: false, isChill: false }
+          : elem === 'ice'
+            ? { color: '#38bdf8', speed: 355, radius: 9, splash: 66, isFire: false, isIce: true, isChill: true }
+            : elem === 'infernal'
+              ? { color: '#a855f7', speed: 345, radius: 11, splash: 74, isFire: false, isIce: false, isChill: false }
+              : elem === 'imagination'
+                ? { color: '#ec4899', speed: 365, radius: 11, splash: 82, isFire: false, isIce: false, isChill: true }
+                : { color: '#facc15', speed: 325, radius: 9, splash: 54, isFire: true, isIce: false, isChill: false };
+
     const dmg = calculateMagicDamage(this.stats);
 
-    // Cast fiery projectile in facing direction
     spawnProjectile({
       id: Math.random(),
       x: this.x + Math.cos(this.facingAngle) * 20,
       y: this.y + Math.sin(this.facingAngle) * 20,
-      vx: Math.cos(this.facingAngle) * pSpeed,
-      vy: Math.sin(this.facingAngle) * pSpeed,
+      vx: Math.cos(this.facingAngle) * elemMeta.speed,
+      vy: Math.sin(this.facingAngle) * elemMeta.speed,
       damage: dmg,
-      radius: 9,
-      color: '#f97316',
+      radius: elemMeta.radius,
+      color: elemMeta.color,
       fromPlayer: true,
-      life: 2.2,
-      isFire: true,
-      isMagicBall: true
+      life: 2.3,
+      isFire: elemMeta.isFire,
+      isIce: elemMeta.isIce,
+      isChill: elemMeta.isChill,
+      isMagicBall: true,
+      splashRadius: elemMeta.splash,
+      elementTag: elem,
     });
     return true;
   }
@@ -289,14 +337,48 @@ export class Player {
     }
     this.stats.mp -= MANA_COST;
     this.stats.iceShieldCooldown = this.stats.iceShieldMaxCooldown;
-    this.stats.iceShieldTimer = 6.0; // 6s duration
-    this.stats.shield = Math.min(this.stats.maxShield, this.stats.shield + 35);
+    this.stats.iceShieldTimer = 6.0; // 6s damage reduction buff
+    this.stats.shield = Math.min(this.stats.maxShield + 15, this.stats.shield + 40);
     sound.playPortalEnter();
     return true;
   }
 
+  public startDash(moveX: number, moveY: number): boolean {
+    const MANA_COST = 10;
+    const cd = this.stats.dashCooldown ?? 0;
+    if (cd > 0 || (this.stats.dashTimer ?? 0) > 0 || this.stats.mp < MANA_COST) {
+      return false;
+    }
+    const mag = Math.hypot(moveX, moveY);
+    if (mag > 0.1) {
+      this.dashDirX = moveX / mag;
+      this.dashDirY = moveY / mag;
+      this.facingAngle = Math.atan2(this.dashDirY, this.dashDirX);
+    } else {
+      this.dashDirX = Math.cos(this.facingAngle);
+      this.dashDirY = Math.sin(this.facingAngle);
+    }
+    this.stats.mp -= MANA_COST;
+    this.stats.dashCooldown = this.stats.dashMaxCooldown ?? 3200;
+    this.stats.dashTimer = 0.24;
+    this.hurtTimer = Math.max(this.hurtTimer, 0.28);
+    sound.playDash();
+    return true;
+  }
+
+  public startUltimate(): boolean {
+    const MANA_COST = 35;
+    if ((this.stats.ultimateCooldown ?? 0) > 0 || this.stats.mp < MANA_COST) {
+      return false;
+    }
+    this.stats.mp -= MANA_COST;
+    this.stats.ultimateCooldown = this.stats.ultimateMaxCooldown ?? 12000;
+    sound.playUltimate();
+    return true;
+  }
+
   public takeDamage(amount: number): boolean {
-    if (this.hurtTimer > 0) return false;
+    if (this.hurtTimer > 0 || (this.stats.dashTimer ?? 0) > 0) return false;
 
     let effectiveDmg = amount;
     if (this.stats.iceShieldTimer > 0) {

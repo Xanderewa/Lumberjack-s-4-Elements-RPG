@@ -253,7 +253,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
             </div>
 
             <div className="text-[9px] sm:text-[10px] text-neutral-400 font-medium text-center truncate">
-              WASD Mover · Espacio Acción · C Forja · I Mochila · J Misiones · N Hablar · M Mapa
+              WASD Mover · Espacio Acción · Q/E/F/G/R Habilidades · C Forja · I Mochila · J Misiones · N Hablar · M Mapa
             </div>
           </div>
         </div>

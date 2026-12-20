@@ -211,15 +211,15 @@ export class WorldManager {
       rippleTimer: 0
     };
 
-    // 4 Corner Elemental Dungeon Portals + 5th Imagination Realm Portal!
+    // 4 Corner Elemental Dungeon Portals (expanded 30x30 arenas) + 5th Imagination Realm Portal!
     this.portals = [
       {
         id: 'lava',
         name: 'Mazmorra de Lava',
         x: 2.5 * TILE_SIZE,
         y: 2.5 * TILE_SIZE,
-        targetX: 11 * TILE_SIZE,
-        targetY: 18.5 * TILE_SIZE,
+        targetX: 15 * TILE_SIZE,
+        targetY: 25.8 * TILE_SIZE,
         color: '#f97316',
         theme: '5 Escalones · Magma & Rocas Fundidas',
         difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.lava}`,
@@ -232,8 +232,8 @@ export class WorldManager {
         name: 'Mazmorra de Fuego',
         x: 22.5 * TILE_SIZE,
         y: 2.5 * TILE_SIZE,
-        targetX: 11 * TILE_SIZE,
-        targetY: 18.5 * TILE_SIZE,
+        targetX: 15 * TILE_SIZE,
+        targetY: 25.8 * TILE_SIZE,
         color: '#dc2626',
         theme: '5 Escalones · Llamas & Brujas de Ceniza',
         difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.fire}`,
@@ -246,8 +246,8 @@ export class WorldManager {
         name: 'Mazmorra de Hielo',
         x: 2.5 * TILE_SIZE,
         y: 22.5 * TILE_SIZE,
-        targetX: 11 * TILE_SIZE,
-        targetY: 18.5 * TILE_SIZE,
+        targetX: 15 * TILE_SIZE,
+        targetY: 25.8 * TILE_SIZE,
         color: '#06b6d4',
         theme: '5 Escalones · Cripta Helada',
         difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.ice}`,
@@ -260,8 +260,8 @@ export class WorldManager {
         name: 'Mazmorra Infernal',
         x: 22.5 * TILE_SIZE,
         y: 22.5 * TILE_SIZE,
-        targetX: 11 * TILE_SIZE,
-        targetY: 18.5 * TILE_SIZE,
+        targetX: 15 * TILE_SIZE,
+        targetY: 25.8 * TILE_SIZE,
         color: '#9333ea',
         theme: '5 Escalones · Abismo & Rey Liche',
         difficulty: `Nivel mín. ${PORTAL_MIN_LEVELS.infernal}`,
@@ -347,7 +347,7 @@ export class WorldManager {
         const isPath = (gx === 12 || gx === 13) || (gy === 12 || gy === 13);
         if (isPath && Math.random() > 0.12) continue;
 
-        if (Math.random() < 0.27) {
+        if (Math.random() < 0.34) {
           const typeRand = Math.random();
           const treeType = typeRand > 0.85 ? 'ancient' : (typeRand > 0.45 ? 'oak' : 'pine');
           const maxHp = treeType === 'ancient' ? 120 : (treeType === 'oak' ? 65 : 40);
@@ -365,17 +365,19 @@ export class WorldManager {
             maxRespawnTimer: 30,
             shakeTime: 0
           }));
-        } else if (Math.random() < 0.08) {
-          const isIron = Math.random() < 0.25;
+        } else if (Math.random() < 0.11) {
+          const rVal = Math.random();
+          const oreType: 'iron' | 'coal' | 'rock' =
+            rVal < 0.24 ? 'iron' : rVal < 0.44 ? 'coal' : 'rock';
           this.oreVeins.push(new OreVein({
             id: oreId++,
             x: gx * TILE_SIZE + TILE_SIZE / 2,
             y: gy * TILE_SIZE + TILE_SIZE / 2,
             radius: 14 + Math.random() * 6,
-            type: isIron ? 'iron' : 'rock',
-            hp: isIron ? 60 : 35,
-            maxHp: isIron ? 60 : 35,
-            color: isIron ? '#94a3b8' : '#52525b',
+            type: oreType,
+            hp: oreType === 'iron' ? 60 : oreType === 'coal' ? 48 : 35,
+            maxHp: oreType === 'iron' ? 60 : oreType === 'coal' ? 48 : 35,
+            color: oreType === 'iron' ? '#94a3b8' : oreType === 'coal' ? '#334155' : '#52525b',
             sparkleTimer: 0
           }));
         }
@@ -425,8 +427,15 @@ export class WorldManager {
       return this.buildImaginationRealm(openedChestIds, difficulty);
     }
 
-    // Spacious 22x22 tile rooms with 5 descending stepped floors!
-    const roomSize = 22 * TILE_SIZE; // 1056 x 1056 px
+    // Expanded 30x30 tile arenas for the 4 Elemental Dungeons (1440x1440 px) and 22x22 for Subterranean!
+    const isElemental =
+      dungeonId === 'lava' ||
+      dungeonId === 'fire' ||
+      dungeonId === 'ice' ||
+      dungeonId === 'infernal';
+    const gridTiles = isElemental ? 30 : 22;
+    const centerTile = gridTiles / 2;
+    const roomSize = gridTiles * TILE_SIZE;
     const floorScale = 1 + (this.currentFloor - 1) * 0.24;
     const isFinalFloor = this.currentFloor === 5;
     const isMiniBossFloor = this.currentFloor === 3;
@@ -476,17 +485,17 @@ export class WorldManager {
     };
 
     const templates = makeElementMobs(dungeonId);
-    const mobCount = isFinalFloor ? 2 : Math.min(7, 2 + this.currentFloor);
+    const mobCount = isFinalFloor ? (isElemental ? 3 : 2) : Math.min(isElemental ? 9 : 7, (isElemental ? 3 : 2) + this.currentFloor);
     const spawns: Array<{ type: EnemyConfig; x: number; y: number }> = [];
     for (let i = 0; i < mobCount; i++) {
       const tpl = templates[i % templates.length];
       const angle = (i / Math.max(1, mobCount)) * Math.PI * 2;
-      const rx = 11 * TILE_SIZE + Math.cos(angle) * (4.8 * TILE_SIZE);
-      const ry = 10.5 * TILE_SIZE + Math.sin(angle) * (4.2 * TILE_SIZE);
+      const rx = centerTile * TILE_SIZE + Math.cos(angle) * ((isElemental ? 7.2 : 4.8) * TILE_SIZE);
+      const ry = (centerTile - 0.5) * TILE_SIZE + Math.sin(angle) * ((isElemental ? 6.4 : 4.2) * TILE_SIZE);
       spawns.push({ type: scaleMob(tpl), x: rx, y: ry });
     }
 
-    // Room theme config
+    // Room theme config (expanded multi-lane hazards on 30x30 elemental arenas)
     const themes: Record<string, { name: string; theme: string; diff: string; bg: string; wall: string; floorCol: string; accent: string; dark?: boolean; slip?: boolean; hazards: HazardZone[] }> = {
       subterranean: {
         name: `Mina Subterránea · Escalón ${this.currentFloor}/5`,
@@ -504,9 +513,11 @@ export class WorldManager {
         diff: 'Baja / Media',
         bg: '#1c1917', wall: '#44403c', floorCol: '#292524', accent: '#ea580c',
         hazards: [
-          { x: 4 * TILE_SIZE, y: 6 * TILE_SIZE, width: 3.5 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'lava', active: true },
-          { x: 14.5 * TILE_SIZE, y: 6 * TILE_SIZE, width: 3.5 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'lava', active: true },
-          { x: 9 * TILE_SIZE, y: 12 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'lava', active: true }
+          { x: 4.5 * TILE_SIZE, y: 8 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'lava', active: true },
+          { x: 21.5 * TILE_SIZE, y: 8 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'lava', active: true },
+          { x: 5.5 * TILE_SIZE, y: 18 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'lava', active: true },
+          { x: 20.5 * TILE_SIZE, y: 18 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'lava', active: true },
+          { x: 13 * TILE_SIZE, y: 14 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'lava', active: true }
         ]
       },
       fire: {
@@ -515,8 +526,10 @@ export class WorldManager {
         diff: 'Media',
         bg: '#262626', wall: '#525252', floorCol: '#404040', accent: '#ef4444',
         hazards: [
-          { x: 5 * TILE_SIZE, y: 9 * TILE_SIZE, width: 2.5 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'fire_vent', active: true },
-          { x: 14.5 * TILE_SIZE, y: 9 * TILE_SIZE, width: 2.5 * TILE_SIZE, height: 2.5 * TILE_SIZE, type: 'fire_vent', active: true }
+          { x: 5.5 * TILE_SIZE, y: 9 * TILE_SIZE, width: 3 * TILE_SIZE, height: 3 * TILE_SIZE, type: 'fire_vent', active: true },
+          { x: 21.5 * TILE_SIZE, y: 9 * TILE_SIZE, width: 3 * TILE_SIZE, height: 3 * TILE_SIZE, type: 'fire_vent', active: true },
+          { x: 6.5 * TILE_SIZE, y: 18.5 * TILE_SIZE, width: 3 * TILE_SIZE, height: 3 * TILE_SIZE, type: 'fire_vent', active: true },
+          { x: 20.5 * TILE_SIZE, y: 18.5 * TILE_SIZE, width: 3 * TILE_SIZE, height: 3 * TILE_SIZE, type: 'fire_vent', active: true }
         ]
       },
       ice: {
@@ -525,7 +538,7 @@ export class WorldManager {
         diff: 'Media / Alta',
         bg: '#082f49', wall: '#0369a1', floorCol: '#075985', accent: '#38bdf8', slip: true,
         hazards: [
-          { x: 3 * TILE_SIZE, y: 3 * TILE_SIZE, width: 16 * TILE_SIZE, height: 15 * TILE_SIZE, type: 'slippery_ice', active: true }
+          { x: 3.5 * TILE_SIZE, y: 4 * TILE_SIZE, width: 23 * TILE_SIZE, height: 19 * TILE_SIZE, type: 'slippery_ice', active: true }
         ]
       },
       infernal: {
@@ -534,9 +547,11 @@ export class WorldManager {
         diff: 'EXTREMA (Jefe Final)',
         bg: '#170c24', wall: '#3b0764', floorCol: '#2e1065', accent: '#a855f7',
         hazards: [
-          { x: 3.5 * TILE_SIZE, y: 6 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'darkness', active: true },
-          { x: 14.5 * TILE_SIZE, y: 6 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'darkness', active: true },
-          { x: 8 * TILE_SIZE, y: 12 * TILE_SIZE, width: 6 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'spike_trap', active: true }
+          { x: 4.5 * TILE_SIZE, y: 8 * TILE_SIZE, width: 4.5 * TILE_SIZE, height: 2.4 * TILE_SIZE, type: 'darkness', active: true },
+          { x: 21 * TILE_SIZE, y: 8 * TILE_SIZE, width: 4.5 * TILE_SIZE, height: 2.4 * TILE_SIZE, type: 'darkness', active: true },
+          { x: 5.5 * TILE_SIZE, y: 17.5 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'spike_trap', active: true },
+          { x: 20.5 * TILE_SIZE, y: 17.5 * TILE_SIZE, width: 4 * TILE_SIZE, height: 2.2 * TILE_SIZE, type: 'spike_trap', active: true },
+          { x: 12 * TILE_SIZE, y: 13.5 * TILE_SIZE, width: 6 * TILE_SIZE, height: 2 * TILE_SIZE, type: 'spike_trap', active: true }
         ]
       }
     };
@@ -555,8 +570,8 @@ export class WorldManager {
       };
       bossSpawn = {
         config: applyDifficultyToEnemy(bossMap[dungeonId] || bossMap.lava, difficulty),
-        x: 11 * TILE_SIZE,
-        y: 6.2 * TILE_SIZE
+        x: centerTile * TILE_SIZE,
+        y: (isElemental ? 7.8 : 6.2) * TILE_SIZE
       };
     } else if (isMiniBossFloor) {
       const miniElem: ElementType = dungeonId === 'subterranean' ? 'infernal' : (dungeonId as ElementType);
@@ -578,24 +593,25 @@ export class WorldManager {
           behavior: 'boss',
           attackCooldown: 2.3
         }),
-        x: 11 * TILE_SIZE,
-        y: 6.5 * TILE_SIZE
+        x: centerTile * TILE_SIZE,
+        y: (isElemental ? 8.2 : 6.5) * TILE_SIZE
       };
     }
 
-    // Ore veins scattered across every floor
+    // Ore veins scattered across every floor (more spread on 30x30 elemental arenas)
     const oreTypes: Array<'iron' | 'gold' | 'ruby' | 'sapphire' | 'emerald'> =
       dungeonId === 'subterranean' ? ['iron', 'gold', 'ruby', 'sapphire', 'emerald'] :
       dungeonId === 'ice' ? ['iron', 'sapphire', 'emerald'] :
       dungeonId === 'infernal' ? ['gold', 'ruby', 'sapphire'] :
       ['iron', 'gold', 'ruby'];
 
-    for (let i = 0; i < 4 + (this.currentFloor === 5 ? 2 : 0); i++) {
+    const oreCount = (isElemental ? 6 : 4) + (this.currentFloor === 5 ? 2 : 0);
+    for (let i = 0; i < oreCount; i++) {
       const t = oreTypes[i % oreTypes.length];
       this.oreVeins.push(new OreVein({
         id: 500 + this.currentFloor * 10 + i,
-        x: (i % 2 === 0 ? 4.5 : 17.5) * TILE_SIZE,
-        y: (5.5 + Math.floor(i / 2) * 5.2) * TILE_SIZE,
+        x: (i % 2 === 0 ? 4.2 : gridTiles - 4.2) * TILE_SIZE,
+        y: (6.0 + Math.floor(i / 2) * (isElemental ? 5.2 : 5.2)) * TILE_SIZE,
         radius: 17,
         type: t,
         hp: t === 'iron' ? 75 : 115,
@@ -612,8 +628,8 @@ export class WorldManager {
       const cId = chestIdMap[dungeonId] || 201;
       chestSpawn = {
         id: cId,
-        x: 11 * TILE_SIZE,
-        y: 3.0 * TILE_SIZE,
+        x: centerTile * TILE_SIZE,
+        y: (isElemental ? 3.4 : 3.0) * TILE_SIZE,
         dungeonId,
         isOpen: openedChestIds.includes(cId),
         openAnimTimer: openedChestIds.includes(cId) ? 1.0 : 0,
@@ -639,9 +655,9 @@ export class WorldManager {
 
     // Staircase DOWN on floors 1-4; and on Floor 5 of elemental dungeons a deep descent to the Subterráneo Final (Rey Liche)!
     const staircaseDown = !isFinalFloor
-      ? { x: 11 * TILE_SIZE, y: 2.8 * TILE_SIZE, label: `Escalón ${this.currentFloor + 1}/5` }
+      ? { x: centerTile * TILE_SIZE, y: (isElemental ? 3.2 : 2.8) * TILE_SIZE, label: `Escalón ${this.currentFloor + 1}/5` }
       : dungeonId !== 'infernal'
-        ? { x: 17.5 * TILE_SIZE, y: 3.4 * TILE_SIZE, label: 'Subterráneo Final (Rey Liche)', leadsToSubterraneanBoss: true }
+        ? { x: (isElemental ? 24.5 : 17.5) * TILE_SIZE, y: (isElemental ? 4.2 : 3.4) * TILE_SIZE, label: 'Subterráneo Final (Rey Liche)', leadsToSubterraneanBoss: true }
         : undefined;
 
     this.currentDungeonRoom = {
@@ -661,7 +677,7 @@ export class WorldManager {
       enemySpawns: spawns,
       bossSpawn,
       chestSpawn,
-      exitPortal: { x: 11 * TILE_SIZE, y: 19.6 * TILE_SIZE },
+      exitPortal: { x: centerTile * TILE_SIZE, y: (gridTiles - 2.4) * TILE_SIZE },
       staircaseDown,
       isSlippery: meta.slip,
       hasDarkness: meta.dark
@@ -1268,8 +1284,8 @@ export class WorldManager {
           title: 'Caravana de Suministros',
           kind: 'scholar',
           realm: 'regional_zone',
-          x: 15 * TILE_SIZE,
-          y: 11.8 * TILE_SIZE,
+          x: Math.round(blueprint.widthTiles / 2) * TILE_SIZE,
+          y: 17.5 * TILE_SIZE,
           color: '#b45309',
           accentColor: '#fbbf24',
           icon: '🛒',

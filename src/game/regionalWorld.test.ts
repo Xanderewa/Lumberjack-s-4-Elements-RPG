@@ -50,3 +50,16 @@ test('regionalWorld: merchant_camp es zona segura comercial y twilight_dimension
   assert.ok(twilight.ores.some((o) => o.kind === 'diamond'));
   assert.ok(twilight.trees.some((t) => t.kind === 'mystic'));
 });
+
+test('regionalWorld: territorio ampliado 42x42 incluye puntos de interés, hoguera y senderos dentro de límites', () => {
+  const forest = generateRegionalWorld('pine_forest', 'Bosque de Pinos');
+  assert.equal(forest.widthTiles, 42);
+  assert.equal(forest.heightTiles, 42);
+  assert.ok(forest.landmarks.length >= 4);
+  assert.ok(forest.landmarks.some((l) => l.kind === 'campfire'));
+  assert.ok(forest.trailSegments.length >= 2);
+  const maxPx = forest.widthTiles * forest.tileSize;
+  assert.ok(forest.spawnX > 0 && forest.spawnX < maxPx);
+  assert.ok(forest.spawnY > 0 && forest.spawnY < maxPx);
+  assert.ok(forest.returnGateY > forest.spawnY && forest.returnGateY < maxPx);
+});

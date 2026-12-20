@@ -590,6 +590,11 @@ export interface PlayerStats {
   iceShieldCooldown: number;
   iceShieldMaxCooldown: number;
   iceShieldTimer: number;
+  dashCooldown?: number;
+  dashMaxCooldown?: number;
+  dashTimer?: number;
+  ultimateCooldown?: number;
+  ultimateMaxCooldown?: number;
 
   // Buffs & Debuffs
   speedBuffTimer: number;
@@ -805,6 +810,9 @@ export interface Projectile {
   isArrow?: boolean;
   isWeb?: boolean;
   isMeteor?: boolean;
+  splashRadius?: number;
+  elementTag?: ElementType | 'imagination';
+  isChill?: boolean;
 }
 
 export interface DungeonPortal {

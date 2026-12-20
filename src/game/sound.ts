@@ -859,6 +859,41 @@ class SoundEngine {
     this.playTone(520, 0.14, 'square', 0.22, this.masterGain, 0);
     this.playTone(390, 0.2, 'square', 0.24, this.masterGain, 0.14);
   }
+
+  public playDash() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, t);
+    osc.frequency.exponentialRampToValueAtTime(110, t + 0.18);
+    gain.gain.setValueAtTime(0.35, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(t);
+    osc.stop(t + 0.22);
+  }
+
+  public playUltimate() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(196, 0.35, 'sawtooth', 0.34, this.masterGain, 0);
+    this.playTone(293.66, 0.32, 'triangle', 0.32, this.masterGain, 0.06);
+    this.playTone(440, 0.42, 'triangle', 0.36, this.masterGain, 0.12);
+    this.playTone(659.25, 0.55, 'sine', 0.28, this.masterGain, 0.18);
+  }
+
+  public playSkillError() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.masterGain) return;
+    this.playTone(180, 0.08, 'square', 0.14, this.masterGain, 0);
+  }
 }
 
 export const sound = new SoundEngine();
