@@ -56,6 +56,7 @@ import {
   getDemolishRefund,
   getStructureMaxHp,
   getStructureUpgradeCost,
+  hasBaseStation,
   moveStructureInBase,
   snapToBaseGrid,
 } from './game/survivalBase';
@@ -116,12 +117,30 @@ import { InfernalBiome } from './game/infernalChunks';
 import { performGachaPull, exchangeGoldForShards } from './game/gacha';
 import {
   ItemRarity,
+  MAX_DURABILITY,
   SkillId,
-  applyRepairToStats,
+  ToolKey,
+  canAffordRepair,
+  getArmorDurability,
+  getRepairCost,
   getSkillDef,
+  getToolDurability,
+  getWeaponDurability,
   unlockSkillInStats,
   upgradeSkillInStats,
 } from './game/progression';
+import {
+  ArmorSlot,
+  CarpentryRecipe,
+  PotionRecipe,
+  REPAIR_BENCH_DISCOUNT,
+  RecyclingRecipe,
+  craftArmorPieceInStats,
+  equipArmorPieceInStats,
+  getArmorPieceById,
+  unequipArmorPieceInStats,
+} from './game/equipmentData';
+import { applySupremeTestCode, isSupremeTestCode } from './game/supremeCode';
 import { setupAndroidLifecycle } from './utils/androidBridge';
 
 export default function App() {
@@ -177,7 +196,18 @@ export default function App() {
   const [isInventoryOpen, setIsInventoryOpen] = useState(false);
   const [isCraftingOpen, setIsCraftingOpen] = useState(false);
   const [craftingInitialTab, setCraftingInitialTab] = useState<
-    'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy' | undefined
+    | 'recipes'
+    | 'furnace'
+    | 'carpentry'
+    | 'recycler'
+    | 'repair'
+    | 'storage'
+    | 'swords'
+    | 'tools'
+    | 'gear'
+    | 'upgrade'
+    | 'alchemy'
+    | undefined
   >(undefined);
   const [craftingOpenKey, setCraftingOpenKey] = useState(0);
   const [isShopOpen, setIsShopOpen] = useState(false);
@@ -824,15 +854,53 @@ export default function App() {
 
   const handleRepairGear = useCallback((category: 'weapon' | 'armor' | 'tool', id: string, rarity: ItemRarity) => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
-    const res = applyRepairToStats(baseStats, category, id, rarity);
-    if (!res.ok) {
+    const current =
+      category === 'weapon'
+        ? getWeaponDurability(baseStats, id)
+        : category === 'armor'
+          ? getArmorDurability(baseStats, id)
+          : getToolDurability(baseStats, id as ToolKey);
+    if (current >= MAX_DURABILITY) {
       sound.playEnergyError();
-      showToast('Faltan materiales o el equipo ya está al 100/100.');
+      showToast('El equipo ya está al 100/100.');
       return;
     }
+    const hasBench = hasBaseStation(baseStats.baseStructures, 'repair_bench');
+    const discountMult = hasBench ? 1 - REPAIR_BENCH_DISCOUNT : 1;
+    const rawCost = getRepairCost(current, rarity);
+    const cost = {
+      gold: Math.ceil(rawCost.gold * discountMult),
+      ...(rawCost.iron ? { iron: Math.max(1, Math.ceil(rawCost.iron * discountMult)) } : {}),
+      ...(rawCost.wood ? { wood: Math.max(1, Math.ceil(rawCost.wood * discountMult)) } : {}),
+    };
+    if (!canAffordRepair(baseStats, cost)) {
+      sound.playEnergyError();
+      showToast('Faltan materiales para reparar este equipo.');
+      return;
+    }
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      gold: baseStats.gold - cost.gold,
+      iron: baseStats.iron - (cost.iron ?? 0),
+      wood: baseStats.wood - (cost.wood ?? 0),
+      weaponDurability: { ...(baseStats.weaponDurability ?? {}) },
+      armorDurability: { ...(baseStats.armorDurability ?? {}) },
+      toolDurability: {
+        axe: baseStats.toolDurability?.axe ?? MAX_DURABILITY,
+        pickaxe: baseStats.toolDurability?.pickaxe ?? MAX_DURABILITY,
+        fishing_rod: baseStats.toolDurability?.fishing_rod ?? MAX_DURABILITY,
+      },
+    };
+    if (category === 'weapon') nextStats.weaponDurability![id] = MAX_DURABILITY;
+    else if (category === 'armor') nextStats.armorDurability![id] = MAX_DURABILITY;
+    else nextStats.toolDurability![id as ToolKey] = MAX_DURABILITY;
     sound.playBuildUpgrade();
-    applyStatsSync(res.nextStats);
-    showToast('Equipo reparado al 100/100 en la Forja Imperial.');
+    applyStatsSync(nextStats);
+    showToast(
+      hasBench
+        ? 'Equipo reparado al 100/100 (-40% Mesa de Compostura).'
+        : 'Equipo reparado al 100/100 en la Forja Imperial.'
+    );
   }, [stats, applyStatsSync, showToast]);
 
   const handleUnlockSkill = useCallback((skillId: SkillId) => {
@@ -1096,6 +1164,21 @@ export default function App() {
           setCraftingOpenKey((k) => k + 1);
           setIsCraftingOpen(true);
         },
+        onOpenCarpentry: () => {
+          setCraftingInitialTab('carpentry');
+          setCraftingOpenKey((k) => k + 1);
+          setIsCraftingOpen(true);
+        },
+        onOpenRecycler: () => {
+          setCraftingInitialTab('recycler');
+          setCraftingOpenKey((k) => k + 1);
+          setIsCraftingOpen(true);
+        },
+        onOpenRepair: () => {
+          setCraftingInitialTab('repair');
+          setCraftingOpenKey((k) => k + 1);
+          setIsCraftingOpen(true);
+        },
         onOpenShop: () => setIsShopOpen(true),
         onOpenCharacter: () => setIsCharacterOpen(true),
         onOpenMailbox: () => setIsMailboxOpen(true),
@@ -1122,6 +1205,7 @@ export default function App() {
         onFloorChange: (dId, floor) => {
           setCurrentDungeon(dId);
           setCurrentFloor(floor);
+          if (dId !== 'survival_base') setIsBuildMode(false);
         },
         onQuestCompleteToast: (title) => showToast(`¡${title}!`),
         onDifficultyChange: () => {
@@ -1499,19 +1583,33 @@ export default function App() {
     if (!slot) return;
 
     if (slot.type === 'potion') {
+      const pStats = engineRef.current.player.stats;
       if (slot.healHp) {
-        engineRef.current.player.stats.hp = Math.min(
-          engineRef.current.player.stats.maxHp,
-          engineRef.current.player.stats.hp + slot.healHp
-        );
+        pStats.hp = Math.min(pStats.maxHp, pStats.hp + slot.healHp);
         engineRef.current.particles.emitHeal(engineRef.current.player.x, engineRef.current.player.y);
       }
       if (slot.restoreMp) {
-        engineRef.current.player.stats.mp = Math.min(
-          engineRef.current.player.stats.maxMp,
-          engineRef.current.player.stats.mp + slot.restoreMp
-        );
+        pStats.mp = Math.min(pStats.maxMp, pStats.mp + slot.restoreMp);
         engineRef.current.particles.emitFrost(engineRef.current.player.x, engineRef.current.player.y, 10);
+      }
+      if (slot.restoreEnergy) {
+        const cap = pStats.maxEnergy || MAX_ENERGY;
+        pStats.energy = Math.min(cap, (pStats.energy ?? cap) + slot.restoreEnergy);
+        pStats.energyUpdatedAt = Date.now();
+      }
+      if (slot.shieldGain) {
+        pStats.shield = Math.min(Math.max(pStats.maxShield || 0, 600), (pStats.shield || 0) + slot.shieldGain);
+        engineRef.current.particles.emitFrost(engineRef.current.player.x, engineRef.current.player.y, 12);
+      }
+      if (slot.atkBuffSec) {
+        pStats.attackBuffTimer = Math.max(pStats.attackBuffTimer || 0, slot.atkBuffSec);
+      }
+      if (slot.speedBuffSec) {
+        pStats.speedBuffTimer = Math.max(pStats.speedBuffTimer || 0, slot.speedBuffSec);
+      }
+      if (slot.cleanse) {
+        pStats.poisonTimer = 0;
+        pStats.curseTimer = 0;
       }
       sound.playPickup();
 
@@ -1520,8 +1618,8 @@ export default function App() {
         engineRef.current.inventory[slotIndex] = null;
       }
       setInventory([...engineRef.current.inventory]);
-      setStats({ ...engineRef.current.player.stats });
-      persistState(engineRef.current.player.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime);
+      setStats({ ...pStats });
+      persistState(pStats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime);
     }
   }, [mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState]);
 
@@ -1745,9 +1843,207 @@ export default function App() {
     persistState(p.stats, engineRef.current.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, engineRef.current.quests);
   }, [mails, redeemedCodes, dailyStreak, lastDailyClaimTime, persistState]);
 
+  const handleCraftArmorPiece = useCallback((pieceId: string) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const res = craftArmorPieceInStats(baseStats, pieceId);
+    if (!res.ok) {
+      sound.playEnergyError();
+      showToast(res.reason || 'No se pudo forjar esta pieza.');
+      return;
+    }
+    const piece = getArmorPieceById(pieceId);
+    if (engineRef.current) {
+      engineRef.current.emitQuestEvent('item_crafted', 1);
+      engineRef.current.emitPrologueEvent({ type: 'forge' });
+      engineRef.current.particles.emitHitSparks(
+        engineRef.current.player.x,
+        engineRef.current.player.y,
+        16,
+        piece?.primaryColor || '#f59e0b'
+      );
+    }
+    sound.playCraftHammer();
+    applyStatsSync(res.nextStats);
+    showToast(`🛡️ ¡${piece?.name || 'Pieza'} forjada y equipada!`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleEquipArmorPiece = useCallback((pieceId: string) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const res = equipArmorPieceInStats(baseStats, pieceId);
+    if (!res.ok) return;
+    const piece = getArmorPieceById(pieceId);
+    sound.playEquip();
+    applyStatsSync(res.nextStats);
+    showToast(`Equipada: ${piece?.name || pieceId}`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleUnequipArmorPiece = useCallback((slot: ArmorSlot) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const nextStats = unequipArmorPieceInStats(baseStats, slot);
+    sound.playUiClick();
+    applyStatsSync(nextStats);
+  }, [stats, applyStatsSync]);
+
+  const handleCraftPotionRecipe = useCallback((pot: PotionRecipe) => {
+    if (!engineRef.current) return;
+    const p = engineRef.current.player;
+    const c = pot.craftCost;
+    const totalGems = (p.stats.gems?.ruby || 0) + (p.stats.gems?.sapphire || 0) + (p.stats.gems?.emerald || 0);
+    if (
+      (c.wood && p.stats.wood < c.wood) ||
+      (c.gold && p.stats.gold < c.gold) ||
+      (c.fish && p.stats.fish < c.fish) ||
+      (c.essence && p.stats.magicEssence < c.essence) ||
+      (c.dreamEssence && (p.stats.dreamEssence ?? 0) < c.dreamEssence) ||
+      (c.gems && totalGems < c.gems) ||
+      (c.diamonds && (p.stats.diamonds ?? 0) < c.diamonds) ||
+      (c.stars && (p.stats.stars ?? 0) < c.stars)
+    ) {
+      sound.playEnergyError();
+      showToast('Materiales insuficientes para destilar esta poción.');
+      return;
+    }
+    const nextGems = { ...(p.stats.gems || { ruby: 0, sapphire: 0, emerald: 0 }) };
+    if (c.gems && c.gems > 0) {
+      let rem = c.gems;
+      for (const k of ['ruby', 'sapphire', 'emerald'] as const) {
+        const take = Math.min(rem, nextGems[k]);
+        nextGems[k] -= take;
+        rem -= take;
+      }
+    }
+    const nextStats: PlayerStats = {
+      ...p.stats,
+      wood: p.stats.wood - (c.wood || 0),
+      gold: p.stats.gold - (c.gold || 0),
+      fish: p.stats.fish - (c.fish || 0),
+      magicEssence: p.stats.magicEssence - (c.essence || 0),
+      dreamEssence: Math.max(0, (p.stats.dreamEssence ?? 0) - (c.dreamEssence || 0)),
+      gems: nextGems,
+      diamonds: Math.max(0, (p.stats.diamonds ?? 0) - (c.diamonds || 0)),
+      stars: Math.max(0, (p.stats.stars ?? 0) - (c.stars || 0)),
+      itemsCrafted: (p.stats.itemsCrafted || 0) + 1,
+    };
+    p.stats = nextStats;
+    engineRef.current.addItemToInventory({
+      id: `pot_${pot.id}_${Date.now()}`,
+      itemId: pot.id,
+      name: pot.name,
+      type: 'potion',
+      icon: '🧪',
+      count: 1,
+      maxStack: 20,
+      description: pot.description,
+      healHp: pot.healHp,
+      restoreMp: pot.restoreMp,
+      restoreEnergy: pot.restoreEnergy,
+      shieldGain: pot.shieldGain,
+      atkBuffSec: pot.atkBuffSec,
+      speedBuffSec: pot.speedBuffSec,
+      cleanse: pot.cleanse,
+      rarity: pot.rarity,
+      flaskShape: pot.flaskShape,
+      liquidColor: pot.liquidColor,
+    });
+    engineRef.current.emitQuestEvent('item_crafted', 1);
+    engineRef.current.emitPrologueEvent({ type: 'forge' });
+    sound.playPickup();
+    showToast(`🧪 ¡${pot.name} destilada!`);
+    applyStatsSync(nextStats, [...engineRef.current.inventory]);
+  }, [applyStatsSync, showToast]);
+
+  const handleCraftCarpentryRecipe = useCallback((rec: CarpentryRecipe) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const c = rec.cost;
+    if (
+      (c.wood && baseStats.wood < c.wood) ||
+      (c.stone && baseStats.stone < c.stone) ||
+      (c.iron && baseStats.iron < c.iron) ||
+      (c.planks && (baseStats.planks ?? 0) < c.planks) ||
+      (c.coal && (baseStats.coal ?? 0) < c.coal) ||
+      (c.gold && baseStats.gold < c.gold)
+    ) {
+      sound.playEnergyError();
+      showToast('Materiales insuficientes en Carpintería.');
+      return;
+    }
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood - (c.wood || 0) + (rec.output.wood || 0),
+      stone: baseStats.stone - (c.stone || 0),
+      iron: baseStats.iron - (c.iron || 0) + (rec.output.iron || 0),
+      planks: Math.max(0, (baseStats.planks ?? 0) - (c.planks || 0)) + (rec.output.planks || 0),
+      coal: Math.max(0, (baseStats.coal ?? 0) - (c.coal || 0)) + (rec.output.coal || 0),
+      scrap: (baseStats.scrap ?? 0) + (rec.output.scrap || 0),
+      gold: baseStats.gold - (c.gold || 0) + (rec.output.gold || 0),
+      totalGoldEarned: (baseStats.totalGoldEarned || 0) + (rec.output.gold || 0),
+      shield: rec.output.shieldGain
+        ? Math.min(Math.max(baseStats.maxShield || 0, 500), (baseStats.shield || 0) + rec.output.shieldGain)
+        : baseStats.shield,
+      itemsCrafted: (baseStats.itemsCrafted || 0) + 1,
+    };
+    sound.playCraftHammer();
+    applyStatsSync(nextStats);
+    showToast(`${rec.icon} ¡${rec.name} completado!`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleRecycleRecipe = useCallback((rec: RecyclingRecipe) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const c = rec.cost;
+    if (
+      (c.wood && baseStats.wood < c.wood) ||
+      (c.stone && baseStats.stone < c.stone) ||
+      (c.scrap && (baseStats.scrap ?? 0) < c.scrap) ||
+      (c.coal && (baseStats.coal ?? 0) < c.coal) ||
+      (c.iron && baseStats.iron < c.iron) ||
+      (c.goldOre && (baseStats.goldOre ?? 0) < c.goldOre) ||
+      (c.fish && baseStats.fish < c.fish)
+    ) {
+      sound.playEnergyError();
+      showToast('Faltan materiales para reciclar.');
+      return;
+    }
+    const nextStats: PlayerStats = {
+      ...baseStats,
+      wood: baseStats.wood - (c.wood || 0),
+      stone: baseStats.stone - (c.stone || 0),
+      scrap: Math.max(0, (baseStats.scrap ?? 0) - (c.scrap || 0)) + (rec.output.scrap || 0),
+      coal: Math.max(0, (baseStats.coal ?? 0) - (c.coal || 0)) + (rec.output.coal || 0),
+      iron: baseStats.iron - (c.iron || 0) + (rec.output.iron || 0),
+      goldOre: Math.max(0, (baseStats.goldOre ?? 0) - (c.goldOre || 0)),
+      fish: baseStats.fish - (c.fish || 0),
+      gold: baseStats.gold + (rec.output.gold || 0),
+      totalGoldEarned: (baseStats.totalGoldEarned || 0) + (rec.output.gold || 0),
+      magicEssence: baseStats.magicEssence + (rec.output.essence || 0),
+      diamonds: (baseStats.diamonds || 0) + (rec.output.diamonds || 0),
+      itemsCrafted: (baseStats.itemsCrafted || 0) + 1,
+    };
+    sound.playBuildUpgrade();
+    applyStatsSync(nextStats);
+    showToast(`${rec.icon} ¡${rec.name} procesado!`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleActivateSupremeCode = useCallback((code: string): { ok: boolean; message: string } => {
+    if (!isSupremeTestCode(code)) {
+      sound.playEnergyError();
+      return { ok: false, message: 'Código inválido.' };
+    }
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const baseInv = engineRef.current ? engineRef.current.inventory : inventory;
+    const res = applySupremeTestCode(baseStats, baseInv);
+    sound.playLevelUp();
+    applyStatsSync(res.nextStats, res.nextInventory);
+    showToast(res.message);
+    return { ok: true, message: res.message };
+  }, [stats, inventory, applyStatsSync, showToast]);
+
   // Shop & Promo Codes
   const handleRedeemCode = useCallback((code: string) => {
     const upper = code.trim().toUpperCase();
+    if (isSupremeTestCode(upper)) {
+      const res = handleActivateSupremeCode(upper);
+      return { success: res.ok, message: res.message };
+    }
     if (redeemedCodes.includes(upper)) {
       return { success: false, message: '¡Este código promocional ya ha sido canjeado!' };
     }
@@ -1802,7 +2098,7 @@ export default function App() {
 
     sound.playLevelUp();
     return { success: true, message: reward.message };
-  }, [redeemedCodes, mails, dailyStreak, lastDailyClaimTime, persistState]);
+  }, [redeemedCodes, mails, dailyStreak, lastDailyClaimTime, persistState, handleActivateSupremeCode]);
 
   const handleClaimDaily = useCallback(() => {
     const now = Date.now();
@@ -2233,6 +2529,7 @@ export default function App() {
         onExportSave={handleExportSave}
         onImportSave={handleImportSave}
         onResetProgress={handleResetProgress}
+        onActivateSupremeCode={handleActivateSupremeCode}
       />
 
       {/* 20-Slot Inventory Grid Modal */}
@@ -2258,8 +2555,13 @@ export default function App() {
         onUpgradePickaxe={handleUpgradePickaxe}
         onUpgradeFishingRod={handleUpgradeFishingRod}
         onCraftArmor={handleCraftArmor}
+        onCraftArmorPiece={handleCraftArmorPiece}
+        onEquipArmorPiece={handleEquipArmorPiece}
         onCraftArtifact={handleCraftArtifact}
         onCraftPotion={handleCraftPotion}
+        onCraftPotionRecipe={handleCraftPotionRecipe}
+        onCraftCarpentryRecipe={handleCraftCarpentryRecipe}
+        onRecycleRecipe={handleRecycleRecipe}
         onUpgradeGear={handleUpgradeGear}
         onRepairGear={handleRepairGear}
         onCraftEssentialRecipe={handleCraftEssentialRecipe}
@@ -2321,6 +2623,7 @@ export default function App() {
         onSwitchClass={handleSwitchClass}
         onUnlockSkill={handleUnlockSkill}
         onUpgradeSkill={handleUpgradeSkill}
+        onUnequipArmorPiece={handleUnequipArmorPiece}
       />
 
       {/* System Mailbox Modal */}

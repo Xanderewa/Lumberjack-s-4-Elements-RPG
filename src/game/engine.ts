@@ -119,6 +119,9 @@ export interface GameEngineCallbacks {
   onOpenFurnace?: () => void;
   onOpenStorage?: () => void;
   onOpenRecipes?: () => void;
+  onOpenCarpentry?: () => void;
+  onOpenRecycler?: () => void;
+  onOpenRepair?: () => void;
 }
 
 export class GameEngine {
@@ -376,34 +379,79 @@ export class GameEngine {
     return false;
   }
 
+  private transitionTimerIds: number[] = [];
+
+  private clearTransitionTimers() {
+    for (const id of this.transitionTimerIds) {
+      window.clearTimeout(id);
+    }
+    this.transitionTimerIds = [];
+  }
+
   private transitionToRealm(
     dungeonId: DungeonId,
     floor: number,
     buildFn: () => void,
     overlay?: { bannerArt?: string; titleOverride?: string; subtitleOverride?: string }
   ) {
-    if (this.isPortalTransitioning) return;
+    this.clearTransitionTimers();
+    if (this.isPortalTransitioning) {
+      this.isPortalTransitioning = false;
+    }
     this.isPortalTransitioning = true;
-    this.portalCooldown = 1.6;
+    this.portalCooldown = 1.4;
+    if (dungeonId !== 'survival_base') {
+      (this.player as any).buildGhost = null;
+    }
+
     const emit = (progress: number, stageLabel: string) =>
       this.callbacks.onPortalTransition?.({ dungeonId, floor, progress, stageLabel, ...overlay });
 
-    emit(15, 'Preparando sello dimensional...');
-    window.setTimeout(() => {
-      emit(48, 'Cargando texturas y entorno...');
-      buildFn();
+    const finishTransition = () => {
+      this.clearTransitionTimers();
+      this.isPortalTransitioning = false;
+      this.callbacks.onPortalTransition?.(null);
+      if (!Number.isFinite(this.player.x) || !Number.isFinite(this.player.y)) {
+        this.player.x = 720;
+        this.player.y = 720;
+      }
+    };
+
+    // Failsafe watchdog so the loading overlay can never stick permanently
+    const watchdogId = window.setTimeout(finishTransition, 4200);
+    this.transitionTimerIds.push(watchdogId);
+
+    emit(18, 'Preparando sello dimensional...');
+    this.transitionTimerIds.push(
       window.setTimeout(() => {
-        emit(82, 'Invocando guardianes y recursos...');
-        this.scene3d.prepareRealmAssets(this.world, this.player.stats.level);
-        window.setTimeout(() => {
-          emit(100, '¡Zona lista!');
+        try {
+          emit(50, 'Cargando texturas y entorno...');
+          buildFn();
+          this.scene3d.forceResetView();
+        } catch (err) {
+          console.error('[GameEngine] transition buildFn failed', err);
+          finishTransition();
+          this.callbacks.onSecretMissionToast?.('No se pudo cargar la zona. Escena restaurada.');
+          return;
+        }
+        this.transitionTimerIds.push(
           window.setTimeout(() => {
-            this.isPortalTransitioning = false;
-            this.callbacks.onPortalTransition?.(null);
-          }, 160);
-        }, 120);
-      }, 150);
-    }, 110);
+            try {
+              emit(84, 'Invocando guardianes y recursos...');
+              this.scene3d.prepareRealmAssets(this.world, this.player.stats.level);
+            } catch (err) {
+              console.error('[GameEngine] prepareRealmAssets failed', err);
+            }
+            this.transitionTimerIds.push(
+              window.setTimeout(() => {
+                emit(100, '¡Zona lista!');
+                this.transitionTimerIds.push(window.setTimeout(finishTransition, 120));
+              }, 90)
+            );
+          }, 110)
+        );
+      }, 70)
+    );
   }
 
   public getNearbyInteractable(): NearbyInteractable | null {
@@ -462,15 +510,30 @@ export class GameEngine {
       const structs = this.player.stats.baseStructures || [];
       let bestStation: { item: NearbyInteractable; dist: number } | null = null;
       for (const s of structs) {
-        if (s.kind !== 'furnace' && s.kind !== 'storage_chest' && s.kind !== 'workbench') continue;
+        if (
+          s.kind !== 'furnace' &&
+          s.kind !== 'carpentry_bench' &&
+          s.kind !== 'recycler' &&
+          s.kind !== 'repair_bench' &&
+          s.kind !== 'storage_chest' &&
+          s.kind !== 'workbench'
+        ) {
+          continue;
+        }
         const d = getDistance(this.player.x, this.player.y, s.x, s.y);
         if (d <= 66 && (!bestStation || d < bestStation.dist)) {
           const item: NearbyInteractable =
             s.kind === 'furnace'
               ? { kind: 'furnace', id: s.id, label: 'Abrir Horno de Fundición', icon: '🔥', color: '#fb923c' }
-              : s.kind === 'storage_chest'
-                ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Almacén', icon: '📦', color: '#fbbf24' }
-                : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
+              : s.kind === 'carpentry_bench'
+                ? { kind: 'carpentry_bench', id: s.id, label: 'Abrir Mesa de Carpintería', icon: '🪚', color: '#d97706' }
+                : s.kind === 'recycler'
+                  ? { kind: 'recycler', id: s.id, label: 'Abrir Reciclador', icon: '⚙️', color: '#94a3b8' }
+                  : s.kind === 'repair_bench'
+                    ? { kind: 'repair_bench', id: s.id, label: 'Abrir Mesa de Compostura', icon: '🛠️', color: '#38bdf8' }
+                    : s.kind === 'storage_chest'
+                      ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Almacén', icon: '📦', color: '#fbbf24' }
+                      : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
           bestStation = { item, dist: d };
         }
       }
@@ -632,6 +695,18 @@ export class GameEngine {
     } else if (item.kind === 'workbench') {
       sound.playUiClick();
       if (this.callbacks.onOpenRecipes) this.callbacks.onOpenRecipes();
+      else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'carpentry_bench') {
+      sound.playUiClick();
+      if (this.callbacks.onOpenCarpentry) this.callbacks.onOpenCarpentry();
+      else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'recycler') {
+      sound.playUiClick();
+      if (this.callbacks.onOpenRecycler) this.callbacks.onOpenRecycler();
+      else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'repair_bench') {
+      sound.playUiClick();
+      if (this.callbacks.onOpenRepair) this.callbacks.onOpenRepair();
       else this.callbacks.onOpenCrafting();
     } else if (item.kind === 'base_gate') {
       this.enterDungeonFromMap('overworld', 1);

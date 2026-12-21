@@ -190,6 +190,9 @@ export type BaseStructureKind =
   | 'window'
   | 'defense_spike'
   | 'furnace'
+  | 'carpentry_bench'
+  | 'recycler'
+  | 'repair_bench'
   | 'storage_chest'
   | 'campfire'
   | 'workbench'
@@ -290,6 +293,14 @@ export interface InventorySlot {
   armorData?: ArmorItem;
   healHp?: number;
   restoreMp?: number;
+  restoreEnergy?: number;
+  shieldGain?: number;
+  atkBuffSec?: number;
+  speedBuffSec?: number;
+  cleanse?: boolean;
+  rarity?: 'comun' | 'raro' | 'epico' | 'legendario' | 'supremo';
+  flaskShape?: string;
+  liquidColor?: string;
   petId?: 'wolf' | 'fairy';
 }
 
@@ -489,6 +500,9 @@ export interface NearbyInteractable {
     | 'base_gate'
     | 'regional_exit'
     | 'furnace'
+    | 'carpentry_bench'
+    | 'recycler'
+    | 'repair_bench'
     | 'storage_chest'
     | 'workbench'
     | 'merchant_stall'
@@ -656,6 +670,16 @@ export interface PlayerStats {
   armorDurability?: Record<string, number>;
   toolDurability?: { axe: number; pickaxe: number; fishing_rod: number };
   unlockedSkills?: Record<string, number>;
+
+  // 5-Piece Visible Armor System (Helmet, Chest, Gloves, Legs, Boots)
+  equippedArmorSet?: Partial<Record<'helmet' | 'chest' | 'gloves' | 'legs' | 'boots', string>>;
+  unlockedArmorPieces?: string[];
+  armorPieceDurability?: Record<string, number>;
+
+  // Workstation Processed Materials & Secret Test Code Flag
+  planks?: number;
+  scrap?: number;
+  supremeCodeUnlocked?: boolean;
 }
 
 export interface OreVeinEntity {

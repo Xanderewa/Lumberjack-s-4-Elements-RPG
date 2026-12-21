@@ -10,6 +10,7 @@ import {
 import { MaterialLibrary } from './materials';
 import { HeroTextureLibrary, createHeroTextureLibrary } from './heroTextures';
 import { buildAngularToolMesh } from './heroWeapons';
+import type { ArmorPieceItem, ArmorSlot } from '../equipmentData';
 import {
   buildDragonKnightParts,
   buildEmeraldArcherParts,
@@ -1444,6 +1445,7 @@ export interface FullHeroRig {
   whirlwindRing: THREE.Mesh;
   updateAppearance: (app: CharacterAppearance, cls: PlayerClass) => void;
   updateArmor: (armor: ArmorItem | null) => void;
+  updateArmorSet?: (pieces: Partial<Record<ArmorSlot, ArmorPieceItem>>) => void;
   updateWeapon: (
     tool: 'sword' | 'axe' | 'pickaxe' | 'fishing_rod',
     sword: SwordItem,
@@ -1671,8 +1673,11 @@ export function buildAngularHeroRig(
   root.add(parts.bodyGroup);
 
   let lastArmorKey = 'none';
+  let lastArmorSetKey = 'none';
   let lastWeaponKey = '';
   let currentArmor: ArmorItem | null = null;
+  let currentArmorSet: Partial<Record<ArmorSlot, ArmorPieceItem>> = {};
+  const limbOverlayGroups: THREE.Group[] = [];
   let currentToolArgs: {
     tool: 'sword' | 'axe' | 'pickaxe' | 'fishing_rod';
     sword: SwordItem;
@@ -1680,7 +1685,198 @@ export function buildAngularHeroRig(
     pickaxe: PickaxeTier;
   } | null = null;
 
+  const clearLimbOverlays = () => {
+    while (limbOverlayGroups.length) {
+      const grp = limbOverlayGroups.pop()!;
+      if (grp.parent) grp.parent.remove(grp);
+    }
+  };
+
+  const makePieceMat = (piece: ArmorPieceItem) => {
+    const isBright = piece.rarity === 'epico' || piece.rarity === 'legendario' || piece.rarity === 'supremo';
+    return new THREE.MeshPhysicalMaterial({
+      color: piece.primaryColor,
+      map: heroTex.forgedIron.map,
+      bumpMap: heroTex.forgedIron.bumpMap,
+      bumpScale: 0.05,
+      metalness: piece.rarity === 'comun' ? 0.42 : piece.rarity === 'supremo' ? 0.92 : 0.8,
+      roughness: piece.rarity === 'comun' ? 0.58 : piece.rarity === 'supremo' ? 0.16 : 0.28,
+      emissive: isBright && piece.emissiveColor ? piece.emissiveColor : '#000000',
+      emissiveIntensity: piece.rarity === 'supremo' ? 0.52 : piece.rarity === 'legendario' ? 0.32 : isBright ? 0.14 : 0,
+      flatShading: true,
+    });
+  };
+
+  const makeTrimMat = (piece: ArmorPieceItem) =>
+    new THREE.MeshStandardMaterial({
+      color: piece.trimColor,
+      metalness: piece.rarity === 'comun' ? 0.25 : 0.78,
+      roughness: piece.rarity === 'comun' ? 0.65 : 0.26,
+      emissive: piece.rarity === 'supremo' || piece.rarity === 'legendario' ? piece.emissiveColor || piece.trimColor : '#000000',
+      emissiveIntensity: piece.rarity === 'supremo' ? 0.48 : piece.rarity === 'legendario' ? 0.24 : 0,
+    });
+
+  const rebuildArmorSet = (pieces: Partial<Record<ArmorSlot, ArmorPieceItem>>) => {
+    clearLimbOverlays();
+    while (parts.armorGroup.children.length) parts.armorGroup.remove(parts.armorGroup.children[0]);
+    while (parts.helmetGroup.children.length) parts.helmetGroup.remove(parts.helmetGroup.children[0]);
+
+    const isDwarf = activeClass === 'dwarf';
+    const isMage = activeClass === 'mage';
+    const torsoY = isDwarf ? 0.84 : isMage ? 1.03 : 0.96;
+    const torsoW = isDwarf ? 0.36 : isMage ? 0.24 : 0.31;
+
+    // 1. HELMET (Casco)
+    if (pieces.helmet) {
+      const p = pieces.helmet;
+      const mat = makePieceMat(p);
+      const trim = makeTrimMat(p);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.22, 0.16, 6), mat);
+      cap.position.set(0, isDwarf ? 0.45 : 0.4, 0.01);
+      cap.castShadow = true;
+      parts.helmetGroup.add(cap);
+      const visor = makeBeveledPlate(
+        [[-0.17, 0.04], [0.17, 0.04], [0.12, -0.05], [0, -0.09], [-0.12, -0.05]],
+        0.032,
+        trim,
+        0.008
+      );
+      visor.position.set(0, isDwarf ? 0.36 : 0.31, 0.17);
+      parts.helmetGroup.add(visor);
+
+      if (p.visualStyle === 'dragon_ember') {
+        for (const sx of [-1, 1]) {
+          const horn = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.26, 5), trim);
+          horn.position.set(sx * 0.2, isDwarf ? 0.56 : 0.52, -0.01);
+          horn.rotation.z = sx * -0.42;
+          horn.rotation.x = -0.25;
+          parts.helmetGroup.add(horn);
+        }
+      } else if (p.visualStyle === 'dark_steel' || p.visualStyle === 'royal_bronze' || p.visualStyle === 'celestial') {
+        for (const sx of [-1, 1]) {
+          const wing = makeBeveledPlate(
+            [[0, -0.02], [sx * 0.16, 0.14], [sx * 0.11, 0.24], [0, 0.08]],
+            0.02,
+            p.visualStyle === 'celestial' ? trim : mat,
+            0.006
+          );
+          wing.position.set(sx * 0.19, isDwarf ? 0.48 : 0.43, 0.02);
+          wing.rotation.y = sx * -0.35;
+          parts.helmetGroup.add(wing);
+        }
+      }
+    }
+
+    // 2. CHEST (Pechera + Hombreras + Capa)
+    if (pieces.chest) {
+      const p = pieces.chest;
+      const mat = makePieceMat(p);
+      const trim = makeTrimMat(p);
+      const plate = makeBeveledPlate(
+        [
+          [-torsoW * 0.72, 0.17],
+          [torsoW * 0.72, 0.17],
+          [torsoW * 0.8, 0.02],
+          [torsoW * 0.52, -0.17],
+          [0, -0.22],
+          [-torsoW * 0.52, -0.17],
+          [-torsoW * 0.8, 0.02],
+        ],
+        0.048,
+        mat,
+        0.012
+      );
+      plate.position.set(0, torsoY, isDwarf ? 0.285 : isMage ? 0.175 : 0.245);
+      parts.armorGroup.add(plate);
+
+      const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), trim);
+      core.position.set(0, torsoY + 0.02, (isDwarf ? 0.285 : isMage ? 0.175 : 0.245) + 0.036);
+      parts.armorGroup.add(core);
+
+      const shX = isDwarf ? 0.54 : isMage ? 0.36 : 0.45;
+      const shY = isDwarf ? 1.15 : isMage ? 1.26 : 1.3;
+      for (const sx of [-shX, shX]) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.2), mat);
+        sp.position.set(sx, shY - 0.06, 0);
+        sp.rotation.z = sx < 0 ? 0.35 : -0.35;
+        parts.armorGroup.add(sp);
+        if (p.rarity === 'legendario' || p.rarity === 'supremo' || p.rarity === 'epico') {
+          const spike = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.16, 4), trim);
+          spike.position.set(sx + (sx < 0 ? -0.05 : 0.05), shY + 0.05, 0);
+          spike.rotation.z = sx < 0 ? 0.48 : -0.48;
+          parts.armorGroup.add(spike);
+        }
+      }
+
+      if (p.rarity === 'epico' || p.rarity === 'legendario' || p.rarity === 'supremo') {
+        const capeColor =
+          p.visualStyle === 'dragon_ember' ? 0x7c2d12 : p.visualStyle === 'celestial' ? 0x0369a1 : 0x78350f;
+        const cape = makeBeveledPlate(
+          [[-0.25, 0], [0.25, 0], [0.34, -0.78], [0, -0.88], [-0.34, -0.78]],
+          0.025,
+          new THREE.MeshStandardMaterial({ color: capeColor, roughness: 0.78, side: THREE.DoubleSide }),
+          0.006
+        );
+        cape.position.set(0, isDwarf ? 0.94 : 1.18, isDwarf ? -0.29 : -0.25);
+        cape.rotation.x = 0.16;
+        parts.armorGroup.add(cape);
+      }
+    }
+
+    // 3. GLOVES (Guantes / Guanteletes en ambos brazos)
+    if (pieces.gloves) {
+      const p = pieces.gloves;
+      const mat = makePieceMat(p);
+      const trim = makeTrimMat(p);
+      for (const arm of [parts.leftArm, parts.rightArm]) {
+        const og = new THREE.Group();
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.088, 0.2, 6), mat);
+        cuff.position.set(0, -0.42, 0);
+        const rim = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.05, 0.125), trim);
+        rim.position.set(0, -0.52, 0.02);
+        og.add(cuff, rim);
+        arm.add(og);
+        limbOverlayGroups.push(og);
+      }
+    }
+
+    // 4. LEGS (Grebas / Musleras)
+    if (pieces.legs) {
+      const p = pieces.legs;
+      const mat = makePieceMat(p);
+      const trim = makeTrimMat(p);
+      for (const leg of [parts.leftLeg, parts.rightLeg]) {
+        const og = new THREE.Group();
+        const greave = new THREE.Mesh(new THREE.CylinderGeometry(0.124, 0.104, 0.26, 6), mat);
+        greave.position.set(0, -0.17, 0);
+        const knee = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), trim);
+        knee.position.set(0, -0.3, 0.095);
+        og.add(greave, knee);
+        leg.add(og);
+        limbOverlayGroups.push(og);
+      }
+    }
+
+    // 5. BOOTS (Botas blindadas)
+    if (pieces.boots) {
+      const p = pieces.boots;
+      const mat = makePieceMat(p);
+      const trim = makeTrimMat(p);
+      for (const leg of [parts.leftLeg, parts.rightLeg]) {
+        const og = new THREE.Group();
+        const bootTop = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.1, 0.2, 6), mat);
+        bootTop.position.set(0, -0.44, 0);
+        const toe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.2), trim);
+        toe.position.set(0, -0.55, 0.06);
+        og.add(bootTop, toe);
+        leg.add(og);
+        limbOverlayGroups.push(og);
+      }
+    }
+  };
+
   const rebuildArmor = (armor: ArmorItem | null) => {
+    clearLimbOverlays();
     while (parts.armorGroup.children.length) parts.armorGroup.remove(parts.armorGroup.children[0]);
     while (parts.helmetGroup.children.length) parts.helmetGroup.remove(parts.helmetGroup.children[0]);
     if (!armor) return;
@@ -1805,8 +2001,10 @@ export function buildAngularHeroRig(
         root.add(parts.bodyGroup);
         // Restore armor & weapon onto new archetype sockets immediately
         lastArmorKey = 'dirty';
+        lastArmorSetKey = 'dirty';
         lastWeaponKey = '';
-        if (currentArmor) rebuildArmor(currentArmor);
+        if (Object.keys(currentArmorSet).length > 0) rebuildArmorSet(currentArmorSet);
+        else if (currentArmor) rebuildArmor(currentArmor);
         if (currentToolArgs) {
           rig.updateWeapon(
             currentToolArgs.tool,
@@ -1824,11 +2022,27 @@ export function buildAngularHeroRig(
       }
     },
     updateArmor(armor: ArmorItem | null) {
+      if (Object.keys(currentArmorSet).length > 0) return;
       const key = armor ? armor.id : 'none';
       if (key === lastArmorKey) return;
       lastArmorKey = key;
       currentArmor = armor;
       rebuildArmor(armor);
+    },
+    updateArmorSet(pieces: Partial<Record<ArmorSlot, ArmorPieceItem>>) {
+      const key = ['helmet', 'chest', 'gloves', 'legs', 'boots']
+        .map((s) => pieces[s as ArmorSlot]?.id || '')
+        .join('|');
+      if (key === lastArmorSetKey) return;
+      lastArmorSetKey = key;
+      currentArmorSet = pieces;
+      if (key === '||||') {
+        clearLimbOverlays();
+        lastArmorKey = 'dirty';
+        rebuildArmor(currentArmor);
+      } else {
+        rebuildArmorSet(pieces);
+      }
     },
     updateWeapon(tool, sword, axe, pickaxe) {
       currentToolArgs = { tool, sword, axe, pickaxe };

@@ -20,6 +20,7 @@ interface SettingsModalProps {
   onExportSave: () => void;
   onImportSave: (jsonText: string) => { ok: boolean; message: string };
   onResetProgress: () => void;
+  onActivateSupremeCode?: (code: string) => { ok: boolean; message: string };
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -33,10 +34,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onExportSave,
   onImportSave,
   onResetProgress,
+  onActivateSupremeCode,
 }) => {
   const [tab, setTab] = useState<'graphics' | 'audio' | 'controls' | 'storage'>('graphics');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showSecretPanel, setShowSecretPanel] = useState(false);
+  const [secretInput, setSecretInput] = useState('');
   const [packTick, setPackTick] = useState(0);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -469,6 +473,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
               </div>
+
+              {onActivateSupremeCode && (
+                <div className="border-t border-neutral-800/70 pt-2">
+                  <button
+                    onClick={() => setShowSecretPanel((v) => !v)}
+                    className="text-[10px] text-neutral-500 hover:text-amber-300 font-semibold cursor-pointer"
+                  >
+                    {showSecretPanel ? '▾ Ocultar código de maestro' : '▸ Código de Maestro (Pruebas)'}
+                  </button>
+                  {showSecretPanel && (
+                    <div className="mt-2 flex gap-2">
+                      <input
+                        type="text"
+                        value={secretInput}
+                        onChange={(e) => setSecretInput(e.target.value)}
+                        placeholder="Ingresa el código secreto..."
+                        className="flex-1 rounded-lg bg-neutral-900 border border-neutral-700 px-3 py-1.5 text-xs text-amber-200 focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        onClick={() => {
+                          const res = onActivateSupremeCode(secretInput);
+                          notify(res.message);
+                          if (res.ok) setSecretInput('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-neutral-950 text-xs font-black cursor-pointer"
+                      >
+                        Activar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

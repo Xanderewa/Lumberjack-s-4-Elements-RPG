@@ -27,6 +27,7 @@ import {
   toWorld3D,
 } from './models';
 import { ARMORS_DATABASE } from '../rules';
+import { getEquippedArmorPieces } from '../equipmentData';
 import { GRAPHICS_QUALITY_PRESETS, GraphicsQuality } from '../settings';
 import { INFERNAL_CHUNK_SIZE, InfernalChunkData } from '../infernalChunks';
 import { SHY_BIOME_META, SHY_CHUNK_SIZE, ShyChunkData } from '../shyWuZar';
@@ -125,6 +126,26 @@ export class Scene3D {
   private raiderWallHandles = new Map<string, BaseStructureMeshHandle>();
   private lastRaiderSignature = '';
   private loadedTexCache = new Map<string, THREE.Texture>();
+  private sharedMatSet = new Set<THREE.Material>();
+  private contextLost = false;
+  private contextLostOverlay: HTMLDivElement | null = null;
+  private onContextLostBound = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.showContextLostOverlay(true);
+  };
+  private onContextRestoredBound = () => {
+    this.contextLost = false;
+    this.showContextLostOverlay(false);
+    this.builtDungeonKey = '';
+    this.lastBaseSignature = '';
+    this.lastRaiderSignature = '';
+    try {
+      this.renderer.renderLists.dispose();
+    } catch {
+      // Ignore WebGL restore reset quirks
+    }
+  };
   private activeSkillVfx: Array<{
     mesh: THREE.Mesh;
     age: number;
@@ -272,6 +293,12 @@ export class Scene3D {
 
     this.textures = createTextureLibrary(this.renderer);
     this.mats = createMaterialLibrary(this.textures, this.isSoftware);
+    for (const v of Object.values(this.mats)) {
+      if (v instanceof THREE.Material) this.sharedMatSet.add(v);
+    }
+
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLostBound, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
 
     this.scene.add(this.envGroup, this.propsGroup, this.dynamicGroup, this.skillVfxGroup);
 
@@ -364,9 +391,74 @@ export class Scene3D {
     this.renderer.setSize(w, h);
   };
 
-  private clearGroup(grp: THREE.Group) {
+  private showContextLostOverlay(show: boolean) {
+    if (show) {
+      if (!this.contextLostOverlay) {
+        const el = document.createElement('div');
+        el.style.position = 'absolute';
+        el.style.inset = '0';
+        el.style.zIndex = '40';
+        el.style.display = 'flex';
+        el.style.flexDirection = 'column';
+        el.style.alignItems = 'center';
+        el.style.justifyContent = 'center';
+        el.style.background = 'rgba(18, 13, 10, 0.92)';
+        el.style.color = '#fde68a';
+        el.style.fontFamily = 'sans-serif';
+        el.style.fontWeight = '700';
+        el.style.textAlign = 'center';
+        el.style.padding = '24px';
+        el.innerHTML = '<div style="font-size:28px;margin-bottom:8px">⚔️</div><div>Restaurando escena 3D...</div><div style="font-size:12px;color:#a8a29e;margin-top:6px">El navegador reinició el contexto gráfico.</div>';
+        this.container.appendChild(el);
+        this.contextLostOverlay = el;
+      }
+      this.contextLostOverlay.style.display = 'flex';
+    } else if (this.contextLostOverlay) {
+      this.contextLostOverlay.style.display = 'none';
+    }
+  }
+
+  public forceResetView() {
+    this.builtDungeonKey = '';
+    this.lastBaseSignature = '';
+    this.lastRaiderSignature = '';
+    this.renderer.toneMappingExposure = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality]?.exposure ?? 1.0;
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.density = 0.013;
+    }
+    if (!Number.isFinite(this.camPos.x) || !Number.isFinite(this.camPos.y) || !Number.isFinite(this.camPos.z)) {
+      this.camPos.set(0, 14, 16);
+    }
+    if (!Number.isFinite(this.camLook.x) || !Number.isFinite(this.camLook.y) || !Number.isFinite(this.camLook.z)) {
+      this.camLook.set(0, 1, 0);
+    }
+    try {
+      this.renderer.renderLists.dispose();
+    } catch {
+      // Ignore on disposed or software context
+    }
+  }
+
+  private clearGroup(grp: THREE.Group, disposeUnshared = false) {
     while (grp.children.length > 0) {
-      grp.remove(grp.children[0]);
+      const child = grp.children[0];
+      grp.remove(child);
+      if (disposeUnshared) {
+        child.traverse((node) => {
+          if ((node as THREE.Mesh).isMesh) {
+            const m = node as THREE.Mesh;
+            if (m.geometry && m.geometry !== this.projGeo && m.geometry !== this.projCoreGeo) {
+              m.geometry.dispose();
+            }
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            for (const mat of mats) {
+              if (mat && !this.sharedMatSet.has(mat) && mat.userData?.disposableEnv === true) {
+                mat.dispose();
+              }
+            }
+          }
+        });
+      }
     }
   }
 
@@ -507,8 +599,8 @@ export class Scene3D {
   }
 
   private rebuildEnvironment(world: WorldManager) {
-    this.clearGroup(this.envGroup);
-    this.clearGroup(this.propsGroup);
+    this.clearGroup(this.envGroup, true);
+    this.clearGroup(this.propsGroup, false);
     this.treeVisuals.clear();
     this.oreVisuals.clear();
     this.chestVisuals.clear();
@@ -527,16 +619,26 @@ export class Scene3D {
 
     const halfPx = this.getWorldHalfPx(world);
 
-    if (world.currentDungeonId === 'overworld') {
-      this.buildOverworldEnv(world, halfPx);
-    } else if (world.currentDungeonId === 'survival_base') {
-      this.buildSurvivalBaseEnv(world, halfPx);
-    } else if (world.currentDungeonId === 'regional_zone' && world.currentRegionalBlueprint) {
-      this.buildRegionalZoneEnv(world, world.currentRegionalBlueprint, halfPx);
-    } else if (world.currentDungeonId === 'infernal_lands') {
-      this.buildInfernalLandsBase(world, halfPx);
-    } else if (world.currentDungeonRoom) {
-      this.buildDungeonEnv(world, world.currentDungeonRoom, halfPx);
+    try {
+      if (world.currentDungeonId === 'overworld') {
+        this.buildOverworldEnv(world, halfPx);
+      } else if (world.currentDungeonId === 'survival_base') {
+        this.buildSurvivalBaseEnv(world, halfPx);
+      } else if (world.currentDungeonId === 'regional_zone' && world.currentRegionalBlueprint) {
+        this.buildRegionalZoneEnv(world, world.currentRegionalBlueprint, halfPx);
+      } else if (world.currentDungeonId === 'infernal_lands') {
+        this.buildInfernalLandsBase(world, halfPx);
+      } else if (world.currentDungeonRoom) {
+        this.buildDungeonEnv(world, world.currentDungeonRoom, halfPx);
+      }
+    } catch (err) {
+      console.error('[Scene3D] rebuildEnvironment error, applying safe floor fallback', err);
+      const fallbackGeo = new THREE.PlaneGeometry(60, 60);
+      const fallbackMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 });
+      fallbackMat.userData.disposableEnv = true;
+      const fallbackFloor = new THREE.Mesh(fallbackGeo, fallbackMat);
+      fallbackFloor.rotation.x = -Math.PI / 2;
+      this.envGroup.add(fallbackFloor);
     }
 
     // Gestión escalable de memoria por paquete de zona (~1 GB catálogo modular)
@@ -558,6 +660,12 @@ export class Scene3D {
       this.clearGroup(this.raiderWallsGroup);
       this.raiderWallHandles.clear();
       this.lastRaiderSignature = '';
+    }
+
+    try {
+      this.renderer.renderLists.dispose();
+    } catch {
+      // Ignore renderLists reset error on software context
     }
 
     this.builtDungeonKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? world.currentRegionalBlueprint?.zoneId ?? 'ow'}`;
@@ -866,39 +974,46 @@ export class Scene3D {
     apron.receiveShadow = true;
     this.envGroup.add(apron);
 
-    // Approach trails connecting return gate, campfire, and compound/sanctuary (proportional UVs)
+    // Approach trails connecting return gate, campfire, and compound/sanctuary (reuse shared cached textures by theme!)
     const trailSet = bp.theme === 'mansion' || bp.theme === 'cliffs' ? this.textures.cobblestone : this.textures.dirt;
+    const trailThemeKey = bp.theme === 'twilight' ? 'twilight' : bp.theme === 'mansion' ? 'mansion' : 'dirt';
+    let sharedTrailMap = this.loadedTexCache.get(`shared_trail_map_${trailThemeKey}`);
+    let sharedTrailBump = this.loadedTexCache.get(`shared_trail_bump_${trailThemeKey}`);
+    if (!sharedTrailMap) {
+      sharedTrailMap = trailSet.map.clone();
+      sharedTrailMap.wrapS = THREE.RepeatWrapping;
+      sharedTrailMap.wrapT = THREE.RepeatWrapping;
+      sharedTrailMap.repeat.set(3, 1);
+      sharedTrailMap.needsUpdate = true;
+      this.loadedTexCache.set(`shared_trail_map_${trailThemeKey}`, sharedTrailMap);
+    }
+    if (!sharedTrailBump) {
+      sharedTrailBump = trailSet.bumpMap.clone();
+      sharedTrailBump.wrapS = THREE.RepeatWrapping;
+      sharedTrailBump.wrapT = THREE.RepeatWrapping;
+      sharedTrailBump.repeat.set(3, 1);
+      sharedTrailBump.needsUpdate = true;
+      this.loadedTexCache.set(`shared_trail_bump_${trailThemeKey}`, sharedTrailBump);
+    }
+    const segMat = new THREE.MeshStandardMaterial({
+      color: bp.theme === 'twilight' ? 0x9b7bb8 : bp.theme === 'mansion' ? 0x9ca3af : 0xd6bfa2,
+      map: sharedTrailMap,
+      bumpMap: sharedTrailBump,
+      bumpScale: 0.08,
+      roughness: 0.94,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    segMat.userData.disposableEnv = true;
+
     for (let i = 0; i < (bp.trailSegments || []).length; i++) {
       const seg = bp.trailSegments[i];
       const [sx0, sz0] = toWorld3D(seg.x0, seg.y0, halfPx);
       const [sx1, sz1] = toWorld3D(seg.x1, seg.y1, halfPx);
       const len = Math.hypot(sx1 - sx0, sz1 - sz0);
       const w3d = seg.width * PX_TO_3D;
-      const repX = Math.max(1, Math.round(len / 3.4));
-      const repZ = Math.max(1, Math.round(w3d / 3.4));
-      const mapClone = trailSet.map.clone();
-      mapClone.wrapS = THREE.RepeatWrapping;
-      mapClone.wrapT = THREE.RepeatWrapping;
-      mapClone.repeat.set(repX, repZ);
-      mapClone.needsUpdate = true;
-      const bumpClone = trailSet.bumpMap.clone();
-      bumpClone.wrapS = THREE.RepeatWrapping;
-      bumpClone.wrapT = THREE.RepeatWrapping;
-      bumpClone.repeat.set(repX, repZ);
-      bumpClone.needsUpdate = true;
-      this.loadedTexCache.set(`trail_map_${bp.zoneId}_${i}`, mapClone);
-      this.loadedTexCache.set(`trail_bump_${bp.zoneId}_${i}`, bumpClone);
-
-      const segMat = new THREE.MeshStandardMaterial({
-        color: bp.theme === 'twilight' ? 0x9b7bb8 : bp.theme === 'mansion' ? 0x9ca3af : 0xd6bfa2,
-        map: mapClone,
-        bumpMap: bumpClone,
-        bumpScale: 0.08,
-        roughness: 0.94,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      });
+      if (!Number.isFinite(len) || len <= 0.05) continue;
       const strip = new THREE.Mesh(new THREE.PlaneGeometry(len, w3d), segMat);
       strip.rotation.x = -Math.PI / 2;
       strip.rotation.z = -Math.atan2(sz1 - sz0, sx1 - sx0);
@@ -1060,9 +1175,19 @@ export class Scene3D {
           spire.castShadow = true;
           lmGroup.add(spire);
         }
-        const glow = new THREE.PointLight(bp.theme === 'twilight' ? 0xc084fc : 0x38bdf8, 8, 12, 1.6);
-        glow.position.set(0, 1.8, 0);
-        lmGroup.add(glow);
+        // Cap extra mobile WebGL PointLights by using an emissive core mesh for crystal clusters
+        const glowOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 8, 8),
+          new THREE.MeshBasicMaterial({
+            color: bp.theme === 'twilight' ? 0xc084fc : 0x38bdf8,
+            transparent: true,
+            opacity: 0.28,
+            depthWrite: false,
+          })
+        );
+        (glowOrb.material as THREE.Material).userData.disposableEnv = true;
+        glowOrb.position.set(0, 1.4, 0);
+        lmGroup.add(glowOrb);
       } else if (lm.kind === 'signpost') {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 1.9, 6), this.mats.bark);
         post.position.y = 0.95;
@@ -2037,7 +2162,12 @@ export class Scene3D {
     activeEvent: WorldEventState | null = null,
     tutorialTarget: { x: number; y: number } | null = null
   ) {
+    if (this.contextLost) return;
     this.timeAccum += dt;
+    if (!Number.isFinite(player.x) || !Number.isFinite(player.y)) {
+      player.x = 720;
+      player.y = 720;
+    }
     const expectedKey = `${world.currentDungeonId}_${world.currentFloor}_${world.currentDungeonRoom?.id ?? world.currentRegionalBlueprint?.zoneId ?? 'ow'}`;
     if (expectedKey !== this.builtDungeonKey) {
       this.rebuildEnvironment(world);
@@ -2151,6 +2281,7 @@ export class Scene3D {
       ? ARMORS_DATABASE.find((a) => a.id === player.stats.equippedArmorId) || null
       : null;
     this.heroRig.updateArmor(equippedArmor);
+    this.heroRig.updateArmorSet?.(getEquippedArmorPieces(player.stats));
     this.heroRig.updateWeapon(player.activeTool, player.currentSword, player.currentAxe, player.currentPickaxe);
 
     const speed = Math.hypot(player.vx, player.vy);
@@ -2419,8 +2550,26 @@ export class Scene3D {
     // 12. Update Camera (Title Flyover vs Smooth Gameplay Follow)
     this.updateCamera(dt, gameState, plx, plz, cameraTrauma);
 
-    // 13. Render WebGL frame
-    this.renderer.render(this.scene, this.camera);
+    // 12b. NaN guards on camera, fog and exposure before WebGL draw
+    if (!Number.isFinite(this.renderer.toneMappingExposure) || this.renderer.toneMappingExposure <= 0) {
+      this.renderer.toneMappingExposure = 1.0;
+    }
+    if (this.scene.fog instanceof THREE.FogExp2 && !Number.isFinite(this.scene.fog.density)) {
+      this.scene.fog.density = 0.013;
+    }
+    if (!Number.isFinite(this.camera.position.x) || !Number.isFinite(this.camera.position.y) || !Number.isFinite(this.camera.position.z)) {
+      this.camPos.set(plx, 14, plz + 15);
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(plx, 0.85, plz);
+    }
+
+    // 13. Render WebGL frame safely
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } catch (err) {
+      console.error('[Scene3D] render error', err);
+      this.builtDungeonKey = '';
+    }
 
     // 14. Project Floating Combat Text Labels
     this.updateFloatingTexts(floatingTexts, halfPx);
@@ -2764,8 +2913,13 @@ export class Scene3D {
         else m.dispose();
       }
     });
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLostBound);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestoredBound);
     this.heroRig.dispose?.();
     this.renderer.dispose();
+    if (this.contextLostOverlay?.parentNode === this.container) {
+      this.container.removeChild(this.contextLostOverlay);
+    }
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
     }

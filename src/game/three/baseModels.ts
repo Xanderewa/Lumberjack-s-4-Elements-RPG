@@ -331,30 +331,173 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
       group.add(spike);
     }
   } else if (structure.kind === 'furnace') {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(34, 28, 30), stoneMat);
-    body.position.y = 14;
+    // Horno de Fundición Imperial: chimenea escalonada, fuego vivo, fuelle, abrevadero y yunque en barril
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(40, 5, 34), darkStoneMat);
+    plinth.position.set(0, 2.5, 0);
+    plinth.receiveShadow = true;
+    group.add(plinth);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(28, 26, 26), stoneMat);
+    body.position.set(-4, 15.5, -2);
     body.castShadow = true;
     body.receiveShadow = true;
     group.add(body);
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(10, 14, 12, 8), darkStoneMat);
-    cap.position.y = 33;
-    cap.castShadow = true;
-    group.add(cap);
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 7, 16, 8), darkStoneMat);
-    chimney.position.set(0, 44, -4);
+    const hood = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 13.5, 12, 6), darkStoneMat);
+    hood.position.set(-4, 34, -2);
+    hood.castShadow = true;
+    group.add(hood);
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.8, 17, 6), darkStoneMat);
+    chimney.position.set(-4, 46, -4);
     chimney.castShadow = true;
     group.add(chimney);
-    const mouthFrame = new THREE.Mesh(new THREE.BoxGeometry(18, 14, 4), structure.tier === 3 ? goldMat : ironMat);
-    mouthFrame.position.set(0, 11, 14.5);
+    const mouthFrame = new THREE.Mesh(new THREE.BoxGeometry(16, 13, 3.5), structure.tier === 3 ? goldMat : ironMat);
+    mouthFrame.position.set(-4, 12, 11.2);
     group.add(mouthFrame);
-    const magmaMat = getCachedMat('furnace_glow', '#ff6b00', 0.2, 0, '#ff4500', 1.9);
-    const glow = new THREE.Mesh(new THREE.BoxGeometry(13, 9, 2), magmaMat);
-    glow.position.set(0, 10.5, 16.2);
+    const magmaMat = getCachedMat('furnace_glow', '#ff6b00', 0.2, 0, '#ff4500', 2.0);
+    const glow = new THREE.Mesh(new THREE.BoxGeometry(11.5, 8.5, 2), magmaMat);
+    glow.position.set(-4, 11.5, 12.6);
     group.add(glow);
     flameMesh = glow;
-    emberLight = new THREE.PointLight('#ff7722', 1.3 + structure.tier * 0.2, 165);
-    emberLight.position.set(0, 18, 22);
+    // Fuelle de madera lateral
+    const bellows = new THREE.Mesh(new THREE.BoxGeometry(11, 5, 10), trimMat);
+    bellows.position.set(-19, 13, 4);
+    bellows.rotation.z = -0.25;
+    group.add(bellows);
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 2, 7, 6), ironMat);
+    nozzle.rotation.z = Math.PI / 2;
+    nozzle.position.set(-15, 12, 4);
+    group.add(nozzle);
+    // Barril con yunque de forja a la derecha
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(6.5, 6, 14, 10), mainMat);
+    barrel.position.set(15, 9.5, 5);
+    barrel.castShadow = true;
+    group.add(barrel);
+    const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(9, 4, 6), ironMat);
+    anvilBase.position.set(15, 18.5, 5);
+    const anvilTop = new THREE.Mesh(new THREE.BoxGeometry(13, 4, 5.5), structure.tier === 3 ? goldMat : ironMat);
+    anvilTop.position.set(15, 22, 5);
+    group.add(anvilBase, anvilTop);
+    // Abrevadero de agua para templar acero
+    const trough = new THREE.Mesh(new THREE.BoxGeometry(12, 6, 8), trimMat);
+    trough.position.set(13, 6, -9);
+    const waterMat = getCachedMat('quench_water', '#38bdf8', 0.15, 0.25, '#0284c7', 0.4);
+    const water = new THREE.Mesh(new THREE.BoxGeometry(9.5, 1.2, 5.8), waterMat);
+    water.position.set(13, 8.8, -9);
+    group.add(trough, water);
+    emberLight = new THREE.PointLight('#ff7722', 1.4 + structure.tier * 0.2, 165);
+    emberLight.position.set(-4, 19, 18);
     group.add(emberLight);
+  } else if (structure.kind === 'carpentry_bench') {
+    // Mesa de Carpintería: banco robusto de roble, tornillo de banco, sierra manual, tablones y formones
+    const top = new THREE.Mesh(new THREE.BoxGeometry(40, 5, 24), mainMat);
+    top.position.y = 20;
+    top.castShadow = true;
+    top.receiveShadow = true;
+    group.add(top);
+    for (const lx of [-16, 16]) {
+      for (const lz of [-9, 9]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(4.6, 20, 4.6), trimMat);
+        leg.position.set(lx, 10, lz);
+        leg.castShadow = true;
+        group.add(leg);
+      }
+    }
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(34, 2.5, 18), trimMat);
+    shelf.position.y = 7.5;
+    group.add(shelf);
+    // Pila de tablones bajo la mesa
+    const plankStack = new THREE.Mesh(new THREE.BoxGeometry(18, 4.2, 10), clothCreamMat);
+    plankStack.position.set(-5, 10.6, 0);
+    group.add(plankStack);
+    // Tornillo de banco lateral
+    const vise = new THREE.Mesh(new THREE.BoxGeometry(6, 7, 10), ironMat);
+    vise.position.set(-21, 18, 6);
+    const viseHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 12, 6), ironMat);
+    viseHandle.rotation.x = Math.PI / 2;
+    viseHandle.position.set(-24, 18, 6);
+    group.add(vise, viseHandle);
+    // Sierra de carpintero sobre el tablero
+    const sawBlade = new THREE.Mesh(new THREE.BoxGeometry(16, 0.7, 3.6), ironMat);
+    sawBlade.position.set(4, 23, -3);
+    sawBlade.rotation.y = 0.35;
+    const sawGrip = new THREE.Mesh(new THREE.BoxGeometry(4.5, 2.6, 4.2), trimMat);
+    sawGrip.position.set(12, 23.8, -5.8);
+    sawGrip.rotation.y = 0.35;
+    group.add(sawBlade, sawGrip);
+    // Tablón en proceso con escuadra
+    const workBoard = new THREE.Mesh(new THREE.BoxGeometry(18, 1.8, 8), clothCreamMat);
+    workBoard.position.set(-4, 23.4, 4);
+    const mallet = new THREE.Mesh(new THREE.BoxGeometry(3.8, 3.8, 6), trimMat);
+    mallet.position.set(-10, 25.5, -5);
+    group.add(workBoard, mallet);
+  } else if (structure.kind === 'recycler') {
+    // Reciclador: tolva trituradora, engranajes de hierro, manivela, conducto fundido y crisol
+    const base = new THREE.Mesh(new THREE.BoxGeometry(38, 12, 28), darkStoneMat);
+    base.position.y = 6;
+    base.castShadow = true;
+    group.add(base);
+    const hopper = new THREE.Mesh(new THREE.CylinderGeometry(13, 8, 16, 4), ironMat);
+    hopper.rotation.y = Math.PI / 4;
+    hopper.position.set(-5, 20, -2);
+    hopper.castShadow = true;
+    group.add(hopper);
+    // Engranajes laterales
+    const gearMat = structure.tier === 3 ? goldMat : ironMat;
+    const gear1 = new THREE.Mesh(new THREE.TorusGeometry(6.5, 1.6, 6, 12), gearMat);
+    gear1.position.set(9, 17, 13);
+    const gear2 = new THREE.Mesh(new THREE.TorusGeometry(4.5, 1.2, 6, 10), ironMat);
+    gear2.position.set(16, 22, 13);
+    group.add(gear1, gear2);
+    // Manivela
+    const crank = new THREE.Mesh(new THREE.BoxGeometry(2, 11, 2), trimMat);
+    crank.position.set(9, 22, 15.5);
+    group.add(crank);
+    // Conducto y crisol luminoso de salida
+    const chute = new THREE.Mesh(new THREE.BoxGeometry(10, 5, 10), ironMat);
+    chute.position.set(12, 10, 2);
+    const crucible = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 4.5, 9, 8), darkStoneMat);
+    crucible.position.set(16, 5.5, 2);
+    const moltenMat = getCachedMat('recycler_molten', '#f59e0b', 0.2, 0.2, '#ea580c', 1.6);
+    const molten = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 1.2, 8), moltenMat);
+    molten.position.set(16, 9.8, 2);
+    flameMesh = molten;
+    group.add(chute, crucible, molten);
+  } else if (structure.kind === 'repair_bench') {
+    // Mesa de Compostura/Reparación: mesa de madera, piedra de afilar, soporte con pechera, mini yunque y martillo
+    const top = new THREE.Mesh(new THREE.BoxGeometry(40, 4.5, 24), mainMat);
+    top.position.y = 19;
+    top.castShadow = true;
+    top.receiveShadow = true;
+    group.add(top);
+    for (const lx of [-16, 16]) {
+      for (const lz of [-9, 9]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(4.2, 19, 4.2), trimMat);
+        leg.position.set(lx, 9.5, lz);
+        leg.castShadow = true;
+        group.add(leg);
+      }
+    }
+    // Soporte de armadura con peto de acero
+    const standPost = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 22, 6), trimMat);
+    standPost.position.set(-10, 31, -4);
+    const cuirass = new THREE.Mesh(new THREE.BoxGeometry(12, 12, 6.5), structure.tier === 3 ? goldMat : ironMat);
+    cuirass.position.set(-10, 33, -4);
+    cuirass.castShadow = true;
+    group.add(standPost, cuirass);
+    // Piedra de afilar giratoria
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 3.2, 14), stoneMat);
+    wheel.rotation.x = Math.PI / 2;
+    wheel.position.set(11, 26, -3);
+    wheel.castShadow = true;
+    group.add(wheel);
+    // Mini yunque y martillo
+    const miniAnvil = new THREE.Mesh(new THREE.BoxGeometry(9, 5, 5.5), ironMat);
+    miniAnvil.position.set(4, 23.5, 5);
+    const hammerHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1, 10, 6), trimMat);
+    hammerHandle.rotation.z = Math.PI / 2;
+    hammerHandle.position.set(-5, 22.5, 6);
+    const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.4, 5), ironMat);
+    hammerHead.position.set(-10, 22.8, 6);
+    group.add(miniAnvil, hammerHandle, hammerHead);
   } else if (structure.kind === 'storage_chest') {
     const chestBody = new THREE.Mesh(new THREE.BoxGeometry(30, 18, 22), mainMat);
     chestBody.position.y = 9;

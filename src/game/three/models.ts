@@ -35,6 +35,8 @@ function makeShadowDisc(mats: MaterialLibrary, radius: number, opacity = 0.52): 
   return disc;
 }
 
+import type { ArmorPieceItem, ArmorSlot } from '../equipmentData';
+
 export interface HeroRig {
   root: THREE.Group;
   bodyGroup: THREE.Group;
@@ -50,6 +52,7 @@ export interface HeroRig {
   whirlwindRing: THREE.Mesh;
   updateAppearance: (app: CharacterAppearance, cls: PlayerClass) => void;
   updateArmor: (armor: ArmorItem | null) => void;
+  updateArmorSet?: (pieces: Partial<Record<ArmorSlot, ArmorPieceItem>>) => void;
   updateWeapon: (
     tool: 'sword' | 'axe' | 'pickaxe' | 'fishing_rod',
     sword: SwordItem,

@@ -205,6 +205,35 @@ export function buildAngularToolMesh(
     blade.castShadow = true;
     g.add(blade);
 
+    const lowerName = `${sword.id} ${sword.name}`.toLowerCase();
+    const isHammer = lowerName.includes('martillo') || lowerName.includes('lava');
+    const isSpear = lowerName.includes('lanza') || lowerName.includes('criogénica') || lowerName.includes('ice');
+    const isScytheAxe = lowerName.includes('segadora') || lowerName.includes('hacha');
+
+    if (isHammer) {
+      const hBlock = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.24, 0.24), bladeMat);
+      hBlock.position.set(0, 0.88, 0);
+      hBlock.castShadow = true;
+      const capL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.28), guardMat);
+      capL.position.set(-0.22, 0.88, 0);
+      const capR = capL.clone();
+      capR.position.x = 0.22;
+      g.add(hBlock, capL, capR);
+      blade.scale.set(0.32, 0.82, 0.8);
+    } else if (isSpear) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.032, 1.05, 6), woodMat);
+      pole.position.set(0, 0.48, 0);
+      g.add(pole);
+      blade.scale.set(0.62, 0.55, 0.72);
+      blade.position.set(0, 0.86, -0.01);
+    } else if (isScytheAxe) {
+      const crescent = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 6, 12, Math.PI * 0.9), bladeMat);
+      crescent.position.set(0.14, 0.82, 0);
+      crescent.rotation.z = -Math.PI * 0.42;
+      crescent.castShadow = true;
+      g.add(crescent);
+    }
+
     if (sword.tier >= 5 || sword.isLegendary) {
       const gem = new THREE.Mesh(
         new THREE.OctahedronGeometry(sword.isLegendary ? 0.08 : 0.055, 0),
@@ -213,12 +242,12 @@ export function buildAngularToolMesh(
       gem.position.set(0, 0.16, 0.052);
       g.add(gem);
     }
-    if (sword.isLegendary) {
+    if (sword.isLegendary || sword.tier >= 14) {
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.19, 0.016, 5, 16),
-        new THREE.MeshBasicMaterial({ color: sword.glowColor || sword.bladeColor, transparent: true, opacity: 0.78 })
+        new THREE.TorusGeometry(0.21, 0.018, 5, 18),
+        new THREE.MeshBasicMaterial({ color: sword.glowColor || sword.bladeColor, transparent: true, opacity: 0.82 })
       );
-      halo.position.set(0, 0.62, 0);
+      halo.position.set(0, 0.66, 0);
       halo.rotation.x = Math.PI / 2;
       g.add(halo);
     }

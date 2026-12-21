@@ -23,6 +23,7 @@ import {
   getToolDurability,
   getWeaponDurability,
 } from './progression';
+import { calculateFullArmorSetBonuses } from './equipmentData';
 
 // Extended Swords Database: 10 Core Tiers + 4 Legendary Elemental Weapons (+ 1 Secret Imagination Blade = 15!)
 export const SWORDS_DATABASE: SwordItem[] = [
@@ -741,10 +742,11 @@ export function getAscensionTier(level: number): AscensionTier {
   return ASCENSION_TIERS[0];
 }
 
-// Smooth Gacha RPG Level & XP Formula (Lv. 1 -> 100+ genuinely achievable!)
+// Balanced Zan Dur RPG Level & XP Formula (Lv. 1 -> 100+ steady rewarding curve)
 export function getXpThreshold(level: number): number {
   const safeLv = Math.max(1, level);
-  return Math.floor(60 + safeLv * 32 + Math.pow(safeLv, 1.48) * 6);
+  if (safeLv === 1) return 65;
+  return Math.floor(65 + safeLv * 38 + Math.pow(safeLv, 1.56) * 7);
 }
 
 export function canLevelUp(currentXp: number, currentLevel: number): boolean {
@@ -824,8 +826,9 @@ export function calculatePlayerDamage(
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
   const compBonus = getCompanionBonuses(stats);
   const fuerzaBonus = stats.fuerza * 4;
+  const armorSetBonus = calculateFullArmorSetBonuses(stats);
   const durabilityMult = getDurabilityMultiplier(getWeaponDurability(stats, sword.id));
-  let baseDmg = sword.damage * upgradeBonus.damageMult * durabilityMult + fuerzaBonus;
+  let baseDmg = sword.damage * upgradeBonus.damageMult * durabilityMult + fuerzaBonus + armorSetBonus.bonusAtk;
 
   if (art?.bonusDamagePct) {
     baseDmg *= 1 + art.bonusDamagePct;
@@ -842,7 +845,7 @@ export function calculatePlayerDamage(
 
   const totalCritChance = Math.min(
     0.85,
-    sword.critChance + upgradeBonus.bonusCrit + stats.agilidad * 0.015 + (art?.bonusCrit ?? 0) + compBonus.critPct
+    sword.critChance + upgradeBonus.bonusCrit + armorSetBonus.critBonus + stats.agilidad * 0.015 + (art?.bonusCrit ?? 0) + compBonus.critPct
   );
   const isCrit = Math.random() < totalCritChance;
 
@@ -875,14 +878,16 @@ export function calculateMiningPower(stats: PlayerStats): number {
   return Math.round((pick.miningPower * durabilityMult + stats.fuerza * 2.5) * classProf.miningMod);
 }
 
-// Total defense reduction from armor + armor upgrade (+Nv) + artifact
+// Total defense reduction from 5-piece armor set (with +12% harmony) + legacy armor + armor upgrade (+Nv) + artifact
 export function calculateDefenseReduction(stats: PlayerStats): number {
+  const armorSetBonus = calculateFullArmorSetBonuses(stats);
   const armor = stats.equippedArmorId ? ARMORS_DATABASE.find(a => a.id === stats.equippedArmorId) : null;
   const armorUpgradeLv = armor ? (stats.armorUpgrades?.[armor.id] || 0) : 0;
   const armorUpgradeBonus = calculateArmorUpgradeBonus(armorUpgradeLv);
   const armorDurMult = armor ? getDurabilityMultiplier(getArmorDurability(stats, armor.id)) : 1;
+  const legacyDef = armorSetBonus.equippedCount > 0 ? 0 : (armor?.defense ?? 0) * armorDurMult;
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
-  return Math.min(0.75, ((armor?.defense ?? 0) + armorUpgradeBonus.bonusDefense) * armorDurMult + (art?.damageReduction ?? 0));
+  return Math.min(0.82, armorSetBonus.defense + legacyDef + armorUpgradeBonus.bonusDefense * armorDurMult + (art?.damageReduction ?? 0));
 }
 
 export interface ExtendedForgeCost {

@@ -70,11 +70,11 @@ export function createInitialStats(): PlayerStats {
     fuerza: 0,
     vida: 0,
     agilidad: 0,
-    wood: 20,
-    stone: 15,
-    iron: 5,
+    wood: 18,
+    stone: 12,
+    iron: 2,
     goldOre: 0,
-    gold: 50,
+    gold: 35,
     gems: {
       ruby: 0,
       sapphire: 0,
@@ -193,7 +193,12 @@ export function createInitialStats(): PlayerStats {
     weaponDurability: { sword_wood: MAX_DURABILITY },
     armorDurability: {},
     toolDurability: { axe: MAX_DURABILITY, pickaxe: MAX_DURABILITY, fishing_rod: MAX_DURABILITY },
-    unlockedSkills: { ...DEFAULT_UNLOCKED_SKILLS }
+    unlockedSkills: { ...DEFAULT_UNLOCKED_SKILLS },
+    equippedArmorSet: {},
+    unlockedArmorPieces: [],
+    armorPieceDurability: {},
+    planks: 4,
+    scrap: 2
   };
 }
 

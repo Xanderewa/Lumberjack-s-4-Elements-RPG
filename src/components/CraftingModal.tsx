@@ -52,8 +52,35 @@ import {
   getToolRarity,
   getWeaponDurability,
 } from '../game/progression';
+import {
+  ARMOR_PIECES_DATABASE,
+  ARMOR_SLOT_META,
+  ArmorSlot,
+  CARPENTRY_RECIPES,
+  CarpentryRecipe,
+  POTIONS_DATABASE,
+  PotionRecipe,
+  RECYCLING_RECIPES,
+  REPAIR_BENCH_DISCOUNT,
+  RecyclingRecipe,
+  canAffordArmorPieceCost,
+  getArmorPieceDurability,
+  getWeaponSilhouette,
+} from '../game/equipmentData';
+import { ItemArtIcon, ArtKind } from './ItemArtIcon';
 
-type ForgeTab = 'swords' | 'gear' | 'tools' | 'upgrade' | 'alchemy' | 'furnace' | 'recipes' | 'storage';
+type ForgeTab =
+  | 'swords'
+  | 'gear'
+  | 'tools'
+  | 'upgrade'
+  | 'alchemy'
+  | 'furnace'
+  | 'carpentry'
+  | 'recycler'
+  | 'repair'
+  | 'recipes'
+  | 'storage';
 
 interface CraftingModalProps {
   isOpen: boolean;
@@ -65,8 +92,13 @@ interface CraftingModalProps {
   onUpgradePickaxe: (nextTier: PickaxeTier) => void;
   onUpgradeFishingRod: (nextTier: FishingRodTier) => void;
   onCraftArmor: (armor: ArmorItem) => void;
+  onCraftArmorPiece?: (pieceId: string) => void;
+  onEquipArmorPiece?: (pieceId: string) => void;
   onCraftArtifact: (artifact: ArtifactItem) => void;
   onCraftPotion: (type: 'hp' | 'mp' | 'shield') => void;
+  onCraftPotionRecipe?: (recipe: PotionRecipe) => void;
+  onCraftCarpentryRecipe?: (recipe: CarpentryRecipe) => void;
+  onRecycleRecipe?: (recipe: RecyclingRecipe) => void;
   onUpgradeGear: (kind: 'weapon' | 'armor', id: string) => void;
   onRepairGear?: (category: 'weapon' | 'armor' | 'tool', id: string, rarity: ItemRarity) => void;
   onCraftEssentialRecipe?: (recipe: EssentialRecipe) => void;
@@ -83,6 +115,10 @@ interface ForgeCardEntry {
   id: string;
   name: string;
   icon: string;
+  artKind?: ArtKind;
+  flaskShape?: PotionRecipe['flaskShape'];
+  liquidColor?: string;
+  glowColor?: string;
   rarity: ItemRarity;
   primaryStat: string;
   secondaryStat?: string;
@@ -91,7 +127,7 @@ interface ForgeCardEntry {
   owned?: boolean;
   equipped?: boolean;
   lockedText?: string;
-  cost?: ExtendedForgeCost;
+  cost?: ExtendedForgeCost & { planks?: number; scrap?: number; coal?: number; fish?: number };
   canAction: boolean;
   actionLabel: string;
   repairCategory?: 'weapon' | 'armor' | 'tool';
@@ -106,6 +142,9 @@ const LEFT_TABS: Array<{ id: ForgeTab; label: string; icon: string }> = [
   { id: 'upgrade', label: 'Mejorar (+Nv)', icon: '🔨' },
   { id: 'alchemy', label: 'Alquimia', icon: '🧪' },
   { id: 'furnace', label: 'Fundición', icon: '🔥' },
+  { id: 'carpentry', label: 'Carpintería', icon: '🪚' },
+  { id: 'recycler', label: 'Reciclador', icon: '⚙️' },
+  { id: 'repair', label: 'Compostura', icon: '🛠️' },
 ];
 
 export const CraftingModal: React.FC<CraftingModalProps> = ({
@@ -118,8 +157,13 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   onUpgradePickaxe,
   onUpgradeFishingRod,
   onCraftArmor,
+  onCraftArmorPiece,
+  onEquipArmorPiece,
   onCraftArtifact,
   onCraftPotion,
+  onCraftPotionRecipe,
+  onCraftCarpentryRecipe,
+  onRecycleRecipe,
   onUpgradeGear,
   onRepairGear,
   onCraftEssentialRecipe,
@@ -161,6 +205,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   const coalCount = stats.coal ?? 0;
   const ironOreCount = stats.ironOre ?? 0;
   const hasFurnace = hasBaseStation(stats.baseStructures, 'furnace');
+  const hasRepairBench = hasBaseStation(stats.baseStructures, 'repair_bench');
   const furnaceQueue = stats.furnaceQueue || [];
   const readySmeltCount = furnaceQueue.filter((j) => nowTick >= j.endsAt).length;
   const storageChest = stats.storageChest || [];
@@ -178,6 +223,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           id: sword.id,
           name: sword.name,
           icon: sword.isLegendary ? '🗡️' : '⚔️',
+          artKind: getWeaponSilhouette(sword),
           rarity,
           primaryStat: `+${sword.damage} ATQ`,
           secondaryStat: `Crít. ${Math.round(sword.critChance * 100)}%${sword.passiveDesc ? ` · ${sword.element?.toUpperCase() || 'Especial'}` : ''}`,
@@ -198,7 +244,35 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
     }
 
     if (tab === 'gear') {
-      const armorCards: ForgeCardEntry[] = ARMORS_DATABASE.map((armor) => {
+      const pieceCards: ForgeCardEntry[] = ARMOR_PIECES_DATABASE.map((piece) => {
+        const owned = (stats.unlockedArmorPieces || []).includes(piece.id);
+        const equipped = stats.equippedArmorSet?.[piece.slot] === piece.id;
+        const dur = getArmorPieceDurability(stats, piece.id);
+        const affordable = canAffordArmorPieceCost(stats, piece.craftCost);
+        const slotMeta = ARMOR_SLOT_META[piece.slot];
+        return {
+          id: piece.id,
+          name: `${piece.name}`,
+          icon: slotMeta.icon,
+          artKind: piece.slot,
+          rarity: piece.rarity,
+          primaryStat: `-${Math.round(piece.defense * 100)}% DEF · +${piece.bonusHp} HP${piece.bonusAtk > 0 ? ` · +${piece.bonusAtk} ATQ` : ''}`,
+          secondaryStat: `${slotMeta.label} · Conjunto ${piece.setName}`,
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned,
+          equipped,
+          cost: piece.craftCost,
+          canAction: owned || affordable,
+          actionLabel: equipped ? 'EQUIPADA' : owned ? 'EQUIPAR [E]' : 'FORJAR [E]',
+          onAction: () => {
+            if (owned) onEquipArmorPiece?.(piece.id);
+            else onCraftArmorPiece?.(piece.id);
+          },
+        };
+      });
+
+      const legacyArmorCards: ForgeCardEntry[] = ARMORS_DATABASE.map((armor) => {
         const owned = stats.unlockedArmors.includes(armor.id);
         const equipped = stats.equippedArmorId === armor.id;
         const rarity = getArmorRarity(armor);
@@ -208,6 +282,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           id: armor.id,
           name: armor.name,
           icon: armor.icon,
+          artKind: 'chest',
           rarity,
           primaryStat: `-${Math.round(armor.defense * 100)}% DEF · +${armor.bonusHp} HP`,
           secondaryStat: armor.description,
@@ -245,7 +320,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           };
         });
 
-      return [...armorCards, ...artCards];
+      return [...pieceCards, ...legacyArmorCards, ...artCards];
     }
 
     if (tab === 'tools') {
@@ -259,6 +334,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         id: 'tool_axe',
         name: nextAxe ? `${nextAxe.name} (Sig.)` : curAxe.name,
         icon: '🪓',
+        artKind: 'axe',
         rarity: getToolRarity(nextAxe ? nextAxe.id : curAxe.id),
         primaryStat: `Tala ${nextAxe ? nextAxe.damage : curAxe.damage}`,
         secondaryStat: nextAxe ? `Actual: ${curAxe.name}` : 'Nivel máximo alcanzado',
@@ -279,6 +355,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         id: 'tool_pick',
         name: nextPick ? `${nextPick.name} (Sig.)` : curPick.name,
         icon: '⛏️',
+        artKind: 'pickaxe',
         rarity: getToolRarity(nextPick ? nextPick.id : curPick.id),
         primaryStat: `Minería ${nextPick ? nextPick.miningPower : curPick.miningPower}`,
         secondaryStat: nextPick ? `Actual: ${curPick.name}` : 'Nivel máximo alcanzado',
@@ -300,6 +377,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         id: 'tool_rod',
         name: nextRod ? `${nextRod.name}` : curRod.name,
         icon: '🎣',
+        artKind: 'fishing_rod',
         rarity: getToolRarity(nextRod ? nextRod.id : curRod.id),
         primaryStat: `+${nextRod ? nextRod.fishBonus : curRod.fishBonus} Peces`,
         secondaryStat: nextRod ? nextRod.description : 'Nivel máximo alcanzado',
@@ -374,48 +452,141 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
     }
 
     if (tab === 'alchemy') {
-      return [
-        {
-          id: 'pot_hp',
-          name: 'Elixir Vital de Zan Dur',
+      return POTIONS_DATABASE.map((pot) => {
+        const affordable =
+          canAffordForgeCost(stats, pot.craftCost) &&
+          (stats.fish || 0) >= (pot.craftCost.fish || 0);
+        return {
+          id: pot.id,
+          name: pot.name,
           icon: '🧪',
-          rarity: 'comun',
-          primaryStat: '+45 HP instantáneo',
-          secondaryStat: 'Destilado curativo de campaña.',
-          cost: { gold: 25, wood: 5 },
-          canAction: canAffordForgeCost(stats, { gold: 25, wood: 5 }),
+          artKind: 'potion',
+          flaskShape: pot.flaskShape,
+          liquidColor: pot.liquidColor,
+          glowColor: pot.glowColor,
+          rarity: pot.rarity,
+          primaryStat: pot.description,
+          secondaryStat: `Alquimia · ${RARITY_META[pot.rarity].label}`,
+          cost: pot.craftCost,
+          canAction: affordable,
           actionLabel: 'DESTILAR [E]',
-          onAction: () => onCraftPotion('hp'),
-        },
-        {
-          id: 'pot_mp',
-          name: 'Esencia Arcana Líquida',
-          icon: '🔮',
+          onAction: () => {
+            if (onCraftPotionRecipe) onCraftPotionRecipe(pot);
+            else onCraftPotion(pot.healHp ? 'hp' : pot.restoreMp ? 'mp' : 'shield');
+          },
+        };
+      });
+    }
+
+    if (tab === 'carpentry') {
+      return CARPENTRY_RECIPES.map((rec) => {
+        const affordable =
+          stats.wood >= (rec.cost.wood || 0) &&
+          stats.stone >= (rec.cost.stone || 0) &&
+          stats.iron >= (rec.cost.iron || 0) &&
+          (stats.planks || 0) >= (rec.cost.planks || 0) &&
+          (stats.coal || 0) >= (rec.cost.coal || 0) &&
+          stats.gold >= (rec.cost.gold || 0);
+        return {
+          id: rec.id,
+          name: rec.name,
+          icon: rec.icon,
+          artKind: 'carpentry_bench',
+          rarity: rec.output.shieldGain ? 'epico' : rec.output.planks && rec.output.planks >= 8 ? 'raro' : 'comun',
+          primaryStat: rec.description,
+          secondaryStat: `Tablones: ${stats.planks || 0} · Carbón: ${stats.coal || 0}`,
+          cost: rec.cost,
+          canAction: affordable,
+          actionLabel: 'FABRICAR [E]',
+          onAction: () => onCraftCarpentryRecipe?.(rec),
+        };
+      });
+    }
+
+    if (tab === 'recycler') {
+      return RECYCLING_RECIPES.map((rec) => {
+        const affordable =
+          stats.wood >= (rec.cost.wood || 0) &&
+          stats.stone >= (rec.cost.stone || 0) &&
+          (stats.scrap || 0) >= (rec.cost.scrap || 0) &&
+          (stats.coal || 0) >= (rec.cost.coal || 0) &&
+          stats.iron >= (rec.cost.iron || 0) &&
+          (stats.goldOre || 0) >= (rec.cost.goldOre || 0) &&
+          (stats.fish || 0) >= (rec.cost.fish || 0);
+        return {
+          id: rec.id,
+          name: rec.name,
+          icon: rec.icon,
+          artKind: 'recycler',
+          rarity: rec.output.diamonds ? 'legendario' : rec.output.essence ? 'epico' : rec.output.iron ? 'raro' : 'comun',
+          primaryStat: rec.description,
+          secondaryStat: `Chatarra: ${stats.scrap || 0} · Carbón: ${stats.coal || 0}`,
+          cost: rec.cost,
+          canAction: affordable,
+          actionLabel: 'RECICLAR [E]',
+          onAction: () => onRecycleRecipe?.(rec),
+        };
+      });
+    }
+
+    if (tab === 'repair') {
+      const discountMult = hasRepairBench ? 1 - REPAIR_BENCH_DISCOUNT : 1;
+      const entries: ForgeCardEntry[] = [];
+      for (const id of stats.unlockedWeapons) {
+        const sw = SWORDS_DATABASE.find((s) => s.id === id);
+        if (!sw) continue;
+        const rar = getSwordRarity(sw);
+        const dur = getWeaponDurability(stats, id);
+        const rawCost = getRepairCost(dur, rar);
+        const cost = {
+          gold: Math.ceil(rawCost.gold * discountMult),
+          ...(rawCost.iron ? { iron: Math.max(1, Math.ceil(rawCost.iron * discountMult)) } : {}),
+          ...(rawCost.wood ? { wood: Math.max(1, Math.ceil(rawCost.wood * discountMult)) } : {}),
+        };
+        entries.push({
+          id: `rep_w_${id}`,
+          name: sw.name,
+          icon: '⚔️',
+          artKind: getWeaponSilhouette(sw),
+          rarity: rar,
+          primaryStat: hasRepairBench ? 'Mesa Compostura: -40% coste' : 'Reparación estándar en Forja',
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned: true,
+          cost: dur < MAX_DURABILITY ? cost : undefined,
+          canAction: dur < MAX_DURABILITY && canAffordRepair(stats, cost),
+          actionLabel: dur >= MAX_DURABILITY ? 'AL 100%' : 'REPARAR [E]',
+          onAction: () => onRepairGear?.('weapon', id, rar),
+        });
+      }
+      for (const tool of ['axe', 'pickaxe', 'fishing_rod'] as ToolKey[]) {
+        const dur = getToolDurability(stats, tool);
+        const rawCost = getRepairCost(dur, 'raro');
+        const cost = {
+          gold: Math.ceil(rawCost.gold * discountMult),
+          ...(rawCost.iron ? { iron: Math.max(1, Math.ceil(rawCost.iron * discountMult)) } : {}),
+        };
+        entries.push({
+          id: `rep_t_${tool}`,
+          name: tool === 'axe' ? 'Hacha' : tool === 'pickaxe' ? 'Pico' : 'Caña de Pescar',
+          icon: tool === 'axe' ? '🪓' : tool === 'pickaxe' ? '⛏️' : '🎣',
+          artKind: tool,
           rarity: 'raro',
-          primaryStat: '+35 MP instantáneo',
-          secondaryStat: 'Recarga el maná para habilidades elementales.',
-          cost: { gold: 30, essence: 1 },
-          canAction: canAffordForgeCost(stats, { gold: 30, essence: 1 }),
-          actionLabel: 'DESTILAR [E]',
-          onAction: () => onCraftPotion('mp'),
-        },
-        {
-          id: 'pot_shield',
-          name: 'Bálsamo de Bastión',
-          icon: '🛡️',
-          rarity: 'epico',
-          primaryStat: '+60 Escudo',
-          secondaryStat: 'Protección rúnica temporal en asedios.',
-          cost: { gold: 45, stone: 10, essence: 1 },
-          canAction: canAffordForgeCost(stats, { gold: 45, stone: 10, essence: 1 }),
-          actionLabel: 'DESTILAR [E]',
-          onAction: () => onCraftPotion('shield'),
-        },
-      ];
+          primaryStat: hasRepairBench ? 'Mesa Compostura: -40% coste' : 'Reparación estándar',
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned: true,
+          cost: dur < MAX_DURABILITY ? cost : undefined,
+          canAction: dur < MAX_DURABILITY && canAffordRepair(stats, cost),
+          actionLabel: dur >= MAX_DURABILITY ? 'AL 100%' : 'REPARAR [E]',
+          onAction: () => onRepairGear?.('tool', tool, 'raro'),
+        });
+      }
+      return entries;
     }
 
     return [];
-  }, [tab, stats, onCraftSword, onCraftArmor, onCraftArtifact, onUpgradeAxe, onUpgradePickaxe, onUpgradeFishingRod, onUpgradeGear, onCraftPotion]);
+  }, [tab, stats, hasRepairBench, onCraftSword, onCraftArmor, onCraftArmorPiece, onEquipArmorPiece, onCraftArtifact, onUpgradeAxe, onUpgradePickaxe, onUpgradeFishingRod, onUpgradeGear, onCraftPotion, onCraftPotionRecipe, onCraftCarpentryRecipe, onRecycleRecipe, onRepairGear]);
 
   const filteredCards = useMemo(
     () => cards.filter((c) => rarityFilter === 'all' || c.rarity === rarityFilter),
@@ -445,7 +616,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
 
   if (!isOpen) return null;
 
-  const renderCompactCost = (cost?: ExtendedForgeCost) => {
+  const renderCompactCost = (cost?: ExtendedForgeCost & { planks?: number; scrap?: number; coal?: number; fish?: number }) => {
     if (!cost) return <span className="text-[10px] text-stone-400">Sin costo adicional</span>;
     const dropMeta = cost.bossDrop ? BOSS_DROP_META[cost.bossDrop.key] : null;
     const ownedDrop = cost.bossDrop ? bossDrops[cost.bossDrop.key] || 0 : 0;
@@ -453,6 +624,10 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
       <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
         {cost.iron ? <span className={stats.iron >= cost.iron ? 'text-slate-200' : 'text-red-400'}>🔩×{cost.iron}</span> : null}
         {cost.wood ? <span className={stats.wood >= cost.wood ? 'text-amber-300' : 'text-red-400'}>🪵×{cost.wood}</span> : null}
+        {cost.planks ? <span className={(stats.planks || 0) >= cost.planks ? 'text-amber-200' : 'text-red-400'}>📐×{cost.planks}</span> : null}
+        {cost.scrap ? <span className={(stats.scrap || 0) >= cost.scrap ? 'text-stone-300' : 'text-red-400'}>⚙️×{cost.scrap}</span> : null}
+        {cost.coal ? <span className={(stats.coal || 0) >= cost.coal ? 'text-neutral-300' : 'text-red-400'}>⚫×{cost.coal}</span> : null}
+        {cost.fish ? <span className={(stats.fish || 0) >= cost.fish ? 'text-cyan-300' : 'text-red-400'}>🐟×{cost.fish}</span> : null}
         {cost.stone ? <span className={stats.stone >= cost.stone ? 'text-stone-300' : 'text-red-400'}>🪨×{cost.stone}</span> : null}
         {cost.gold ? <span className={stats.gold >= cost.gold ? 'text-yellow-300' : 'text-red-400'}>🪙×{cost.gold}</span> : null}
         {cost.gems ? <span className={totalGems >= cost.gems ? 'text-pink-300' : 'text-red-400'}>💎×{cost.gems}</span> : null}
@@ -659,7 +834,18 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                             className="w-12 h-12 rounded border flex items-center justify-center text-2xl shrink-0 bg-stone-950/90"
                             style={{ borderColor: meta.borderColor }}
                           >
-                            {card.icon}
+                            {card.artKind ? (
+                              <ItemArtIcon
+                                kind={card.artKind}
+                                rarity={card.rarity}
+                                size={40}
+                                flaskShape={card.flaskShape}
+                                liquidColor={card.liquidColor}
+                                glowColor={card.glowColor}
+                              />
+                            ) : (
+                              card.icon
+                            )}
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center justify-between gap-1">
@@ -707,7 +893,18 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                         className="w-11 h-11 rounded border flex items-center justify-center text-2xl bg-stone-950 shrink-0"
                         style={{ borderColor: RARITY_META[selectedCard.rarity].borderColor }}
                       >
-                        {selectedCard.icon}
+                        {selectedCard.artKind ? (
+                          <ItemArtIcon
+                            kind={selectedCard.artKind}
+                            rarity={selectedCard.rarity}
+                            size={38}
+                            flaskShape={selectedCard.flaskShape}
+                            liquidColor={selectedCard.liquidColor}
+                            glowColor={selectedCard.glowColor}
+                          />
+                        ) : (
+                          selectedCard.icon
+                        )}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">

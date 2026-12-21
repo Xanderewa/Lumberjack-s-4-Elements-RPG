@@ -11,6 +11,15 @@ import {
   canUpgradeSkill,
   getSkillLevel,
 } from '../game/progression';
+import {
+  ARMOR_SLOTS,
+  ARMOR_SLOT_META,
+  ArmorSlot,
+  calculateFullArmorSetBonuses,
+  getArmorPieceDurability,
+  getEquippedArmorPieces,
+} from '../game/equipmentData';
+import { ItemArtIcon } from './ItemArtIcon';
 
 interface CharacterModalProps {
   isOpen: boolean;
@@ -21,6 +30,7 @@ interface CharacterModalProps {
   onSwitchClass?: (newClass: PlayerClass) => void;
   onUnlockSkill?: (skillId: SkillId) => void;
   onUpgradeSkill?: (skillId: SkillId) => void;
+  onUnequipArmorPiece?: (slot: ArmorSlot) => void;
 }
 
 export const CharacterModal: React.FC<CharacterModalProps> = ({
@@ -32,6 +42,7 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   onSwitchClass,
   onUnlockSkill,
   onUpgradeSkill,
+  onUnequipArmorPiece,
 }) => {
   const [tab, setTab] = useState<'stats' | 'skills' | 'classes' | 'appearance'>('stats');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
@@ -192,6 +203,79 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              {/* 5-Piece Visible Armor Set Readout */}
+              {(() => {
+                const equipped = getEquippedArmorPieces(stats);
+                const bonus = calculateFullArmorSetBonuses(stats);
+                return (
+                  <div className="bg-neutral-950/80 border border-amber-700/50 rounded-2xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div>
+                        <h4 className="text-xs font-black uppercase tracking-wider text-amber-300">
+                          Armadura Equipada ({bonus.equippedCount}/5)
+                        </h4>
+                        <p className="text-[10px] text-neutral-400">
+                          DEF -{Math.round(bonus.defense * 100)}% · +{bonus.bonusHp} HP · +{bonus.bonusAtk} ATQ
+                          {bonus.fullSetName ? ` · +12% Armonía (${bonus.fullSetName})` : ''}
+                        </p>
+                      </div>
+                      {bonus.fullSetRarity && (
+                        <span
+                          className="text-[9px] font-black uppercase px-2 py-0.5 rounded border"
+                          style={{
+                            borderColor: RARITY_META[bonus.fullSetRarity].borderColor,
+                            color: RARITY_META[bonus.fullSetRarity].textColor,
+                            backgroundColor: RARITY_META[bonus.fullSetRarity].bgColor,
+                          }}
+                        >
+                          Conjunto Completo
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {ARMOR_SLOTS.map((slot) => {
+                        const piece = equipped[slot];
+                        const meta = ARMOR_SLOT_META[slot];
+                        const rar = piece ? RARITY_META[piece.rarity] : null;
+                        const dur = piece ? getArmorPieceDurability(stats, piece.id) : 0;
+                        return (
+                          <div
+                            key={slot}
+                            className="rounded-xl border p-1.5 flex flex-col items-center text-center gap-1 bg-neutral-900/90"
+                            style={{ borderColor: rar ? rar.borderColor : '#27272a' }}
+                          >
+                            <ItemArtIcon
+                              kind={slot}
+                              rarity={piece ? piece.rarity : 'comun'}
+                              size={30}
+                              className={piece ? 'opacity-100' : 'opacity-30 grayscale'}
+                            />
+                            <span className="text-[9px] font-bold text-neutral-200 truncate w-full">
+                              {meta.shortLabel}
+                            </span>
+                            {piece ? (
+                              <>
+                                <span className="text-[8px] font-mono text-emerald-300">{Math.round(dur)}/100</span>
+                                {onUnequipArmorPiece && (
+                                  <button
+                                    onClick={() => onUnequipArmorPiece(slot)}
+                                    className="text-[8px] px-1.5 py-0.5 rounded bg-neutral-800 hover:bg-red-900 text-neutral-300 cursor-pointer"
+                                  >
+                                    Quitar
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[8px] text-neutral-500">Vacío</span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
