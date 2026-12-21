@@ -76,6 +76,8 @@ interface HUDProps {
   onInteractNearby?: () => void;
   quickHealCount?: number;
   onQuickHeal?: () => void;
+  backpackUsed?: number;
+  backpackCap?: number;
   waypoint?: WaypointTarget | null;
   playerPos: { x: number; y: number };
   playerFacing?: number;
@@ -124,6 +126,8 @@ export const HUD: React.FC<HUDProps> = ({
   onToggleMusic,
   quickHealCount = 0,
   onQuickHeal,
+  backpackUsed,
+  backpackCap,
   onClearWaypoint,
   onTrackEventWaypoint,
   onEnterInfernalLands,
@@ -317,116 +321,159 @@ export const HUD: React.FC<HUDProps> = ({
             )}
           </div>
 
-          {/* TOP-CENTER: Realm / Infernal Chunks Status + Guided Mission + Boss Bar */}
+          {/* TOP-CENTER: Always-visible Boss HP Bar + Desktop Realm / Guided Mission */}
           {!(isBuildMode && currentDungeon === 'survival_base') ? (
-          <div className="hidden lg:flex flex-col items-center gap-1 pointer-events-auto flex-1 min-w-0 overflow-hidden px-1">
-            <div className="flex items-center gap-1.5 bg-neutral-950/90 border border-neutral-800 rounded-xl px-2.5 py-1 shadow-xl text-[10px] lg:text-[11px] max-w-full overflow-hidden whitespace-nowrap">
-              <span className="shrink-0">{dungeonInfo.icon}</span>
-              <span className={`font-bold truncate ${dungeonInfo.color}`}>{dungeonInfo.name}</span>
-              <span className="hidden lg:inline text-neutral-700">|</span>
-              <span className="hidden lg:inline font-bold shrink-0" style={{ color: diffProfile.color }}>{diffProfile.badge}</span>
-              {currentDungeon === 'overworld' && (
-                <>
-                  <span className="hidden lg:inline text-neutral-700">|</span>
-                  <span className={`hidden lg:inline font-semibold shrink-0 ${dayInfo.color}`}>
-                    {dayInfo.icon} {dayInfo.name}
-                  </span>
-                </>
-              )}
-              {currentDungeon === 'infernal_lands' && infernalStatus && (
-                <>
-                  <span className="text-neutral-700">|</span>
-                  <span className="font-semibold truncate" style={{ color: INFERNAL_BIOME_LABELS[infernalStatus.biome].color }}>
-                    {INFERNAL_BIOME_LABELS[infernalStatus.biome].icon} {INFERNAL_BIOME_LABELS[infernalStatus.biome].name}
-                  </span>
-                  <span className="hidden lg:inline text-neutral-500 font-mono tabular-nums text-[10px] shrink-0">
-                    ({infernalStatus.cx},{infernalStatus.cy}) · {infernalStatus.loadedChunks}ch
-                  </span>
-                </>
-              )}
-              {currentDungeon === 'regional_zone' && (stats.raidNoise || 0) > 0 && (
-                <>
-                  <span className="text-neutral-700">|</span>
-                  <span className={`font-black font-mono shrink-0 ${(stats.raidNoise || 0) >= 80 ? 'text-red-400' : 'text-amber-300'}`}>
-                    🔊 Ruido {Math.min(100, Math.round(stats.raidNoise || 0))}%
-                  </span>
-                </>
-              )}
-            </div>
-
-            {activeBoss ? (
-              <div className="w-full max-w-xs lg:max-w-md bg-neutral-950/95 border-2 border-red-600 rounded-xl px-2.5 py-1 shadow-2xl">
-                <div className="flex justify-between items-center text-[10px] font-black gap-2">
-                  <span className="text-red-400 uppercase truncate">💀 {activeBoss.name}</span>
+          <div className="flex flex-col items-center gap-1 pointer-events-auto flex-1 min-w-0 overflow-hidden px-1">
+            {activeBoss && (
+              <div
+                data-testid="boss-hp-bar"
+                className="w-full max-w-[240px] sm:max-w-xs lg:max-w-md bg-stone-950/95 border-2 rounded-lg px-2.5 py-1 shadow-2xl"
+                style={{
+                  borderColor:
+                    (activeBoss.difficulty || stats.difficulty) === 'extreme' ? '#DC2626' : '#b45309',
+                  boxShadow:
+                    (activeBoss.difficulty || stats.difficulty) === 'extreme'
+                      ? '0 0 18px rgba(220,38,38,0.45)'
+                      : '0 8px 24px rgba(0,0,0,0.85)',
+                }}
+              >
+                <div className="flex justify-between items-center text-[10px] font-black gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-red-400 uppercase truncate">💀 {activeBoss.name}</span>
+                    {activeBoss.level && (
+                      <span className="px-1 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[9px] shrink-0">
+                        Nv.{activeBoss.level}
+                      </span>
+                    )}
+                    <span
+                      className="px-1 rounded text-[8px] font-bold uppercase shrink-0"
+                      style={{
+                        backgroundColor:
+                          (activeBoss.difficulty || stats.difficulty) === 'extreme' ? '#7f1d1d' : '#292524',
+                        color:
+                          (activeBoss.difficulty || stats.difficulty) === 'extreme' ? '#fecaca' : '#fcd34d',
+                        border:
+                          (activeBoss.difficulty || stats.difficulty) === 'extreme'
+                            ? '1px solid #DC2626'
+                            : '1px solid #78553a',
+                      }}
+                    >
+                      {(activeBoss.difficulty || stats.difficulty) === 'extreme' ? 'ANÁRQUICO ×5' : 'NORMAL'}
+                    </span>
+                  </div>
                   <span className="text-yellow-300 font-mono tabular-nums shrink-0">
-                    F{activeBoss.phase} · {Math.max(0, Math.round(activeBoss.hp))}/{activeBoss.maxHp}
+                    F{activeBoss.phase} · {Math.max(0, Math.round(activeBoss.hp))}/{Math.round(activeBoss.maxHp)}
                   </span>
                 </div>
-                <div className="w-full h-2 bg-neutral-900 rounded-full overflow-hidden border border-red-900/60 mt-0.5">
+                <div className="w-full h-2 bg-stone-900 rounded-full overflow-hidden border border-red-900/60 mt-0.5">
                   <div
-                    className="h-full bg-gradient-to-r from-red-600 via-orange-500 to-yellow-400 rounded-full transition-all duration-200"
-                    style={{ width: `${Math.max(0, Math.min(100, (activeBoss.hp / activeBoss.maxHp) * 100))}%` }}
+                    className="h-full rounded-full transition-all duration-150"
+                    style={{
+                      width: `${Math.max(0, Math.min(100, (activeBoss.hp / Math.max(1, activeBoss.maxHp)) * 100))}%`,
+                      background:
+                        (activeBoss.difficulty || stats.difficulty) === 'extreme'
+                          ? 'linear-gradient(90deg, #991b1b 0%, #DC2626 55%, #f97316 100%)'
+                          : 'linear-gradient(90deg, #dc2626 0%, #f97316 55%, #facc15 100%)',
+                    }}
                   />
                 </div>
               </div>
-            ) : currentDungeon === 'infernal_lands' ? (
-              <div className="flex items-center gap-1.5 bg-orange-950/85 border border-orange-600/70 rounded-xl px-2.5 py-0.5 text-[10px] text-orange-100 font-semibold whitespace-nowrap">
-                <span>🗺️ {stats.infernalChunksExplored || 0}</span>
-                <span>·</span>
-                <span>🏰 {stats.infernalLandmarksFound || 0}</span>
-                <span>·</span>
-                <span>🐉 {stats.infernalDragonsSlain || 0}</span>
-              </div>
-            ) : guided ? (
-              <button
-                onClick={onOpenQuests}
-                className="flex items-center gap-1.5 bg-neutral-950/90 hover:bg-neutral-900 border border-indigo-600/70 rounded-xl px-2.5 py-0.5 text-[10px] shadow-lg cursor-pointer max-w-full overflow-hidden"
-                title="Abrir Tablero de Misiones (J)"
-              >
-                <span className="shrink-0">{guided.element ? ELEMENT_META[guided.element].icon : '📜'}</span>
-                <span className="text-neutral-200 font-semibold truncate">{guided.title}</span>
-                <span className="font-mono tabular-nums text-amber-300 font-bold shrink-0">
-                  {guidedProgress}/{guided.target}
-                </span>
-              </button>
-            ) : null}
+            )}
 
-            {waypoint && guidance && (
-              <div className="flex items-center gap-1.5 bg-neutral-950/92 border border-yellow-400/80 rounded-xl px-2.5 py-0.5 text-[10px] shadow-xl max-w-full whitespace-nowrap">
-                <span>🧭</span>
-                <span className="text-yellow-300 font-bold truncate max-w-[140px]">{waypoint.label}</span>
-                <span className="text-neutral-200 font-mono tabular-nums">
-                  {guidance.distMeters >= 1000 ? `${guidance.distKm.toFixed(1)} km` : `${guidance.distMeters} m`} {guidance.cardinal}
-                </span>
-                {onClearWaypoint && (
-                  <button
-                    onClick={onClearWaypoint}
-                    className="text-neutral-400 hover:text-white font-black ml-0.5 cursor-pointer"
-                    aria-label="Quitar objetivo"
-                  >
-                    ✕
-                  </button>
+            <div className="hidden lg:flex flex-col items-center gap-1 max-w-full overflow-hidden">
+              <div className="flex items-center gap-1.5 bg-neutral-950/90 border border-neutral-800 rounded-xl px-2.5 py-1 shadow-xl text-[10px] lg:text-[11px] max-w-full overflow-hidden whitespace-nowrap">
+                <span className="shrink-0">{dungeonInfo.icon}</span>
+                <span className={`font-bold truncate ${dungeonInfo.color}`}>{dungeonInfo.name}</span>
+                <span className="text-neutral-700">|</span>
+                <span className="font-bold shrink-0" style={{ color: diffProfile.color }}>{diffProfile.badge}</span>
+                {currentDungeon === 'overworld' && (
+                  <>
+                    <span className="text-neutral-700">|</span>
+                    <span className={`font-semibold shrink-0 ${dayInfo.color}`}>
+                      {dayInfo.icon} {dayInfo.name}
+                    </span>
+                  </>
+                )}
+                {currentDungeon === 'infernal_lands' && infernalStatus && (
+                  <>
+                    <span className="text-neutral-700">|</span>
+                    <span className="font-semibold truncate" style={{ color: INFERNAL_BIOME_LABELS[infernalStatus.biome].color }}>
+                      {INFERNAL_BIOME_LABELS[infernalStatus.biome].icon} {INFERNAL_BIOME_LABELS[infernalStatus.biome].name}
+                    </span>
+                    <span className="text-neutral-500 font-mono tabular-nums text-[10px] shrink-0">
+                      ({infernalStatus.cx},{infernalStatus.cy}) · {infernalStatus.loadedChunks}ch
+                    </span>
+                  </>
+                )}
+                {currentDungeon === 'regional_zone' && (stats.raidNoise || 0) > 0 && (
+                  <>
+                    <span className="text-neutral-700">|</span>
+                    <span className={`font-black font-mono shrink-0 ${(stats.raidNoise || 0) >= 80 ? 'text-red-400' : 'text-amber-300'}`}>
+                      🔊 Ruido {Math.min(100, Math.round(stats.raidNoise || 0))}%
+                    </span>
+                  </>
                 )}
               </div>
-            )}
 
-            {activeEvent && !activeEvent.completed && eventGuidance && currentDungeon === 'overworld' && (
-              <button
-                onClick={() => onTrackEventWaypoint?.(activeEvent)}
-                className="flex items-center gap-1.5 bg-neutral-950/95 hover:bg-neutral-900 border rounded-xl px-2.5 py-0.5 text-[10px] shadow-xl max-w-full whitespace-nowrap cursor-pointer"
-                style={{ borderColor: activeEvent.color }}
-                title={activeEvent.description}
-              >
-                <span>{activeEvent.icon}</span>
-                <span className="font-black text-white truncate max-w-[140px]">{activeEvent.title}</span>
-                <span className="text-amber-300 font-mono tabular-nums">
-                  {eventGuidance.distMeters} m {eventGuidance.cardinal}
-                </span>
-                <span className="text-[9px] text-neutral-300 font-bold">
-                  {activeEvent.enemiesRemaining > 0 ? `(${activeEvent.enemiesRemaining}⚔️)` : '¡Listo!'}
-                </span>
-              </button>
-            )}
+              {!activeBoss && (currentDungeon === 'infernal_lands' ? (
+                <div className="flex items-center gap-1.5 bg-orange-950/85 border border-orange-600/70 rounded-xl px-2.5 py-0.5 text-[10px] text-orange-100 font-semibold whitespace-nowrap">
+                  <span>🗺️ {stats.infernalChunksExplored || 0}</span>
+                  <span>·</span>
+                  <span>🏰 {stats.infernalLandmarksFound || 0}</span>
+                  <span>·</span>
+                  <span>🐉 {stats.infernalDragonsSlain || 0}</span>
+                </div>
+              ) : guided ? (
+                <button
+                  onClick={onOpenQuests}
+                  className="flex items-center gap-1.5 bg-neutral-950/90 hover:bg-neutral-900 border border-indigo-600/70 rounded-xl px-2.5 py-0.5 text-[10px] shadow-lg cursor-pointer max-w-full overflow-hidden"
+                  title="Abrir Tablero de Misiones (J)"
+                >
+                  <span className="shrink-0">{guided.element ? ELEMENT_META[guided.element].icon : '📜'}</span>
+                  <span className="text-neutral-200 font-semibold truncate">{guided.title}</span>
+                  <span className="font-mono tabular-nums text-amber-300 font-bold shrink-0">
+                    {guidedProgress}/{guided.target}
+                  </span>
+                </button>
+              ) : null)}
+
+              {waypoint && guidance && (
+                <div className="flex items-center gap-1.5 bg-neutral-950/92 border border-yellow-400/80 rounded-xl px-2.5 py-0.5 text-[10px] shadow-xl max-w-full whitespace-nowrap">
+                  <span>🧭</span>
+                  <span className="text-yellow-300 font-bold truncate max-w-[140px]">{waypoint.label}</span>
+                  <span className="text-neutral-200 font-mono tabular-nums">
+                    {guidance.distMeters >= 1000 ? `${guidance.distKm.toFixed(1)} km` : `${guidance.distMeters} m`} {guidance.cardinal}
+                  </span>
+                  {onClearWaypoint && (
+                    <button
+                      onClick={onClearWaypoint}
+                      className="text-neutral-400 hover:text-white font-black ml-0.5 cursor-pointer"
+                      aria-label="Quitar objetivo"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {activeEvent && !activeEvent.completed && eventGuidance && currentDungeon === 'overworld' && (
+                <button
+                  onClick={() => onTrackEventWaypoint?.(activeEvent)}
+                  className="flex items-center gap-1.5 bg-neutral-950/95 hover:bg-neutral-900 border rounded-xl px-2.5 py-0.5 text-[10px] shadow-xl max-w-full whitespace-nowrap cursor-pointer"
+                  style={{ borderColor: activeEvent.color }}
+                  title={activeEvent.description}
+                >
+                  <span>{activeEvent.icon}</span>
+                  <span className="font-black text-white truncate max-w-[140px]">{activeEvent.title}</span>
+                  <span className="text-amber-300 font-mono tabular-nums">
+                    {eventGuidance.distMeters} m {eventGuidance.cardinal}
+                  </span>
+                  <span className="text-[9px] text-neutral-300 font-bold">
+                    {activeEvent.enemiesRemaining > 0 ? `(${activeEvent.enemiesRemaining}⚔️)` : '¡Listo!'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
           ) : (
             <div className="flex-1" />
@@ -519,11 +566,16 @@ export const HUD: React.FC<HUDProps> = ({
                   </button>
                   <button
                     onClick={onOpenInventory}
-                    className="w-7 h-7 rounded-md bg-stone-950/92 border border-stone-700 flex items-center justify-center text-stone-200 hover:text-white cursor-pointer text-xs shadow"
+                    className="relative px-1.5 h-7 rounded-md bg-stone-950/92 border border-amber-800/70 flex items-center justify-center gap-1 text-stone-200 hover:text-white cursor-pointer text-xs shadow"
                     title="Mochila (I)"
                     aria-label="Abrir Mochila"
                   >
-                    🎒
+                    <span>🎒</span>
+                    {typeof backpackUsed === 'number' && typeof backpackCap === 'number' && (
+                      <span className={`font-mono text-[9px] font-bold tabular-nums ${backpackUsed >= backpackCap ? 'text-red-400' : 'text-amber-200'}`}>
+                        {backpackUsed}/{backpackCap}
+                      </span>
+                    )}
                   </button>
                   <button
                     onClick={onOpenMailbox}

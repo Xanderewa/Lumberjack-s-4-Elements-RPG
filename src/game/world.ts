@@ -444,10 +444,11 @@ export class WorldManager {
       applyDifficultyToEnemy(
         {
           ...cfg,
+          level: (cfg.level ?? 3) + (this.currentFloor - 1),
           hp: Math.round(cfg.hp * floorScale),
           maxHp: Math.round(cfg.maxHp * floorScale),
-          damage: Math.round(cfg.damage * (1 + (this.currentFloor - 1) * 0.14)),
-          xpValue: Math.round(cfg.xpValue * (1 + (this.currentFloor - 1) * 0.22)),
+          damage: Math.round(cfg.damage * (1 + (this.currentFloor - 1) * 0.16)),
+          xpValue: Math.round(cfg.xpValue * (1 + (this.currentFloor - 1) * 0.24)),
           goldDrop: Math.round(cfg.goldDrop * (1 + (this.currentFloor - 1) * 0.22)),
         },
         difficulty
@@ -457,29 +458,29 @@ export class WorldManager {
       switch (id) {
         case 'lava':
           return [
-            { type: 'magma_slime', name: 'Slime de Magma', hp: 62, maxHp: 62, damage: 11, speed: 82, color: '#f97316', size: 16, xpValue: 40, goldDrop: 26, woodDrop: 0, elementTag: 'lava', behavior: 'chase', attackRange: 24, attackCooldown: 1.2 },
-            { type: 'skeleton_armored', name: 'Guardián de Basalto', hp: 98, maxHp: 98, damage: 15, speed: 70, color: '#78350f', size: 17, xpValue: 55, goldDrop: 38, woodDrop: 0, stoneDrop: 4, elementTag: 'lava', behavior: 'chase', attackRange: 26, attackCooldown: 1.6 },
+            { type: 'magma_slime', name: 'Slime de Magma', level: 4, hp: 95, maxHp: 95, damage: 15, speed: 84, color: '#f97316', size: 17, xpValue: 48, goldDrop: 30, woodDrop: 0, elementTag: 'lava', behavior: 'chase', attackRange: 24, attackCooldown: 1.2 },
+            { type: 'skeleton_armored', name: 'Guardián de Basalto', level: 5, hp: 145, maxHp: 145, damage: 20, speed: 72, color: '#78350f', size: 18, xpValue: 64, goldDrop: 44, woodDrop: 0, stoneDrop: 4, elementTag: 'lava', behavior: 'chase', attackRange: 26, attackCooldown: 1.55 },
           ];
         case 'fire':
           return [
-            { type: 'witch', name: 'Bruja de Ceniza', hp: 85, maxHp: 85, damage: 18, speed: 88, color: '#ef4444', size: 16, xpValue: 65, goldDrop: 46, woodDrop: 0, essenceDrop: 2, elementTag: 'fire', behavior: 'witch', attackRange: 240, attackCooldown: 2.0 },
-            { type: 'skeleton_archer', name: 'Arquero Ígneo', hp: 72, maxHp: 72, damage: 16, speed: 92, color: '#f97316', size: 16, xpValue: 55, goldDrop: 40, woodDrop: 0, elementTag: 'fire', behavior: 'kite', attackRange: 230, attackCooldown: 2.1 },
+            { type: 'witch', name: 'Bruja de Ceniza', level: 8, hp: 135, maxHp: 135, damage: 24, speed: 92, color: '#ef4444', size: 17, xpValue: 78, goldDrop: 52, woodDrop: 0, essenceDrop: 2, elementTag: 'fire', behavior: 'witch', attackRange: 245, attackCooldown: 1.9 },
+            { type: 'skeleton_archer', name: 'Arquero Ígneo', level: 7, hp: 112, maxHp: 112, damage: 21, speed: 96, color: '#f97316', size: 17, xpValue: 64, goldDrop: 45, woodDrop: 0, elementTag: 'fire', behavior: 'kite', attackRange: 235, attackCooldown: 2.0 },
           ];
         case 'ice':
           return [
-            { type: 'skeleton_archer', name: 'Arquero Glacial', hp: 78, maxHp: 78, damage: 17, speed: 96, color: '#38bdf8', size: 16, xpValue: 62, goldDrop: 44, woodDrop: 0, elementTag: 'ice', behavior: 'kite', attackRange: 225, attackCooldown: 2.1 },
-            { type: 'skeleton_armored', name: 'Esqueleto Acorazado', hp: 115, maxHp: 115, damage: 19, speed: 74, color: '#0ea5e9', size: 17, xpValue: 72, goldDrop: 52, woodDrop: 0, elementTag: 'ice', behavior: 'chase', attackRange: 26, attackCooldown: 1.6 },
+            { type: 'skeleton_archer', name: 'Arquero Glacial', level: 12, hp: 140, maxHp: 140, damage: 24, speed: 98, color: '#38bdf8', size: 17, xpValue: 78, goldDrop: 50, woodDrop: 0, elementTag: 'ice', behavior: 'kite', attackRange: 230, attackCooldown: 2.0 },
+            { type: 'skeleton_armored', name: 'Esqueleto Acorazado', level: 13, hp: 195, maxHp: 195, damage: 27, speed: 78, color: '#0ea5e9', size: 18, xpValue: 92, goldDrop: 60, woodDrop: 0, elementTag: 'ice', behavior: 'chase', attackRange: 28, attackCooldown: 1.55 },
           ];
         case 'infernal':
           return [
-            { type: 'witch', name: 'Nigromante del Vacío', hp: 122, maxHp: 122, damage: 22, speed: 92, color: '#a855f7', size: 16, xpValue: 92, goldDrop: 62, woodDrop: 0, essenceDrop: 4, elementTag: 'infernal', behavior: 'witch', attackRange: 260, attackCooldown: 1.8 },
-            { type: 'zombie', name: 'No-Muerto Abisal', hp: 110, maxHp: 110, damage: 19, speed: 74, color: '#4c1d95', size: 17, xpValue: 75, goldDrop: 48, woodDrop: 0, elementTag: 'infernal', behavior: 'chase', attackRange: 24, attackCooldown: 1.4 },
+            { type: 'witch', name: 'Nigromante del Vacío', level: 18, hp: 210, maxHp: 210, damage: 32, speed: 95, color: '#a855f7', size: 18, xpValue: 115, goldDrop: 74, woodDrop: 0, essenceDrop: 4, elementTag: 'infernal', behavior: 'witch', attackRange: 265, attackCooldown: 1.7 },
+            { type: 'zombie', name: 'No-Muerto Abisal', level: 17, hp: 195, maxHp: 195, damage: 28, speed: 78, color: '#4c1d95', size: 18, xpValue: 96, goldDrop: 58, woodDrop: 0, elementTag: 'infernal', behavior: 'chase', attackRange: 26, attackCooldown: 1.35 },
           ];
         case 'subterranean':
         default:
           return [
-            { type: 'zombie', name: 'Zombi de las Profundidades', hp: 85, maxHp: 85, damage: 14, speed: 68, color: '#15803d', size: 16, xpValue: 45, goldDrop: 30, woodDrop: 0, stoneDrop: 5, elementTag: 'infernal', behavior: 'chase', attackRange: 24, attackCooldown: 1.4 },
-            { type: 'spider', name: 'Araña de Caverna', hp: 62, maxHp: 62, damage: 16, speed: 126, color: '#27272a', size: 15, xpValue: 50, goldDrop: 35, woodDrop: 0, elementTag: 'infernal', behavior: 'spider', attackRange: 24, attackCooldown: 1.6 },
+            { type: 'zombie', name: 'Zombi de las Profundidades', level: 3, hp: 115, maxHp: 115, damage: 17, speed: 70, color: '#15803d', size: 17, xpValue: 52, goldDrop: 34, woodDrop: 0, stoneDrop: 5, elementTag: 'infernal', behavior: 'chase', attackRange: 24, attackCooldown: 1.4 },
+            { type: 'spider', name: 'Araña de Caverna', level: 3, hp: 88, maxHp: 88, damage: 19, speed: 128, color: '#27272a', size: 16, xpValue: 58, goldDrop: 40, woodDrop: 0, elementTag: 'infernal', behavior: 'spider', attackRange: 24, attackCooldown: 1.55 },
           ];
       }
     };
@@ -562,11 +563,11 @@ export class WorldManager {
     let bossSpawn: { config: EnemyConfig; x: number; y: number } | undefined;
     if (isFinalFloor) {
       const bossMap: Record<string, EnemyConfig> = {
-        subterranean: { type: 'spider_queen', name: 'La Reina de las Arañas (JEFE)', hp: 560, maxHp: 560, damage: 30, speed: 98, color: '#09090b', size: 36, xpValue: 450, goldDrop: 320, woodDrop: 0, gemDrop: 'emerald', isBoss: true, elementTag: 'infernal', bossTitle: 'Soberana de la Oscuridad Subterránea', behavior: 'boss', attackRange: 44, attackCooldown: 2.0 },
-        lava: { type: 'magma_golem', name: 'Gólem de Magma Ancestral (JEFE)', hp: 460, maxHp: 460, damage: 26, speed: 78, color: '#c2410c', size: 30, xpValue: 340, goldDrop: 240, woodDrop: 30, gemDrop: 'ruby', isBoss: true, elementTag: 'lava', bossTitle: 'Coloso de Piedra Volcánica', behavior: 'boss', attackRange: 36, attackCooldown: 2.1 },
-        fire: { type: 'fire_wyrm', name: 'Draco Ígneo Volcánico (JEFE)', hp: 580, maxHp: 580, damage: 30, speed: 112, color: '#b91c1c', size: 32, xpValue: 420, goldDrop: 300, woodDrop: 40, gemDrop: 'ruby', isBoss: true, elementTag: 'fire', bossTitle: 'Bestia Llameante del Cráter', behavior: 'boss', attackRange: 38, attackCooldown: 1.9 },
-        ice: { type: 'ice_boss', name: 'Yeti de la Ventisca (JEFE)', hp: 700, maxHp: 700, damage: 33, speed: 100, color: '#0284c7', size: 34, xpValue: 500, goldDrop: 360, woodDrop: 50, gemDrop: 'sapphire', isBoss: true, elementTag: 'ice', bossTitle: 'Guardián del Hielo Perpetuo', behavior: 'boss', attackRange: 40, attackCooldown: 1.85 },
-        infernal: { type: 'lich_king', name: 'El Rey Liche (JEFE FINAL)', hp: 980, maxHp: 980, damage: 38, speed: 108, color: '#3b0764', size: 38, xpValue: 1100, goldDrop: 750, woodDrop: 120, essenceDrop: 14, gemDrop: 'ruby', isBoss: true, elementTag: 'infernal', bossTitle: 'Señor Supremo del Subterráneo', behavior: 'boss', attackRange: 44, attackCooldown: 1.9 },
+        subterranean: { type: 'spider_queen', name: 'La Reina de las Arañas', level: 8, hp: 920, maxHp: 920, damage: 38, speed: 102, color: '#09090b', size: 38, xpValue: 580, goldDrop: 420, woodDrop: 0, gemDrop: 'emerald', isBoss: true, elementTag: 'infernal', bossTitle: 'Soberana de la Oscuridad Subterránea', behavior: 'boss', attackRange: 46, attackCooldown: 1.85 },
+        lava: { type: 'magma_golem', name: 'Gólem de Magma Ancestral', level: 10, hp: 860, maxHp: 860, damage: 36, speed: 82, color: '#c2410c', size: 34, xpValue: 460, goldDrop: 320, woodDrop: 30, gemDrop: 'ruby', isBoss: true, elementTag: 'lava', bossTitle: 'Coloso de Piedra Volcánica', behavior: 'boss', attackRange: 40, attackCooldown: 1.95 },
+        fire: { type: 'fire_wyrm', name: 'Draco Ígneo Volcánico', level: 16, hp: 1180, maxHp: 1180, damage: 44, speed: 116, color: '#b91c1c', size: 36, xpValue: 560, goldDrop: 400, woodDrop: 40, gemDrop: 'ruby', isBoss: true, elementTag: 'fire', bossTitle: 'Bestia Llameante del Cráter', behavior: 'boss', attackRange: 42, attackCooldown: 1.75 },
+        ice: { type: 'ice_boss', name: 'Yeti de la Ventisca', level: 22, hp: 1450, maxHp: 1450, damage: 50, speed: 105, color: '#0284c7', size: 38, xpValue: 680, goldDrop: 480, woodDrop: 50, gemDrop: 'sapphire', isBoss: true, elementTag: 'ice', bossTitle: 'Guardián del Hielo Perpetuo', behavior: 'boss', attackRange: 44, attackCooldown: 1.7 },
+        infernal: { type: 'lich_king', name: 'El Rey Liche', level: 30, hp: 2100, maxHp: 2100, damage: 58, speed: 112, color: '#3b0764', size: 42, xpValue: 1450, goldDrop: 980, woodDrop: 120, essenceDrop: 16, gemDrop: 'ruby', isBoss: true, elementTag: 'infernal', bossTitle: 'Señor Supremo del Subterráneo', behavior: 'boss', attackRange: 46, attackCooldown: 1.7 },
       };
       bossSpawn = {
         config: applyDifficultyToEnemy(bossMap[dungeonId] || bossMap.lava, difficulty),
@@ -578,20 +579,21 @@ export class WorldManager {
       bossSpawn = {
         config: scaleMob({
           ...templates[0],
-          name: `Guardián del Escalón 3 (Mini-Jefe)`,
-          hp: Math.round(templates[0].hp * 2.5),
-          maxHp: Math.round(templates[0].maxHp * 2.5),
-          damage: Math.round(templates[0].damage * 1.45),
-          size: 26,
-          xpValue: 180,
-          goldDrop: 140,
+          level: (templates[0].level ?? 4) + 3,
+          name: `Guardián del Escalón 3`,
+          hp: Math.round(templates[0].hp * 3.4),
+          maxHp: Math.round(templates[0].maxHp * 3.4),
+          damage: Math.round(templates[0].damage * 1.65),
+          size: 28,
+          xpValue: 240,
+          goldDrop: 180,
           gemDrop: dungeonId === 'ice' ? 'sapphire' : 'ruby',
           isBoss: true,
           isMiniBoss: true,
           elementTag: miniElem,
           bossTitle: 'Centinela de las Profundidades',
           behavior: 'boss',
-          attackCooldown: 2.3
+          attackCooldown: 2.05
         }),
         x: centerTile * TILE_SIZE,
         y: (isElemental ? 8.2 : 6.5) * TILE_SIZE
@@ -746,15 +748,15 @@ export class WorldManager {
       },
       // Imagination Monsters
       {
-        type: applyDifficultyToEnemy({ type: 'dream_wraith', name: 'Espectro de Sueño', hp: 105, maxHp: 105, damage: 18, speed: 95, color: '#c084fc', size: 17, xpValue: 80, goldDrop: 55, woodDrop: 0, essenceDrop: 3, dreamEssenceDrop: 2, elementTag: 'imagination', behavior: 'witch', attackRange: 230, attackCooldown: 2.1 }, difficulty),
+        type: applyDifficultyToEnemy({ type: 'dream_wraith', name: 'Espectro de Sueño', level: 22, hp: 185, maxHp: 185, damage: 28, speed: 98, color: '#c084fc', size: 18, xpValue: 96, goldDrop: 65, woodDrop: 0, essenceDrop: 3, dreamEssenceDrop: 2, elementTag: 'imagination', behavior: 'witch', attackRange: 235, attackCooldown: 1.95 }, difficulty),
         x: 7 * TILE_SIZE, y: 8.5 * TILE_SIZE
       },
       {
-        type: applyDifficultyToEnemy({ type: 'origami_golem', name: 'Gólem de Origami', hp: 150, maxHp: 150, damage: 21, speed: 72, color: '#f472b6', size: 21, xpValue: 95, goldDrop: 65, woodDrop: 0, stoneDrop: 5, dreamEssenceDrop: 3, elementTag: 'imagination', behavior: 'chase', attackRange: 28, attackCooldown: 1.7 }, difficulty),
+        type: applyDifficultyToEnemy({ type: 'origami_golem', name: 'Gólem de Origami', level: 24, hp: 260, maxHp: 260, damage: 32, speed: 75, color: '#f472b6', size: 22, xpValue: 112, goldDrop: 75, woodDrop: 0, stoneDrop: 5, dreamEssenceDrop: 3, elementTag: 'imagination', behavior: 'chase', attackRange: 28, attackCooldown: 1.6 }, difficulty),
         x: 17 * TILE_SIZE, y: 8.5 * TILE_SIZE
       },
       {
-        type: applyDifficultyToEnemy({ type: 'ink_beast', name: 'Bestia de Tinta', hp: 120, maxHp: 120, damage: 20, speed: 112, color: '#1e1b4b', size: 18, xpValue: 88, goldDrop: 58, woodDrop: 0, essenceDrop: 2, dreamEssenceDrop: 2, elementTag: 'imagination', behavior: 'spider', attackRange: 28, attackCooldown: 1.8 }, difficulty),
+        type: applyDifficultyToEnemy({ type: 'ink_beast', name: 'Bestia de Tinta', level: 23, hp: 215, maxHp: 215, damage: 30, speed: 115, color: '#1e1b4b', size: 19, xpValue: 105, goldDrop: 68, woodDrop: 0, essenceDrop: 2, dreamEssenceDrop: 2, elementTag: 'imagination', behavior: 'spider', attackRange: 28, attackCooldown: 1.7 }, difficulty),
         x: 12 * TILE_SIZE, y: 9.5 * TILE_SIZE
       }
     ];
@@ -762,25 +764,26 @@ export class WorldManager {
     const bossSpawn = {
       config: applyDifficultyToEnemy({
         type: 'prism_chimera',
-        name: 'Quimera Prismática (JEFE ONÍRICO)',
-        hp: 680,
-        maxHp: 680,
-        damage: 32,
-        speed: 105,
+        name: 'Quimera Prismática',
+        level: 28,
+        hp: 1650,
+        maxHp: 1650,
+        damage: 48,
+        speed: 110,
         color: '#e879f9',
-        size: 35,
-        xpValue: 620,
-        goldDrop: 460,
+        size: 38,
+        xpValue: 820,
+        goldDrop: 580,
         woodDrop: 0,
         gemDrop: 'emerald',
-        essenceDrop: 8,
-        dreamEssenceDrop: 10,
+        essenceDrop: 10,
+        dreamEssenceDrop: 12,
         isBoss: true,
         elementTag: 'imagination',
         bossTitle: 'Soberana de los Sueños Despiertos',
         behavior: 'boss',
-        attackRange: 42,
-        attackCooldown: 1.9
+        attackRange: 44,
+        attackCooldown: 1.75
       }, difficulty),
       x: 12 * TILE_SIZE,
       y: 5.5 * TILE_SIZE
@@ -1097,18 +1100,20 @@ export class WorldManager {
       {
         type: 'lich_king',
         name: 'Emperador del Vacío Cósmico',
-        hp: 4200,
-        maxHp: 4200,
-        damage: 72,
-        speed: 118,
+        bossTitle: 'Soberano Celestial Nivel 100+',
+        level: 100,
+        hp: 6800,
+        maxHp: 6800,
+        damage: 105,
+        speed: 122,
         color: '#c084fc',
-        size: 32,
-        xpValue: 3200,
-        goldDrop: 2400,
+        size: 36,
+        xpValue: 4200,
+        goldDrop: 3200,
         woodDrop: 0,
         behavior: 'boss',
-        attackRange: 64,
-        attackCooldown: 1.4,
+        attackRange: 66,
+        attackCooldown: 1.35,
         isBoss: true,
       },
       difficulty

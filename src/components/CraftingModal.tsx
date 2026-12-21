@@ -3,6 +3,7 @@ import {
   ArmorItem,
   ArtifactItem,
   AxeTier,
+  CraftingStationMode,
   FishingRodTier,
   InventorySlot,
   PickaxeTier,
@@ -64,27 +65,28 @@ import {
   REPAIR_BENCH_DISCOUNT,
   RecyclingRecipe,
   canAffordArmorPieceCost,
+  getArmorPieceById,
   getArmorPieceDurability,
   getWeaponSilhouette,
 } from '../game/equipmentData';
-import { ItemArtIcon, ArtKind } from './ItemArtIcon';
+import {
+  getSalvageYieldForSlot,
+  getStationAllowedTabs,
+  StationPanelTab,
+} from '../game/resourceInventory';
+import {
+  ArtKind,
+  InventorySlotArtIcon,
+  ItemArtIcon,
+  resolveInventorySlotVisual,
+} from './ItemArtIcon';
 
-type ForgeTab =
-  | 'swords'
-  | 'gear'
-  | 'tools'
-  | 'upgrade'
-  | 'alchemy'
-  | 'furnace'
-  | 'carpentry'
-  | 'recycler'
-  | 'repair'
-  | 'recipes'
-  | 'storage';
+export type ForgeTab = StationPanelTab;
 
 interface CraftingModalProps {
   isOpen: boolean;
   onClose: () => void;
+  stationMode?: CraftingStationMode;
   stats: PlayerStats;
   inventory?: (InventorySlot | null)[];
   onCraftSword: (sword: SwordItem) => void;
@@ -99,8 +101,13 @@ interface CraftingModalProps {
   onCraftPotionRecipe?: (recipe: PotionRecipe) => void;
   onCraftCarpentryRecipe?: (recipe: CarpentryRecipe) => void;
   onRecycleRecipe?: (recipe: RecyclingRecipe) => void;
+  onSalvageInventorySlot?: (invIndex: number) => void;
   onUpgradeGear: (kind: 'weapon' | 'armor', id: string) => void;
-  onRepairGear?: (category: 'weapon' | 'armor' | 'tool', id: string, rarity: ItemRarity) => void;
+  onRepairGear?: (
+    category: 'weapon' | 'armor' | 'armor_piece' | 'tool',
+    id: string,
+    rarity: ItemRarity
+  ) => void;
   onCraftEssentialRecipe?: (recipe: EssentialRecipe) => void;
   onStartSmelt?: (recipe: SmeltingRecipe, fuelKey: 'coal' | 'wood') => void;
   onCollectSmelt?: () => void;
@@ -130,26 +137,41 @@ interface ForgeCardEntry {
   cost?: ExtendedForgeCost & { planks?: number; scrap?: number; coal?: number; fish?: number };
   canAction: boolean;
   actionLabel: string;
-  repairCategory?: 'weapon' | 'armor' | 'tool';
+  repairCategory?: 'weapon' | 'armor' | 'armor_piece' | 'tool';
   repairId?: string;
+  upgradeKind?: 'weapon' | 'armor';
+  upgradeId?: string;
+  upgradeLv?: number;
+  upgradeCost?: ExtendedForgeCost;
   onAction: () => void;
 }
 
-const LEFT_TABS: Array<{ id: ForgeTab; label: string; icon: string }> = [
-  { id: 'swords', label: 'Armas', icon: '⚔️' },
-  { id: 'gear', label: 'Armaduras', icon: '🛡️' },
-  { id: 'tools', label: 'Herramientas', icon: '⛏️' },
-  { id: 'upgrade', label: 'Mejorar (+Nv)', icon: '🔨' },
-  { id: 'alchemy', label: 'Alquimia', icon: '🧪' },
-  { id: 'furnace', label: 'Fundición', icon: '🔥' },
-  { id: 'carpentry', label: 'Carpintería', icon: '🪚' },
-  { id: 'recycler', label: 'Reciclador', icon: '⚙️' },
-  { id: 'repair', label: 'Compostura', icon: '🛠️' },
-];
+const STATION_META: Record<CraftingStationMode, { title: string; subtitle: string; icon: string }> = {
+  pocket: { title: 'Forja Imperial de Bolsillo', subtitle: 'Armas, armaduras, herramientas y alquimia de campo', icon: '⚒️' },
+  furnace: { title: 'Horno de Fundición Imperial', subtitle: 'Refina mineral bruto en lingotes y carbón', icon: '🔥' },
+  carpentry: { title: 'Mesa de Carpintería', subtitle: 'Tablones, madera tratada y muebles de base', icon: '🪚' },
+  recycler: { title: 'Reciclador Imperial', subtitle: 'Desarma equipo y transforma materiales en chatarra útil', icon: '⚙️' },
+  repair: { title: 'Mesa de Compostura', subtitle: 'Repara armas, armaduras y herramientas (-40% coste)', icon: '🛠️' },
+  storage: { title: 'Cofre Almacén de Base', subtitle: 'Transfiere objetos entre tu Mochila y el Cofre Imperial', icon: '📦' },
+};
+
+const TAB_LABELS: Record<ForgeTab, { label: string; icon: string }> = {
+  swords: { label: 'Armas', icon: '⚔️' },
+  gear: { label: 'Armaduras', icon: '🛡️' },
+  tools: { label: 'Herramientas', icon: '⛏️' },
+  alchemy: { label: 'Alquimia', icon: '🧪' },
+  recipes: { label: 'Recetas', icon: '📋' },
+  furnace: { label: 'Fundición', icon: '🔥' },
+  carpentry: { label: 'Carpintería', icon: '🪚' },
+  recycler: { label: 'Reciclador', icon: '⚙️' },
+  repair: { label: 'Compostura', icon: '🛠️' },
+  storage: { label: 'Cofre Base', icon: '📦' },
+};
 
 export const CraftingModal: React.FC<CraftingModalProps> = ({
   isOpen,
   onClose,
+  stationMode = 'pocket',
   stats,
   inventory = [],
   onCraftSword,
@@ -164,6 +186,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   onCraftPotionRecipe,
   onCraftCarpentryRecipe,
   onRecycleRecipe,
+  onSalvageInventorySlot,
   onUpgradeGear,
   onRepairGear,
   onCraftEssentialRecipe,
@@ -175,17 +198,22 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   initialTab,
   openKey = 0,
 }) => {
-  const [tab, setTab] = useState<ForgeTab>(initialTab || 'swords');
+  const allowedTabs = useMemo(() => getStationAllowedTabs(stationMode), [stationMode]);
+  const [tab, setTab] = useState<ForgeTab>(() =>
+    initialTab && allowedTabs.includes(initialTab) ? initialTab : allowedTabs[0]
+  );
   const [rarityFilter, setRarityFilter] = useState<'all' | ItemRarity>('all');
   const [selectedId, setSelectedId] = useState<string>('');
   const [recipeCategory, setRecipeCategory] = useState<'todas' | EssentialRecipe['category']>('todas');
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   useEffect(() => {
-    if (isOpen && initialTab) {
-      setTab(initialTab);
-    }
-  }, [isOpen, initialTab, openKey]);
+    if (!isOpen) return;
+    const nextTab = initialTab && allowedTabs.includes(initialTab) ? initialTab : allowedTabs[0];
+    setTab(nextTab);
+    setSelectedId('');
+    setRarityFilter('all');
+  }, [isOpen, initialTab, stationMode, openKey, allowedTabs]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'furnace') return;
@@ -209,6 +237,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   const furnaceQueue = stats.furnaceQueue || [];
   const readySmeltCount = furnaceQueue.filter((j) => nowTick >= j.endsAt).length;
   const storageChest = stats.storageChest || [];
+  const chestCapacity = Math.max(24, storageChest.length);
   const backpackCap = getBackpackCapacity(stats.backpackLevel ?? 0);
 
   const cards: ForgeCardEntry[] = useMemo(() => {
@@ -219,14 +248,16 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         const rarity = getSwordRarity(sword);
         const dur = getWeaponDurability(stats, sword.id);
         const affordable = canAffordForgeCost(stats, sword.craftCost);
+        const upLv = stats.weaponUpgrades?.[sword.id] || 0;
+        const upCost = owned && upLv < MAX_GEAR_UPGRADE_LEVEL ? getGearUpgradeCost(sword.tier, upLv, 'weapon') : undefined;
         return {
           id: sword.id,
-          name: sword.name,
+          name: upLv > 0 ? `${sword.name} +${upLv}` : sword.name,
           icon: sword.isLegendary ? '🗡️' : '⚔️',
           artKind: getWeaponSilhouette(sword),
           rarity,
-          primaryStat: `+${sword.damage} ATQ`,
-          secondaryStat: `Crít. ${Math.round(sword.critChance * 100)}%${sword.passiveDesc ? ` · ${sword.element?.toUpperCase() || 'Especial'}` : ''}`,
+          primaryStat: `+${Math.round(sword.damage * calculateWeaponUpgradeBonus(upLv).damageMult)} ATQ`,
+          secondaryStat: `Crít. ${Math.round((sword.critChance + calculateWeaponUpgradeBonus(upLv).bonusCrit) * 100)}%${sword.passiveDesc ? ` · ${sword.element?.toUpperCase() || 'Especial'}` : ''}`,
           durability: dur,
           maxDurability: MAX_DURABILITY,
           owned,
@@ -236,8 +267,12 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           actionLabel: equipped ? 'EQUIPADA' : owned ? 'EQUIPAR [E]' : 'FORJAR [E]',
           repairCategory: owned ? 'weapon' : undefined,
           repairId: owned ? sword.id : undefined,
+          upgradeKind: owned ? 'weapon' : undefined,
+          upgradeId: owned ? sword.id : undefined,
+          upgradeLv: upLv,
+          upgradeCost: upCost,
           onAction: () => {
-            if (!owned || affordable) onCraftSword(sword);
+            if (owned || affordable) onCraftSword(sword);
           },
         };
       });
@@ -265,6 +300,8 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           cost: piece.craftCost,
           canAction: owned || affordable,
           actionLabel: equipped ? 'EQUIPADA' : owned ? 'EQUIPAR [E]' : 'FORJAR [E]',
+          repairCategory: owned ? 'armor_piece' : undefined,
+          repairId: owned ? piece.id : undefined,
           onAction: () => {
             if (owned) onEquipArmorPiece?.(piece.id);
             else onCraftArmorPiece?.(piece.id);
@@ -278,13 +315,16 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         const rarity = getArmorRarity(armor);
         const dur = getArmorDurability(stats, armor.id);
         const affordable = canAffordForgeCost(stats, armor.craftCost);
+        const upLv = stats.armorUpgrades?.[armor.id] || 0;
+        const upCost = owned && upLv < MAX_GEAR_UPGRADE_LEVEL ? getGearUpgradeCost(Math.max(2, armor.tier * 2), upLv, 'armor') : undefined;
+        const upBonus = calculateArmorUpgradeBonus(upLv);
         return {
           id: armor.id,
-          name: armor.name,
+          name: upLv > 0 ? `${armor.name} +${upLv}` : armor.name,
           icon: armor.icon,
           artKind: 'chest',
           rarity,
-          primaryStat: `-${Math.round(armor.defense * 100)}% DEF · +${armor.bonusHp} HP`,
+          primaryStat: `-${Math.round((armor.defense + upBonus.bonusDefense) * 100)}% DEF · +${Math.round(armor.bonusHp * upBonus.hpMult)} HP`,
           secondaryStat: armor.description,
           durability: dur,
           maxDurability: MAX_DURABILITY,
@@ -295,6 +335,10 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           actionLabel: equipped ? 'EQUIPADA' : owned ? 'EQUIPAR [E]' : 'FORJAR [E]',
           repairCategory: owned ? 'armor' : undefined,
           repairId: owned ? armor.id : undefined,
+          upgradeKind: owned ? 'armor' : undefined,
+          upgradeId: owned ? armor.id : undefined,
+          upgradeLv: upLv,
+          upgradeCost: upCost,
           onAction: () => onCraftArmor(armor),
         };
       });
@@ -395,62 +439,6 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
       return list;
     }
 
-    if (tab === 'upgrade') {
-      const weaps: ForgeCardEntry[] = stats.unlockedWeapons
-        .map((id) => SWORDS_DATABASE.find((s) => s.id === id))
-        .filter((s): s is SwordItem => Boolean(s))
-        .map((sword) => {
-          const lv = stats.weaponUpgrades?.[sword.id] || 0;
-          const nextCost = lv < MAX_GEAR_UPGRADE_LEVEL ? getGearUpgradeCost(sword.tier, lv, 'weapon') : undefined;
-          const bonus = calculateWeaponUpgradeBonus(lv);
-          return {
-            id: `up_w_${sword.id}`,
-            name: `${sword.name} +${lv}`,
-            icon: '⚔️',
-            rarity: getSwordRarity(sword),
-            primaryStat: `Daño ×${bonus.damageMult.toFixed(2)}`,
-            secondaryStat: `Crít. +${Math.round(bonus.bonusCrit * 100)}%`,
-            durability: getWeaponDurability(stats, sword.id),
-            maxDurability: MAX_DURABILITY,
-            owned: true,
-            cost: nextCost,
-            canAction: Boolean(nextCost && canAffordForgeCost(stats, nextCost)),
-            actionLabel: nextCost ? `MEJORAR +${lv + 1} [E]` : 'NIVEL MÁX.',
-            repairCategory: 'weapon',
-            repairId: sword.id,
-            onAction: () => onUpgradeGear('weapon', sword.id),
-          };
-        });
-
-      const arms: ForgeCardEntry[] = stats.unlockedArmors
-        .map((id) => ARMORS_DATABASE.find((a) => a.id === id))
-        .filter((a): a is ArmorItem => Boolean(a))
-        .map((armor) => {
-          const lv = stats.armorUpgrades?.[armor.id] || 0;
-          const nextCost = lv < MAX_GEAR_UPGRADE_LEVEL ? getGearUpgradeCost(armor.tier, lv, 'armor') : undefined;
-          const bonus = calculateArmorUpgradeBonus(lv);
-          return {
-            id: `up_a_${armor.id}`,
-            name: `${armor.name} +${lv}`,
-            icon: armor.icon,
-            rarity: getArmorRarity(armor),
-            primaryStat: `DEF +${Math.round(bonus.bonusDefense * 100)}%`,
-            secondaryStat: `HP ×${bonus.hpMult.toFixed(2)}`,
-            durability: getArmorDurability(stats, armor.id),
-            maxDurability: MAX_DURABILITY,
-            owned: true,
-            cost: nextCost,
-            canAction: Boolean(nextCost && canAffordForgeCost(stats, nextCost)),
-            actionLabel: nextCost ? `MEJORAR +${lv + 1} [E]` : 'NIVEL MÁX.',
-            repairCategory: 'armor',
-            repairId: armor.id,
-            onAction: () => onUpgradeGear('armor', armor.id),
-          };
-        });
-
-      return [...weaps, ...arms];
-    }
-
     if (tab === 'alchemy') {
       return POTIONS_DATABASE.map((pot) => {
         const affordable =
@@ -504,7 +492,45 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
     }
 
     if (tab === 'recycler') {
-      return RECYCLING_RECIPES.map((rec) => {
+      const salvageEntries: ForgeCardEntry[] = [];
+      inventory.slice(0, backpackCap).forEach((slot, idx) => {
+        if (!slot) return;
+        if (slot.type === 'material') return;
+        // Guard equipped gear so player never accidentally salvages their active weapon/armor
+        if (slot.type === 'sword' && slot.itemId === stats.equippedSwordId) return;
+        if (slot.type === 'armor' && slot.itemId === stats.equippedArmorId) return;
+        if (slot.type === 'artifact' && slot.itemId === stats.equippedArtifactId) return;
+
+        const yieldOut = getSalvageYieldForSlot(slot);
+        const vis = resolveInventorySlotVisual(slot);
+        const yieldSummary = [
+          yieldOut.scrap > 0 ? `⚙️+${yieldOut.scrap}` : '',
+          yieldOut.iron > 0 ? `🔩+${yieldOut.iron}` : '',
+          yieldOut.wood > 0 ? `🪵+${yieldOut.wood}` : '',
+          yieldOut.leather > 0 ? `🧶+${yieldOut.leather}` : '',
+          yieldOut.fiber > 0 ? `🌿+${yieldOut.fiber}` : '',
+          yieldOut.magicEssence > 0 ? `✨+${yieldOut.magicEssence}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
+        salvageEntries.push({
+          id: `salvage_inv_${idx}_${slot.itemId}`,
+          name: `Desarmar: ${slot.name}${slot.count > 1 ? ` (×${slot.count})` : ''}`,
+          icon: slot.icon,
+          artKind: vis.kind,
+          flaskShape: vis.flaskShape,
+          liquidColor: vis.liquidColor,
+          rarity: vis.rarity,
+          primaryStat: yieldSummary || '⚙️+1 Chatarra',
+          secondaryStat: `Ranura #${idx + 1} de tu Mochila`,
+          canAction: Boolean(onSalvageInventorySlot),
+          actionLabel: 'DESARMAR [E]',
+          onAction: () => onSalvageInventorySlot?.(idx),
+        });
+      });
+
+      const recipeEntries: ForgeCardEntry[] = RECYCLING_RECIPES.map((rec) => {
         const affordable =
           stats.wood >= (rec.cost.wood || 0) &&
           stats.stone >= (rec.cost.stone || 0) &&
@@ -520,13 +546,15 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           artKind: 'recycler',
           rarity: rec.output.diamonds ? 'legendario' : rec.output.essence ? 'epico' : rec.output.iron ? 'raro' : 'comun',
           primaryStat: rec.description,
-          secondaryStat: `Chatarra: ${stats.scrap || 0} · Carbón: ${stats.coal || 0}`,
+          secondaryStat: `Chatarra: ${stats.scrap || 0} · Cuero: ${stats.leather || 0} · Fibra: ${stats.fiber || 0}`,
           cost: rec.cost,
           canAction: affordable,
           actionLabel: 'RECICLAR [E]',
           onAction: () => onRecycleRecipe?.(rec),
         };
       });
+
+      return [...salvageEntries, ...recipeEntries];
     }
 
     if (tab === 'repair') {
@@ -549,14 +577,69 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           icon: '⚔️',
           artKind: getWeaponSilhouette(sw),
           rarity: rar,
-          primaryStat: hasRepairBench ? 'Mesa Compostura: -40% coste' : 'Reparación estándar en Forja',
+          primaryStat: hasRepairBench ? 'Mesa Compostura: -40% coste' : 'Reparación estándar en Base',
           durability: dur,
           maxDurability: MAX_DURABILITY,
           owned: true,
+          equipped: stats.equippedSwordId === id,
           cost: dur < MAX_DURABILITY ? cost : undefined,
           canAction: dur < MAX_DURABILITY && canAffordRepair(stats, cost),
           actionLabel: dur >= MAX_DURABILITY ? 'AL 100%' : 'REPARAR [E]',
           onAction: () => onRepairGear?.('weapon', id, rar),
+        });
+      }
+      for (const pieceId of stats.unlockedArmorPieces || []) {
+        const piece = getArmorPieceById(pieceId);
+        if (!piece) continue;
+        const dur = getArmorPieceDurability(stats, pieceId);
+        const rawCost = getRepairCost(dur, piece.rarity);
+        const cost = {
+          gold: Math.ceil(rawCost.gold * discountMult),
+          ...(rawCost.iron ? { iron: Math.max(1, Math.ceil(rawCost.iron * discountMult)) } : {}),
+          ...(rawCost.wood ? { wood: Math.max(1, Math.ceil(rawCost.wood * discountMult)) } : {}),
+        };
+        entries.push({
+          id: `rep_ap_${pieceId}`,
+          name: piece.name,
+          icon: ARMOR_SLOT_META[piece.slot].icon,
+          artKind: piece.slot,
+          rarity: piece.rarity,
+          primaryStat: `${ARMOR_SLOT_META[piece.slot].label} · ${hasRepairBench ? '-40% Compostura' : 'Estándar'}`,
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned: true,
+          equipped: stats.equippedArmorSet?.[piece.slot] === pieceId,
+          cost: dur < MAX_DURABILITY ? cost : undefined,
+          canAction: dur < MAX_DURABILITY && canAffordRepair(stats, cost),
+          actionLabel: dur >= MAX_DURABILITY ? 'AL 100%' : 'REPARAR [E]',
+          onAction: () => onRepairGear?.('armor_piece', pieceId, piece.rarity),
+        });
+      }
+      for (const armorId of stats.unlockedArmors) {
+        const armor = ARMORS_DATABASE.find((a) => a.id === armorId);
+        if (!armor) continue;
+        const rar = getArmorRarity(armor);
+        const dur = getArmorDurability(stats, armorId);
+        const rawCost = getRepairCost(dur, rar);
+        const cost = {
+          gold: Math.ceil(rawCost.gold * discountMult),
+          ...(rawCost.iron ? { iron: Math.max(1, Math.ceil(rawCost.iron * discountMult)) } : {}),
+        };
+        entries.push({
+          id: `rep_a_${armorId}`,
+          name: armor.name,
+          icon: armor.icon,
+          artKind: 'chest',
+          rarity: rar,
+          primaryStat: hasRepairBench ? 'Mesa Compostura: -40% coste' : 'Reparación estándar',
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned: true,
+          equipped: stats.equippedArmorId === armorId,
+          cost: dur < MAX_DURABILITY ? cost : undefined,
+          canAction: dur < MAX_DURABILITY && canAffordRepair(stats, cost),
+          actionLabel: dur >= MAX_DURABILITY ? 'AL 100%' : 'REPARAR [E]',
+          onAction: () => onRepairGear?.('armor', armorId, rar),
         });
       }
       for (const tool of ['axe', 'pickaxe', 'fishing_rod'] as ToolKey[]) {
@@ -586,7 +669,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
     }
 
     return [];
-  }, [tab, stats, hasRepairBench, onCraftSword, onCraftArmor, onCraftArmorPiece, onEquipArmorPiece, onCraftArtifact, onUpgradeAxe, onUpgradePickaxe, onUpgradeFishingRod, onUpgradeGear, onCraftPotion, onCraftPotionRecipe, onCraftCarpentryRecipe, onRecycleRecipe, onRepairGear]);
+  }, [tab, stats, inventory, backpackCap, hasRepairBench, onCraftSword, onCraftArmor, onCraftArmorPiece, onEquipArmorPiece, onCraftArtifact, onUpgradeAxe, onUpgradePickaxe, onUpgradeFishingRod, onCraftPotion, onCraftPotionRecipe, onCraftCarpentryRecipe, onRecycleRecipe, onSalvageInventorySlot, onRepairGear]);
 
   const filteredCards = useMemo(
     () => cards.filter((c) => rarityFilter === 'all' || c.rarity === rarityFilter),
@@ -630,6 +713,8 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
         {cost.fish ? <span className={(stats.fish || 0) >= cost.fish ? 'text-cyan-300' : 'text-red-400'}>🐟×{cost.fish}</span> : null}
         {cost.stone ? <span className={stats.stone >= cost.stone ? 'text-stone-300' : 'text-red-400'}>🪨×{cost.stone}</span> : null}
         {cost.gold ? <span className={stats.gold >= cost.gold ? 'text-yellow-300' : 'text-red-400'}>🪙×{cost.gold}</span> : null}
+        {(cost as { leather?: number }).leather ? <span className={(stats.leather || 0) >= (cost as { leather?: number }).leather! ? 'text-amber-300' : 'text-red-400'}>🧶×{(cost as { leather?: number }).leather}</span> : null}
+        {(cost as { fiber?: number }).fiber ? <span className={(stats.fiber || 0) >= (cost as { fiber?: number }).fiber! ? 'text-emerald-300' : 'text-red-400'}>🌿×{(cost as { fiber?: number }).fiber}</span> : null}
         {cost.gems ? <span className={totalGems >= cost.gems ? 'text-pink-300' : 'text-red-400'}>💎×{cost.gems}</span> : null}
         {cost.diamonds ? <span className={(stats.diamonds || 0) >= cost.diamonds ? 'text-cyan-300' : 'text-red-400'}>💠×{cost.diamonds}</span> : null}
         {cost.stars ? <span className={(stats.stars || 0) >= cost.stars ? 'text-amber-200' : 'text-red-400'}>⭐×{cost.stars}</span> : null}
@@ -665,18 +750,25 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           style={{ background: 'linear-gradient(90deg, #2c1f16 0%, #422918 50%, #241912 100%)' }}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-md bg-stone-950 border border-[#a87c4f] flex items-center justify-center shrink-0 shadow-inner">
-              <svg viewBox="0 0 36 36" className="w-6 h-6 sm:w-7 sm:h-7">
-                <path d="M5 24 L31 24 L29 29 L7 29 Z" fill="#7c5332" stroke="#d4b072" strokeWidth="1" />
-                <path d="M6 16 L24 16 L31 12 L27 20 L22 20 L21 24 L11 24 L10 20 L5 19 Z" fill="#94a3b8" stroke="#e2e8f0" strokeWidth="0.9" />
-                <rect x="13" y="6" width="9" height="5" rx="1" fill="#d97706" transform="rotate(-18 17 8)" />
-                <line x1="17" y1="10" x2="10" y2="17" stroke="#b07b4f" strokeWidth="2.2" />
-              </svg>
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-md bg-stone-950 border border-[#a87c4f] flex items-center justify-center shrink-0 shadow-inner text-lg">
+              {stationMode === 'pocket' ? (
+                <svg viewBox="0 0 36 36" className="w-6 h-6 sm:w-7 sm:h-7">
+                  <path d="M5 24 L31 24 L29 29 L7 29 Z" fill="#7c5332" stroke="#d4b072" strokeWidth="1" />
+                  <path d="M6 16 L24 16 L31 12 L27 20 L22 20 L21 24 L11 24 L10 20 L5 19 Z" fill="#94a3b8" stroke="#e2e8f0" strokeWidth="0.9" />
+                  <rect x="13" y="6" width="9" height="5" rx="1" fill="#d97706" transform="rotate(-18 17 8)" />
+                  <line x1="17" y1="10" x2="10" y2="17" stroke="#b07b4f" strokeWidth="2.2" />
+                </svg>
+              ) : (
+                <span>{STATION_META[stationMode].icon}</span>
+              )}
             </div>
             <div className="min-w-0">
               <h2 className="font-serif text-sm sm:text-lg font-bold tracking-[0.09em] text-amber-100 uppercase leading-tight truncate">
-                Forja Imperial · Nivel III
+                {STATION_META[stationMode].title}
               </h2>
+              <p className="text-[10px] text-amber-200/70 truncate hidden sm:block">
+                {STATION_META[stationMode].subtitle}
+              </p>
             </div>
           </div>
 
@@ -693,7 +785,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
 
           <button
             onClick={onClose}
-            aria-label="Cerrar Forja Imperial"
+            aria-label="Cerrar Mesa"
             className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-stone-950 border border-[#a87c4f] text-amber-100 hover:bg-stone-800 text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
           >
             ✕
@@ -711,61 +803,33 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           <span className="text-cyan-300">💠{stats.diamonds || 0}</span>
         </div>
 
-        {/* Body: Left Vertical Tabs + Right Forge Workspace */}
+        {/* Body: Left Vertical Tabs (strictly filtered by stationMode) + Right Workspace */}
         <div className="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden">
-          {/* Left Vertical Tabs */}
-          <div className="sm:w-40 md:w-44 bg-[#1a1410] border-b sm:border-b-0 sm:border-r border-[#5c3f26] p-1.5 sm:p-2 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto shrink-0">
-            {LEFT_TABS.map((t) => {
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => {
-                    setTab(t.id);
-                    setSelectedId('');
-                  }}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-md border text-[11px] font-serif font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
-                    active
-                      ? 'bg-[#5a3b20] border-[#d4a96a] text-amber-100 shadow-inner'
-                      : 'bg-[#261e18] border-[#4b3523] text-stone-300 hover:border-[#8c643c] hover:text-amber-100'
-                  }`}
-                >
-                  <span className="text-sm">{t.icon}</span>
-                  <span>{t.label}</span>
-                  {t.id === 'furnace' && readySmeltCount > 0 && (
-                    <span className="ml-auto px-1 rounded bg-amber-400 text-stone-950 text-[9px] font-black font-mono">
-                      {readySmeltCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            <div className="sm:mt-auto pt-0 sm:pt-2 sm:border-t border-[#3f2c1c] flex sm:flex-col gap-1 shrink-0">
-              <button
-                onClick={() => setTab('recipes')}
-                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
-                  tab === 'recipes'
-                    ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
-                    : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                <span>📋</span>
-                <span>Recetas</span>
-              </button>
-              <button
-                onClick={() => setTab('storage')}
-                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
-                  tab === 'storage'
-                    ? 'bg-amber-950 border-amber-500 text-amber-200'
-                    : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                <span>📦</span>
-                <span>Cofre Base</span>
-              </button>
+          {allowedTabs.length > 1 && (
+            <div className="sm:w-40 md:w-44 bg-[#1a1410] border-b sm:border-b-0 sm:border-r border-[#5c3f26] p-1.5 sm:p-2 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto shrink-0">
+              {allowedTabs.map((tId) => {
+                const tMeta = TAB_LABELS[tId];
+                const active = tab === tId;
+                return (
+                  <button
+                    key={tId}
+                    onClick={() => {
+                      setTab(tId);
+                      setSelectedId('');
+                    }}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-md border text-[11px] font-serif font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
+                      active
+                        ? 'bg-[#5a3b20] border-[#d4a96a] text-amber-100 shadow-inner'
+                        : 'bg-[#261e18] border-[#4b3523] text-stone-300 hover:border-[#8c643c] hover:text-amber-100'
+                    }`}
+                  >
+                    <span className="text-sm">{tMeta.icon}</span>
+                    <span>{tMeta.label}</span>
+                  </button>
+                );
+              })}
             </div>
-          </div>
+          )}
 
           {/* Right Workspace */}
           <div className="flex-1 min-h-0 flex flex-col p-2.5 sm:p-3 gap-2 overflow-hidden">
@@ -940,6 +1004,16 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {selectedCard.upgradeKind && selectedCard.upgradeId && selectedCard.upgradeCost && (
+                        <button
+                          onClick={() => onUpgradeGear(selectedCard.upgradeKind!, selectedCard.upgradeId!)}
+                          disabled={!canAffordForgeCost(stats, selectedCard.upgradeCost)}
+                          className="px-2.5 py-2 rounded border border-sky-500/80 bg-sky-950/90 hover:bg-sky-900 disabled:opacity-45 text-sky-200 text-[11px] font-bold uppercase cursor-pointer"
+                          title={`Subir a +${(selectedCard.upgradeLv || 0) + 1}`}
+                        >
+                          +{((selectedCard.upgradeLv || 0) + 1)} Nv
+                        </button>
+                      )}
                       {onRepairGear && selectedRepairCost && selectedCard.repairCategory && selectedCard.repairId && (
                         <button
                           onClick={() => onRepairGear(selectedCard.repairCategory!, selectedCard.repairId!, selectedCard.rarity)}
@@ -1084,13 +1158,18 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
                 </div>
                 <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {ESSENTIAL_RECIPES.filter((r) => recipeCategory === 'todas' || r.category === recipeCategory).map((rec) => {
-                    const cost: ExtendedForgeCost = {
+                    const cost = {
                       wood: rec.cost.wood,
                       stone: rec.cost.stone,
                       iron: rec.cost.iron,
                       gold: rec.cost.gold,
+                      coal: rec.cost.coal,
+                      diamonds: rec.cost.diamonds,
                     };
-                    const ok = canAffordForgeCost(stats, cost);
+                    const ok =
+                      canAffordForgeCost(stats, cost) &&
+                      (stats.coal ?? 0) >= (rec.cost.coal || 0) &&
+                      (stats.ironOre ?? 0) >= (rec.cost.ironOre || 0);
                     return (
                       <div key={rec.id} className="p-2.5 rounded-md bg-stone-950 border border-[#5c3f26] flex items-center justify-between gap-2">
                         <div className="min-w-0">
@@ -1114,46 +1193,80 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
             {/* Tab: Cofre Base */}
             {tab === 'storage' && (
               <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="bg-stone-950 border border-[#5c3f26] rounded-md p-2.5">
-                  <h4 className="text-xs font-serif font-bold text-amber-200 mb-2">Mochila ({backpackCap} huecos)</h4>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {inventory.slice(0, backpackCap).map((slot, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => slot && onDepositChestItem?.(idx)}
-                        disabled={!slot}
-                        className="h-11 rounded border border-stone-700 bg-stone-900 hover:border-amber-500 flex flex-col items-center justify-center text-sm cursor-pointer disabled:opacity-40"
-                        title={slot ? `Depositar ${slot.name}` : 'Vacío'}
-                      >
-                        {slot ? (
-                          <>
-                            <span>{slot.icon}</span>
-                            {slot.count > 1 && <span className="text-[9px] font-mono text-amber-300 leading-none">{slot.count}</span>}
-                          </>
-                        ) : null}
-                      </button>
-                    ))}
+                <div className="bg-stone-950 border border-[#5c3f26] rounded-md p-2.5 flex flex-col">
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-serif font-bold text-amber-200">
+                      Mochila ({inventory.slice(0, backpackCap).filter(Boolean).length}/{backpackCap} ranuras)
+                    </h4>
+                    <span className="text-[10px] text-stone-400">Toca un ítem para guardar</span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {Array.from({ length: backpackCap }, (_, idx) => {
+                      const slot = inventory[idx] ?? null;
+                      const vis = slot ? resolveInventorySlotVisual(slot) : null;
+                      const meta = vis ? RARITY_META[vis.rarity] : null;
+                      return (
+                        <button
+                          key={idx}
+                          onClick={() => slot && onDepositChestItem?.(idx)}
+                          disabled={!slot}
+                          style={meta ? { borderColor: meta.borderColor, backgroundColor: '#1a1410' } : undefined}
+                          className="relative h-14 rounded border border-stone-800 bg-stone-900/90 hover:border-amber-400 flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-default"
+                          title={slot ? `Depositar ${slot.name} (×${slot.count})` : 'Ranura vacía'}
+                        >
+                          {slot ? (
+                            <>
+                              <InventorySlotArtIcon slot={slot} size={34} />
+                              {slot.count > 1 && (
+                                <span className="absolute bottom-0.5 right-1 px-1 rounded bg-black/85 border border-stone-700 text-[9px] font-mono font-bold text-amber-200 leading-tight">
+                                  {slot.count}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="w-2 h-2 rounded-full bg-stone-800/70" />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                <div className="bg-stone-950 border border-[#5c3f26] rounded-md p-2.5">
-                  <h4 className="text-xs font-serif font-bold text-amber-200 mb-2">Cofre Imperial ({storageChest.length} huecos)</h4>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {storageChest.map((slot, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => slot && onWithdrawChestItem?.(idx)}
-                        disabled={!slot}
-                        className="h-11 rounded border border-amber-900/70 bg-stone-900 hover:border-emerald-500 flex flex-col items-center justify-center text-sm cursor-pointer disabled:opacity-40"
-                        title={slot ? `Retirar ${slot.name}` : 'Vacío'}
-                      >
-                        {slot ? (
-                          <>
-                            <span>{slot.icon}</span>
-                            {slot.count > 1 && <span className="text-[9px] font-mono text-emerald-300 leading-none">{slot.count}</span>}
-                          </>
-                        ) : null}
-                      </button>
-                    ))}
+                <div className="bg-stone-950 border border-[#5c3f26] rounded-md p-2.5 flex flex-col">
+                  <div className="flex items-center justify-between mb-2">
+                    <h4 className="text-xs font-serif font-bold text-amber-200">
+                      Cofre Imperial ({storageChest.slice(0, chestCapacity).filter(Boolean).length}/{chestCapacity} ranuras)
+                    </h4>
+                    <span className="text-[10px] text-stone-400">Toca un ítem para retirar</span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {Array.from({ length: chestCapacity }, (_, idx) => {
+                      const slot = storageChest[idx] ?? null;
+                      const vis = slot ? resolveInventorySlotVisual(slot) : null;
+                      const meta = vis ? RARITY_META[vis.rarity] : null;
+                      return (
+                        <button
+                          key={idx}
+                          onClick={() => slot && onWithdrawChestItem?.(idx)}
+                          disabled={!slot}
+                          style={meta ? { borderColor: meta.borderColor, backgroundColor: '#1a1410' } : undefined}
+                          className="relative h-14 rounded border border-amber-900/60 bg-stone-900/90 hover:border-emerald-400 flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-default"
+                          title={slot ? `Retirar ${slot.name} (×${slot.count})` : 'Hueco vacío'}
+                        >
+                          {slot ? (
+                            <>
+                              <InventorySlotArtIcon slot={slot} size={34} />
+                              {slot.count > 1 && (
+                                <span className="absolute bottom-0.5 right-1 px-1 rounded bg-black/85 border border-stone-700 text-[9px] font-mono font-bold text-emerald-300 leading-tight">
+                                  {slot.count}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="w-2 h-2 rounded-full bg-stone-800/70" />
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               </div>

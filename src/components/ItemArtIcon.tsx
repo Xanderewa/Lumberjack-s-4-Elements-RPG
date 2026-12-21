@@ -1,6 +1,13 @@
 import React from 'react';
-import type { ArmorSlot, FlaskShape, WeaponSilhouette } from '../game/equipmentData';
-import type { ItemRarity } from '../game/progression';
+import {
+  ARMOR_PIECES_DATABASE,
+  ArmorSlot,
+  FlaskShape,
+  WeaponSilhouette,
+  getWeaponSilhouette,
+} from '../game/equipmentData';
+import { getSwordRarity, ItemRarity } from '../game/progression';
+import type { InventorySlot } from '../game/types';
 
 export type ArtKind =
   | WeaponSilhouette
@@ -11,7 +18,27 @@ export type ArtKind =
   | 'furnace'
   | 'carpentry_bench'
   | 'recycler'
-  | 'repair_bench';
+  | 'repair_bench'
+  | 'artifact'
+  | 'mat_wood'
+  | 'mat_stone'
+  | 'mat_coal'
+  | 'mat_iron_ore'
+  | 'mat_gold_ore'
+  | 'mat_iron_ingot'
+  | 'mat_planks'
+  | 'mat_scrap'
+  | 'mat_leather'
+  | 'mat_fiber'
+  | 'mat_ruby'
+  | 'mat_sapphire'
+  | 'mat_emerald'
+  | 'mat_diamond'
+  | 'mat_star'
+  | 'mat_magic_essence'
+  | 'mat_dream_essence'
+  | 'mat_fish'
+  | 'mat_boss';
 
 interface ItemArtIconProps {
   kind: ArtKind;
@@ -64,8 +91,8 @@ const RARITY_PALETTE: Record<
     light: '#ffffff',
     dark: '#64748b',
     trim: '#eab308',
-    accent: '#38bdf8',
-    glow: '#7dd3fc',
+    accent: '#ef4444',
+    glow: '#ef4444',
   },
 };
 
@@ -252,14 +279,24 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
         </g>
       )}
 
-      {/* --- POTIONS & ELIXIRS --- */}
+      {/* --- ARTIFACT AMULET / RELIC --- */}
+      {kind === 'artifact' && (
+        <g>
+          <path d="M15 9 Q24 4 33 9 L29 19 L19 19 Z" fill="none" stroke={p.trim} strokeWidth="2.2" />
+          <polygon points="24,14 35,25 24,40 13,25" fill={`url(#m_${uid})`} stroke="#0f172a" strokeWidth="1.2" />
+          <polygon points="24,19 30,25 24,34 18,25" fill={glowColor || p.accent} />
+          <circle cx="24" cy="25" r="2.2" fill="#ffffff" opacity="0.85" />
+        </g>
+      )}
+
+      {/* --- POTIONS & ELIXIRS (distinct silhouettes & liquids) --- */}
       {kind === 'potion' && (
         <g>
           <rect x="20" y="7" width="8" height="5" rx="1" fill="#8b5a2b" stroke="#2c1810" strokeWidth="0.9" />
           <rect x="18" y="11" width="12" height="3.2" rx="1" fill="#cbd5e1" stroke="#334155" strokeWidth="0.9" />
           {flaskShape === 'diamond' && (
             <>
-              <polygon points="24,14 38,26 24,41 10,26" fill="#0f172a" opacity="0.35" stroke="#e2e8f0" strokeWidth="1.3" />
+              <polygon points="24,14 38,26 24,41 10,26" fill="#0f172a" opacity="0.38" stroke="#e2e8f0" strokeWidth="1.3" />
               <polygon points="14,27 34,27 24,39" fill={`url(#l_${uid})`} />
             </>
           )}
@@ -284,13 +321,13 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
           )}
           {flaskShape === 'tall_vial' && (
             <>
-              <rect x="17" y="14" width="14" height="26" rx="6" fill="#1e293b" opacity="0.38" stroke="#e2e8f0" strokeWidth="1.3" />
+              <rect x="17" y="14" width="14" height="26" rx="6" fill="#1e293b" opacity="0.42" stroke="#e2e8f0" strokeWidth="1.3" />
               <rect x="18.5" y="23" width="11" height="15.5" rx="4.5" fill={`url(#l_${uid})`} />
             </>
           )}
           {flaskShape === 'curved' && (
             <>
-              <path d="M19 14 L29 14 Q38 22 33 36 Q24 41 15 36 Q10 22 19 14 Z" fill="#1e293b" opacity="0.38" stroke="#e2e8f0" strokeWidth="1.3" />
+              <path d="M19 14 L29 14 Q38 22 33 36 Q24 41 15 36 Q10 22 19 14 Z" fill="#1e293b" opacity="0.4" stroke="#e2e8f0" strokeWidth="1.3" />
               <path d="M14 27 Q24 24 34 27 Q35 34 24 38 Q13 34 14 27 Z" fill={`url(#l_${uid})`} />
             </>
           )}
@@ -304,11 +341,161 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
           )}
           {(flaskShape === 'round' || !flaskShape) && (
             <>
-              <circle cx="24" cy="28" r="12" fill="#1e293b" opacity="0.38" stroke="#e2e8f0" strokeWidth="1.3" />
+              <circle cx="24" cy="28" r="12" fill="#1e293b" opacity="0.4" stroke="#e2e8f0" strokeWidth="1.3" />
               <path d="M13 27 A11 11 0 0 0 35 27 Z" fill={`url(#l_${uid})`} />
             </>
           )}
           <circle cx="20" cy="26" r="1.7" fill="#ffffff" opacity="0.65" />
+        </g>
+      )}
+
+      {/* --- STACKABLE RESOURCES & MATERIALS --- */}
+      {kind === 'mat_wood' && (
+        <g>
+          <rect x="8" y="26" width="28" height="10" rx="4" fill="#7c4a21" stroke="#2c1810" strokeWidth="1.1" />
+          <ellipse cx="36" cy="31" rx="3.5" ry="5" fill="#d4a373" stroke="#2c1810" strokeWidth="1" />
+          <rect x="12" y="16" width="26" height="10" rx="4" fill="#925828" stroke="#2c1810" strokeWidth="1.1" />
+          <ellipse cx="38" cy="21" rx="3.5" ry="5" fill="#e6be8a" stroke="#2c1810" strokeWidth="1" />
+          <circle cx="38" cy="21" r="1.5" fill="#925828" />
+        </g>
+      )}
+      {kind === 'mat_stone' && (
+        <g>
+          <polygon points="10,36 7,22 18,12 33,13 41,24 37,37" fill="#64748b" stroke="#0f172a" strokeWidth="1.2" />
+          <polygon points="18,12 33,13 28,25 14,22" fill="#94a3b8" />
+          <polygon points="28,25 41,24 37,37 22,36" fill="#475569" />
+          <line x1="15" y1="26" x2="25" y2="31" stroke="#cbd5e1" strokeWidth="1.1" />
+        </g>
+      )}
+      {kind === 'mat_coal' && (
+        <g>
+          <polygon points="11,36 8,24 17,12 30,11 40,21 36,36" fill="#18181b" stroke="#09090b" strokeWidth="1.2" />
+          <polygon points="17,12 30,11 26,23 14,23" fill="#3f3f46" />
+          <path d="M18 28 L25 23 L32 29" fill="none" stroke="#f97316" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="29" cy="18" r="1.8" fill="#fb923c" />
+        </g>
+      )}
+      {kind === 'mat_iron_ore' && (
+        <g>
+          <polygon points="9,36 8,22 18,12 34,13 40,26 35,37" fill="#57534e" stroke="#1c1917" strokeWidth="1.2" />
+          <polygon points="15,20 22,16 25,22 19,26" fill="#cbd5e1" stroke="#475569" strokeWidth="0.8" />
+          <polygon points="27,25 35,23 34,31 27,32" fill="#e2e8f0" stroke="#475569" strokeWidth="0.8" />
+          <polygon points="20,28 24,33 15,34" fill="#94a3b8" />
+        </g>
+      )}
+      {kind === 'mat_gold_ore' && (
+        <g>
+          <polygon points="9,36 8,22 18,12 34,13 40,26 35,37" fill="#57534e" stroke="#1c1917" strokeWidth="1.2" />
+          <polygon points="15,19 23,15 26,22 18,26" fill="#facc15" stroke="#92400e" strokeWidth="0.8" />
+          <polygon points="27,24 36,22 35,31 26,32" fill="#fde047" stroke="#92400e" strokeWidth="0.8" />
+          <circle cx="21" cy="31" r="2.2" fill="#f59e0b" />
+        </g>
+      )}
+      {kind === 'mat_iron_ingot' && (
+        <g>
+          <polygon points="8,31 15,21 38,21 41,31 35,38 11,38" fill="#64748b" stroke="#0f172a" strokeWidth="1.2" />
+          <polygon points="15,21 38,21 33,28 11,28" fill="#e2e8f0" />
+          <polygon points="11,28 33,28 35,38 11,38" fill="#94a3b8" />
+          <polygon points="14,17 20,10 38,10 34,17" fill="#cbd5e1" stroke="#334155" strokeWidth="0.9" />
+        </g>
+      )}
+      {kind === 'mat_planks' && (
+        <g>
+          <rect x="8" y="27" width="32" height="9" rx="1.5" fill="#b45309" stroke="#2c1810" strokeWidth="1.1" />
+          <rect x="10" y="14" width="30" height="9" rx="1.5" fill="#d97706" stroke="#2c1810" strokeWidth="1.1" />
+          <line x1="12" y1="18.5" x2="36" y2="18.5" stroke="#fde68a" strokeWidth="0.9" opacity="0.7" />
+          <circle cx="14" cy="18.5" r="1.3" fill="#475569" />
+          <circle cx="35" cy="18.5" r="1.3" fill="#475569" />
+          <circle cx="13" cy="31.5" r="1.3" fill="#475569" />
+        </g>
+      )}
+      {kind === 'mat_scrap' && (
+        <g>
+          <circle cx="20" cy="26" r="10" fill="#64748b" stroke="#0f172a" strokeWidth="1.2" />
+          <circle cx="20" cy="26" r="4" fill="#1e293b" />
+          <path d="M18 14 L22 14 L23 17 L17 17 Z M18 35 L22 35 L23 38 L17 38 Z M8 24 L8 28 L11 29 L11 23 Z M29 24 L29 28 L32 29 L32 23 Z" fill="#94a3b8" />
+          <rect x="26" y="12" width="14" height="10" rx="1.5" transform="rotate(20 33 17)" fill="#b45309" stroke="#1e1b18" strokeWidth="1" />
+        </g>
+      )}
+      {kind === 'mat_leather' && (
+        <g>
+          <path d="M12 12 Q24 16 36 12 Q34 24 38 35 Q24 39 10 35 Q14 24 12 12 Z" fill="#92400e" stroke="#2c1810" strokeWidth="1.2" />
+          <path d="M16 17 Q24 20 32 17 L33 32 Q24 34 15 32 Z" fill="#b45309" stroke="#78350f" strokeWidth="0.9" strokeDasharray="2 2" />
+        </g>
+      )}
+      {kind === 'mat_fiber' && (
+        <g>
+          <rect x="14" y="12" width="20" height="24" rx="4" fill="#d6d3d1" stroke="#44403c" strokeWidth="1.1" />
+          <path d="M14 17 Q24 20 34 17 M14 23 Q24 26 34 23 M14 29 Q24 32 34 29" fill="none" stroke="#84cc16" strokeWidth="2.2" />
+          <rect x="11" y="10" width="26" height="4" rx="1.5" fill="#78350f" />
+          <rect x="11" y="34" width="26" height="4" rx="1.5" fill="#78350f" />
+        </g>
+      )}
+      {(kind === 'mat_ruby' || kind === 'mat_sapphire' || kind === 'mat_emerald') && (
+        <g>
+          <polygon
+            points="24,8 37,17 34,34 24,41 14,34 11,17"
+            fill={kind === 'mat_ruby' ? '#e11d48' : kind === 'mat_sapphire' ? '#2563eb' : '#10b981'}
+            stroke="#0f172a"
+            strokeWidth="1.2"
+          />
+          <polygon
+            points="24,13 31,19 29,31 24,35 19,31 17,19"
+            fill={kind === 'mat_ruby' ? '#fda4af' : kind === 'mat_sapphire' ? '#93c5fd' : '#86efac'}
+            opacity="0.7"
+          />
+          <circle cx="21" cy="18" r="2" fill="#ffffff" opacity="0.85" />
+        </g>
+      )}
+      {kind === 'mat_diamond' && (
+        <g>
+          <polygon points="15,12 33,12 41,21 24,40 7,21" fill="#38bdf8" stroke="#0c4a6e" strokeWidth="1.2" />
+          <polygon points="15,12 33,12 29,21 19,21" fill="#bae6fd" />
+          <polygon points="19,21 29,21 24,40" fill="#7dd3fc" />
+          <circle cx="21" cy="16" r="1.8" fill="#ffffff" />
+        </g>
+      )}
+      {kind === 'mat_star' && (
+        <g>
+          <polygon
+            points="24,5 28.5,17.5 42,18 31.5,26 35,39 24,31.5 13,39 16.5,26 6,18 19.5,17.5"
+            fill="#facc15"
+            stroke="#854d0e"
+            strokeWidth="1.2"
+          />
+          <circle cx="24" cy="23" r="4.5" fill="#fef9c3" />
+        </g>
+      )}
+      {(kind === 'mat_magic_essence' || kind === 'mat_dream_essence') && (
+        <g>
+          <circle
+            cx="24"
+            cy="24"
+            r="14"
+            fill={kind === 'mat_dream_essence' ? '#701a75' : '#4c1d95'}
+            stroke={kind === 'mat_dream_essence' ? '#f472b6' : '#c084fc'}
+            strokeWidth="1.5"
+          />
+          <polygon
+            points="24,10 31,24 24,38 17,24"
+            fill={kind === 'mat_dream_essence' ? '#f9a8d4' : '#e9d5ff'}
+          />
+          <circle cx="24" cy="24" r="3" fill="#ffffff" />
+        </g>
+      )}
+      {kind === 'mat_fish' && (
+        <g>
+          <path d="M10 24 Q20 12 34 22 Q20 36 10 24 Z" fill="#38bdf8" stroke="#0c4a6e" strokeWidth="1.2" />
+          <polygon points="33,22 41,15 41,29" fill="#0284c7" stroke="#0c4a6e" strokeWidth="1" />
+          <circle cx="16" cy="22" r="2" fill="#0f172a" />
+          <path d="M21 18 Q24 23 21 28" fill="none" stroke="#bae6fd" strokeWidth="1.4" />
+        </g>
+      )}
+      {kind === 'mat_boss' && (
+        <g>
+          <polygon points="24,7 39,17 34,37 14,37 9,17" fill="#7f1d1d" stroke="#fbbf24" strokeWidth="1.4" />
+          <polygon points="24,13 33,21 24,33 15,21" fill="#ef4444" />
+          <circle cx="24" cy="22" r="3.5" fill="#fef08a" />
         </g>
       )}
 
@@ -351,5 +538,125 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
         </g>
       )}
     </svg>
+  );
+};
+
+export function resolveInventorySlotVisual(slot: InventorySlot): {
+  kind: ArtKind;
+  rarity: ItemRarity;
+  flaskShape?: FlaskShape;
+  liquidColor?: string;
+  glowColor?: string;
+} {
+  const rarity: ItemRarity = slot.rarity || 'comun';
+
+  if (slot.type === 'sword') {
+    const silhouette: WeaponSilhouette = slot.swordData ? getWeaponSilhouette(slot.swordData) : 'sword';
+    const r: ItemRarity =
+      slot.rarity || (slot.swordData ? getSwordRarity(slot.swordData) : 'comun');
+    return { kind: silhouette, rarity: r, glowColor: slot.swordData?.bladeColor };
+  }
+
+  if (slot.type === 'armor') {
+    const piece = ARMOR_PIECES_DATABASE.find((p) => p.id === slot.itemId);
+    if (piece) {
+      return { kind: piece.slot, rarity: piece.rarity };
+    }
+    return { kind: 'chest', rarity };
+  }
+
+  if (slot.type === 'axe') return { kind: 'axe', rarity };
+  if (slot.type === 'pickaxe') return { kind: 'pickaxe', rarity };
+  if (slot.type === 'fishing_rod') return { kind: 'fishing_rod', rarity };
+  if (slot.type === 'artifact') return { kind: 'artifact', rarity };
+
+  if (slot.type === 'potion') {
+    const id = slot.itemId;
+    if (id === 'potion_mp') {
+      return { kind: 'potion', rarity: 'raro', flaskShape: 'tall_vial', liquidColor: '#2563eb', glowColor: '#60a5fa' };
+    }
+    if (id === 'potion_energy') {
+      return { kind: 'potion', rarity: 'epico', flaskShape: 'diamond', liquidColor: '#f59e0b', glowColor: '#fbbf24' };
+    }
+    if (id === 'potion_speed') {
+      return { kind: 'potion', rarity: 'raro', flaskShape: 'curved', liquidColor: '#06b6d4', glowColor: '#22d3ee' };
+    }
+    if (id === 'potion_atk') {
+      return { kind: 'potion', rarity: 'legendario', flaskShape: 'spiked_fire', liquidColor: '#ea580c', glowColor: '#fb923c' };
+    }
+    if (id === 'elixir_supreme' || (slot.healHp || 0) >= 120) {
+      return { kind: 'potion', rarity: 'supremo', flaskShape: 'supreme_orb', liquidColor: '#a855f7', glowColor: '#e879f9' };
+    }
+    if ((slot.restoreMp || 0) > 0 && !(slot.healHp || 0)) {
+      return { kind: 'potion', rarity: 'raro', flaskShape: 'tall_vial', liquidColor: '#2563eb', glowColor: '#60a5fa' };
+    }
+    return { kind: 'potion', rarity: 'comun', flaskShape: 'round', liquidColor: '#dc2626', glowColor: '#f87171' };
+  }
+
+  // Stackable materials
+  switch (slot.itemId) {
+    case 'mat_wood':
+      return { kind: 'mat_wood', rarity: 'comun' };
+    case 'mat_stone':
+      return { kind: 'mat_stone', rarity: 'comun' };
+    case 'mat_coal':
+      return { kind: 'mat_coal', rarity: 'comun' };
+    case 'mat_iron_ore':
+      return { kind: 'mat_iron_ore', rarity: 'comun' };
+    case 'mat_gold_ore':
+      return { kind: 'mat_gold_ore', rarity: 'raro' };
+    case 'mat_iron_ingot':
+      return { kind: 'mat_iron_ingot', rarity: 'raro' };
+    case 'mat_planks':
+      return { kind: 'mat_planks', rarity: 'raro' };
+    case 'mat_scrap':
+      return { kind: 'mat_scrap', rarity: 'comun' };
+    case 'mat_leather':
+      return { kind: 'mat_leather', rarity: 'raro' };
+    case 'mat_fiber':
+      return { kind: 'mat_fiber', rarity: 'comun' };
+    case 'mat_ruby':
+      return { kind: 'mat_ruby', rarity: 'epico', glowColor: '#fb7185' };
+    case 'mat_sapphire':
+      return { kind: 'mat_sapphire', rarity: 'epico', glowColor: '#60a5fa' };
+    case 'mat_emerald':
+      return { kind: 'mat_emerald', rarity: 'epico', glowColor: '#4ade80' };
+    case 'mat_diamond':
+      return { kind: 'mat_diamond', rarity: 'legendario', glowColor: '#38bdf8' };
+    case 'mat_star':
+      return { kind: 'mat_star', rarity: 'supremo', glowColor: '#facc15' };
+    case 'mat_magic_essence':
+      return { kind: 'mat_magic_essence', rarity: 'epico', glowColor: '#c084fc' };
+    case 'mat_dream_essence':
+      return { kind: 'mat_dream_essence', rarity: 'legendario', glowColor: '#f472b6' };
+    case 'mat_fish':
+      return { kind: 'mat_fish', rarity: 'comun' };
+    case 'mat_boss_magma':
+    case 'mat_boss_ember':
+    case 'mat_boss_frost':
+    case 'mat_boss_soul':
+    case 'mat_boss_void':
+      return { kind: 'mat_boss', rarity: slot.itemId.includes('soul') || slot.itemId.includes('void') ? 'supremo' : 'legendario' };
+    default:
+      return { kind: 'mat_scrap', rarity };
+  }
+}
+
+export const InventorySlotArtIcon: React.FC<{
+  slot: InventorySlot;
+  size?: number;
+  className?: string;
+}> = ({ slot, size = 34, className = '' }) => {
+  const vis = resolveInventorySlotVisual(slot);
+  return (
+    <ItemArtIcon
+      kind={vis.kind}
+      rarity={vis.rarity}
+      flaskShape={vis.flaskShape}
+      liquidColor={vis.liquidColor}
+      glowColor={vis.glowColor}
+      size={size}
+      className={className}
+    />
   );
 };

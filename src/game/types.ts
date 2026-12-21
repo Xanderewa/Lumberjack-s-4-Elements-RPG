@@ -218,6 +218,14 @@ export interface BaseStructure {
   maxHp: number;
 }
 
+export type CraftingStationMode =
+  | 'pocket'
+  | 'furnace'
+  | 'carpentry'
+  | 'recycler'
+  | 'repair'
+  | 'storage';
+
 export interface FurnaceJob {
   id: string;
   recipeId: 'iron_ingot' | 'gold_bar' | 'charcoal';
@@ -679,6 +687,8 @@ export interface PlayerStats {
   // Workstation Processed Materials & Secret Test Code Flag
   planks?: number;
   scrap?: number;
+  leather?: number;
+  fiber?: number;
   supremeCodeUnlocked?: boolean;
 }
 
@@ -751,6 +761,7 @@ export interface EnemyConfig {
   isPassiveAnimal?: boolean;
   bossTitle?: string;
   elementTag?: ElementType | 'imagination';
+  level?: number;
   behavior: 'chase' | 'kite' | 'dash' | 'boss' | 'spider' | 'witch' | 'treant' | 'wander';
   attackRange: number;
   attackCooldown: number;
@@ -894,6 +905,7 @@ export interface BossStatusInfo {
   maxHp: number;
   phase: number;
   floor?: number;
+  level?: number;
   difficulty?: DifficultyMode;
 }
 

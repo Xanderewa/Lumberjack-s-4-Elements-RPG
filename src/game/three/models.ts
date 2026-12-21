@@ -936,38 +936,40 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
   }
 
   if (t === 'ash_executioner') {
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.42, metalness: 0.72 });
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.42, metalness: 0.78, flatShading: true });
     const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    const cloakMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85, side: THREE.DoubleSide });
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.3, 0.86, 10), armorMat);
-    torso.scale.set(1.12, 1.0, 0.75);
-    torso.position.y = 1.02;
+    const cloakMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.85, flatShading: true });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.3, 0.92, 6), armorMat);
+    torso.scale.set(1.14, 1.0, 0.78);
+    torso.position.y = 1.04;
     torso.castShadow = true;
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), armorMat);
-    helm.scale.set(0.95, 1.12, 0.95);
-    helm.position.y = 1.72;
-    const visor = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.032, 6, 12, Math.PI * 0.75), emberMat);
-    visor.rotation.x = Math.PI / 2;
-    visor.rotation.z = -Math.PI * 0.88;
-    visor.position.set(0, 1.74, 0.12);
-    const cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.44, 1.1, 8, 1, true, Math.PI * 0.65, Math.PI * 0.7), cloakMat);
-    cloak.position.set(0, 0.86, -0.05);
-    const axeShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.7, 7), mats.bark);
-    axeShaft.position.set(0.58, 1.05, 0.25);
-    axeShaft.rotation.x = 0.25;
-    const axeBlade = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), emberMat);
-    axeBlade.scale.set(0.25, 1.0, 0.85);
-    axeBlade.position.set(0.58, 1.72, 0.52);
-    for (const lx of [-0.2, 0.2]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.58, 8), armorMat);
-      leg.position.set(lx, 0.29, 0);
-      body.add(leg);
-      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), armorMat);
-      pauldron.position.set(lx * 2.1, 1.32, 0);
-      body.add(pauldron);
+    const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.48, 0.36), armorMat);
+    chestPlate.position.set(0, 1.15, 0.08);
+    const helm = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.38, 6), armorMat);
+    helm.position.y = 1.74;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.08), emberMat);
+    visor.position.set(0, 1.76, 0.22);
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.12, 0.08), cloakMat);
+    cloak.position.set(0, 0.86, -0.24);
+    cloak.rotation.x = 0.12;
+    const axeShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 1.85, 6), mats.bark);
+    axeShaft.position.set(0.62, 1.08, 0.28);
+    axeShaft.rotation.x = 0.28;
+    const axeBlade = new THREE.Mesh(new THREE.OctahedronGeometry(0.4, 0), emberMat);
+    axeBlade.scale.set(0.24, 1.05, 0.9);
+    axeBlade.position.set(0.62, 1.8, 0.56);
+    for (const lx of [-0.22, 0.22]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, 0.24), armorMat);
+      leg.position.set(lx, 0.31, 0);
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.34), armorMat);
+      pauldron.position.set(lx * 2.2, 1.38, 0);
+      pauldron.rotation.z = lx < 0 ? 0.32 : -0.32;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.32, 4), emberMat);
+      spike.position.set(lx * 2.4, 1.56, 0);
+      body.add(leg, pauldron, spike);
     }
-    body.add(torso, helm, visor, cloak, axeShaft, axeBlade);
-    group.scale.setScalar(scale * 0.95);
+    body.add(torso, chestPlate, helm, visor, cloak, axeShaft, axeBlade);
+    group.scale.setScalar(scale * 1.0);
     return group;
   }
 
@@ -1107,41 +1109,58 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
     const isQueen = t === 'spider_queen';
     const chitinMat = new THREE.MeshStandardMaterial({
       color: isQueen ? 0x18181b : 0x27272a,
-      roughness: 0.42,
-      metalness: 0.22,
+      roughness: 0.4,
+      metalness: 0.35,
+      flatShading: true,
     });
-    const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 8), chitinMat);
-    thorax.position.set(0, 0.4, 0.16);
+    const venomMat = mats.createOreCrystalMaterial(isQueen ? '#22c55e' : '#84cc16', isQueen ? 0.65 : 0.2);
+    const thorax = new THREE.Mesh(new THREE.DodecahedronGeometry(isQueen ? 0.4 : 0.32, 0), chitinMat);
+    thorax.scale.set(1.15, 0.72, 1.15);
+    thorax.position.set(0, 0.44, 0.22);
+    thorax.castShadow = true;
     const abdomen = new THREE.Mesh(
-      new THREE.SphereGeometry(isQueen ? 0.58 : 0.44, 10, 10),
-      isQueen ? mats.createOreCrystalMaterial('#22c55e', 0.45) : chitinMat
+      new THREE.DodecahedronGeometry(isQueen ? 0.66 : 0.45, 0),
+      isQueen ? venomMat : chitinMat
     );
-    abdomen.position.set(0, 0.52, -0.45);
+    abdomen.scale.set(1.08, 0.88, 1.25);
+    abdomen.position.set(0, 0.58, -0.52);
     abdomen.castShadow = true;
     body.add(thorax, abdomen);
 
-    // Glowing red spider eyes
+    // Chitinous fangs & crown of glowing crimson eyes
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-    for (const ex of [-0.14, -0.05, 0.05, 0.14]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), eyeMat);
-      eye.position.set(ex, 0.44, 0.44);
+    for (const ex of [-0.16, -0.06, 0.06, 0.16]) {
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.06, 0.06), eyeMat);
+      eye.position.set(ex, 0.48, 0.55);
       body.add(eye);
     }
+    for (const fx of [-0.14, 0.14]) {
+      const fang = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.26, 4), mats.ironMetal);
+      fang.rotation.x = Math.PI * 0.75;
+      fang.position.set(fx, 0.3, 0.58);
+      body.add(fang);
+    }
 
-    // 8 articulated legs
+    // 8 articulated angular two-segment spider legs
     for (let i = 0; i < 4; i++) {
-      const zOff = -0.18 + i * 0.18;
+      const zOff = -0.22 + i * 0.2;
       for (const side of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.025, 0.72, 5), chitinMat);
-        leg.position.set(side * 0.48, 0.28, zOff);
-        leg.rotation.z = side * 0.95;
-        body.add(leg);
+        const femur = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.09), chitinMat);
+        femur.position.set(side * 0.42, 0.58, zOff);
+        femur.rotation.z = side * 0.55;
+        const tibia = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.58, 4), chitinMat);
+        tibia.position.set(side * 0.7, 0.26, zOff);
+        tibia.rotation.z = side * -2.8;
+        body.add(femur, tibia);
       }
     }
     if (isQueen) {
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.3, 6), mats.goldMetal);
-      crown.position.set(0, 0.85, 0.16);
-      body.add(crown);
+      for (let c = 0; c < 4; c++) {
+        const a = (c / 4) * Math.PI * 2;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.34, 4), mats.goldMetal);
+        spire.position.set(Math.cos(a) * 0.18, 0.88, 0.22 + Math.sin(a) * 0.18);
+        body.add(spire);
+      }
     }
   } else if (t === 'witch') {
     const robeMat = new THREE.MeshStandardMaterial({ color: 0x321c38, roughness: 0.82, flatShading: true });
@@ -1230,58 +1249,136 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
     crystal.position.set(0.78, 2.52, 0.22);
     body.add(robe, torso, cloak, skull, jaw, halo, staff, crystal);
   } else if (t === 'cursed_treant') {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.62, 1.75, 8), mats.bark);
-    trunk.position.y = 0.9;
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.68, 1.9, 7), mats.bark);
+    trunk.position.y = 0.95;
     trunk.castShadow = true;
-    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), mats.ancientFoliage);
-    crown.position.y = 2.05;
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.05, 0), mats.ancientFoliage);
+    crown.scale.set(1.15, 0.85, 1.05);
+    crown.position.y = 2.15;
     crown.castShadow = true;
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.26, 0),
+      mats.createOreCrystalMaterial('#f97316', 1.25)
+    );
+    core.position.set(0, 1.02, 0.45);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
     for (const ex of [-0.2, 0.2]) {
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.1), eyeMat);
-      eye.position.set(ex, 1.22, 0.44);
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.08), eyeMat);
+      eye.position.set(ex, 1.46, 0.46);
       body.add(eye);
     }
-    for (const ax of [-0.72, 0.72]) {
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 1.2, 6), mats.bark);
-      arm.position.set(ax, 1.15, 0.25);
-      arm.rotation.z = ax < 0 ? 0.45 : -0.45;
-      arm.rotation.x = 0.5;
-      body.add(arm);
+    for (const ax of [-0.78, 0.78]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.28, 0.22), mats.bark);
+      arm.position.set(ax, 1.22, 0.28);
+      arm.rotation.z = ax < 0 ? 0.48 : -0.48;
+      arm.rotation.x = 0.55;
+      const thorn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.36, 4), mats.ancientFoliage);
+      thorn.position.set(ax * 1.15, 1.65, 0.2);
+      body.add(arm, thorn);
     }
-    body.add(trunk, crown);
-  } else if (t === 'magma_golem' || t === 'ice_boss' || t === 'fire_wyrm') {
-    const isIce = t === 'ice_boss';
-    const isFire = t === 'fire_wyrm';
-    const bodyMat = isIce
-      ? mats.createOreCrystalMaterial('#38bdf8', 0.25)
-      : isFire
-        ? mats.createOreCrystalMaterial('#b91c1c', 0.45)
-        : mats.stoneDark;
-    const coreMat = new THREE.MeshBasicMaterial({ color: isIce ? 0xbae6fd : 0xfacc15 });
-    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 0), bodyMat);
-    torso.position.y = 1.05;
-    torso.scale.set(1.15, 1.2, 0.9);
+    body.add(trunk, crown, core);
+  } else if (t === 'magma_golem') {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.78, flatShading: true });
+    const magmaMat = mats.createOreCrystalMaterial('#f97316', 1.45);
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.86, 0), stoneMat);
+    torso.position.y = 1.38;
+    torso.scale.set(1.28, 1.12, 0.92);
     torso.castShadow = true;
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), coreMat);
-    core.position.set(0, 1.08, 0.52);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 0.52), bodyMat);
-    head.position.y = 1.85;
-    for (const sx of [-0.95, 0.95]) {
-      const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), bodyMat);
-      fist.position.set(sx, 0.85, 0.25);
-      fist.castShadow = true;
-      body.add(fist);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 0), magmaMat);
+    core.position.set(0, 1.38, 0.65);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.5, 0.54), stoneMat);
+    head.position.set(0, 2.24, 0.08);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.08), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    visor.position.set(0, 2.26, 0.36);
+    for (const sx of [-1, 1]) {
+      const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), stoneMat);
+      shoulder.position.set(sx * 1.05, 1.82, 0);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 4), magmaMat);
+      spire.position.set(sx * 1.18, 2.22, -0.04);
+      spire.rotation.z = sx * -0.35;
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.85, 0.44), stoneMat);
+      forearm.position.set(sx * 1.12, 1.08, 0.25);
+      forearm.rotation.x = 0.35;
+      const knuckle = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), magmaMat);
+      knuckle.position.set(sx * 1.12, 0.62, 0.48);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.72, 0.42), stoneMat);
+      leg.position.set(sx * 0.42, 0.36, 0);
+      body.add(shoulder, spire, forearm, knuckle, leg);
     }
-    if (isFire) {
-      for (const side of [-1, 1]) {
-        const wing = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.65, 0.08), mats.createOreCrystalMaterial('#f97316', 0.7));
-        wing.position.set(side * 0.95, 1.65, -0.35);
-        wing.rotation.z = side * -0.4;
-        body.add(wing);
-      }
+    body.add(torso, core, head, visor);
+  } else if (t === 'ice_boss') {
+    const furMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.74, flatShading: true });
+    const frostMat = mats.createOreCrystalMaterial('#38bdf8', 1.15);
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.88, 0), furMat);
+    torso.position.y = 1.32;
+    torso.scale.set(1.32, 1.15, 0.96);
+    torso.castShadow = true;
+    const frostChest = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), frostMat);
+    frostChest.position.set(0, 1.36, 0.68);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.52, 0.56), furMat);
+    head.position.set(0, 2.18, 0.14);
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.68, 5), frostMat);
+      horn.position.set(sx * 0.36, 2.52, 0.05);
+      horn.rotation.z = sx * -0.45;
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.06), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      eye.position.set(sx * 0.14, 2.22, 0.43);
+      const shoulderIce = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.72, 5), frostMat);
+      shoulderIce.position.set(sx * 1.04, 1.88, -0.05);
+      shoulderIce.rotation.z = sx * -0.5;
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.96, 0.42), furMat);
+      arm.position.set(sx * 1.1, 1.08, 0.22);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.72, 0.42), furMat);
+      leg.position.set(sx * 0.42, 0.36, 0);
+      body.add(horn, eye, shoulderIce, arm, leg);
     }
-    body.add(torso, core, head);
+    body.add(torso, frostChest, head);
+  } else if (t === 'fire_wyrm') {
+    const scaleMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.42, metalness: 0.38, flatShading: true });
+    const emberMat = mats.createOreCrystalMaterial('#f97316', 1.35);
+    const wingMat = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0xdc2626, emissiveIntensity: 0.75, roughness: 0.45, side: THREE.DoubleSide });
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.62, 1.3, 6), scaleMat);
+    torso.position.y = 1.34;
+    torso.castShadow = true;
+    const bellyCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), emberMat);
+    bellyCore.position.set(0, 1.36, 0.46);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.36, 0.64, 6), scaleMat);
+    neck.position.set(0, 2.08, 0.22);
+    neck.rotation.x = 0.25;
+    const skull = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.88), scaleMat);
+    skull.position.set(0, 2.42, 0.56);
+    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.16, 0.72), emberMat);
+    jaw.position.set(0, 2.16, 0.6);
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.68, 5), mats.ironMetal);
+      horn.position.set(sx * 0.24, 2.74, 0.24);
+      horn.rotation.x = -0.5;
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.08), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      eye.position.set(sx * 0.24, 2.48, 0.94);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.76, 0.34), scaleMat);
+      leg.position.set(sx * 0.36, 0.38, -0.05);
+      body.add(horn, eye, leg);
+    }
+    const leftWing = new THREE.Group();
+    leftWing.name = 'leftWing';
+    leftWing.position.set(-0.44, 1.65, -0.15);
+    const lwBlade = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.82, 0.08), wingMat);
+    lwBlade.position.set(-0.82, 0.18, 0);
+    lwBlade.rotation.z = 0.24;
+    leftWing.add(lwBlade);
+
+    const rightWing = new THREE.Group();
+    rightWing.name = 'rightWing';
+    rightWing.position.set(0.44, 1.65, -0.15);
+    const rwBlade = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.82, 0.08), wingMat);
+    rwBlade.position.set(0.82, 0.18, 0);
+    rwBlade.rotation.z = -0.24;
+    rightWing.add(rwBlade);
+
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.4, 5), scaleMat);
+    tail.rotation.x = -Math.PI / 2 - 0.15;
+    tail.position.set(0, 0.96, -1.05);
+    body.add(torso, bellyCore, neck, skull, jaw, leftWing, rightWing, tail);
   } else if (t === 'crystal_stag') {
     const bodyMat = mats.createOreCrystalMaterial('#22d3ee', 0.45);
     const antlerMat = mats.createOreCrystalMaterial('#f472b6', 0.95);
@@ -1403,43 +1500,64 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
     }
     body.add(torso);
   } else if (t === 'prism_chimera') {
-    // Boss: Prism Chimera of the Imagination Realm
+    // Boss: Prism Chimera of the Imagination Realm with articulated wings & astral crest
     const baseMat = mats.createOreCrystalMaterial('#a855f7', 0.65);
-    const wingCyan = mats.createOreCrystalMaterial('#38bdf8', 0.9);
-    const wingPink = mats.createOreCrystalMaterial('#f472b6', 0.9);
-    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.92, 0), baseMat);
-    torso.position.y = 1.22;
-    torso.scale.set(1.15, 1.05, 1.35);
-    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.56, 0), mats.goldMetal);
-    head.position.set(0, 1.95, 0.85);
-    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 8, 18), wingCyan);
-    crown.position.set(0, 2.38, 0.82);
+    const wingCyan = mats.createOreCrystalMaterial('#38bdf8', 0.95);
+    const wingPink = mats.createOreCrystalMaterial('#f472b6', 0.95);
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), baseMat);
+    torso.position.y = 1.28;
+    torso.scale.set(1.18, 1.05, 1.42);
+    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.58, 0), mats.goldMetal);
+    head.position.set(0, 2.02, 0.88);
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.08, 6, 12), wingCyan);
+    crown.position.set(0, 2.48, 0.82);
     crown.rotation.x = Math.PI / 2;
-    const wingL = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.78, 0.1), wingCyan);
-    wingL.position.set(-1.18, 1.65, -0.15);
-    wingL.rotation.z = 0.42;
-    const wingR = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.78, 0.1), wingPink);
-    wingR.position.set(1.18, 1.65, -0.15);
-    wingR.rotation.z = -0.42;
+
+    const leftWing = new THREE.Group();
+    leftWing.name = 'leftWing';
+    leftWing.position.set(-0.62, 1.65, -0.15);
+    const wingL = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.82, 0.1), wingCyan);
+    wingL.position.set(-0.78, 0.2, 0);
+    wingL.rotation.z = 0.28;
+    leftWing.add(wingL);
+
+    const rightWing = new THREE.Group();
+    rightWing.name = 'rightWing';
+    rightWing.position.set(0.62, 1.65, -0.15);
+    const wingR = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.82, 0.1), wingPink);
+    wingR.position.set(0.78, 0.2, 0);
+    wingR.rotation.z = -0.28;
+    rightWing.add(wingR);
+
+    for (const lx of [-0.45, 0.45]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.72, 0.34), baseMat);
+      leg.position.set(lx, 0.36, 0.35);
+      const backLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.72, 0.34), baseMat);
+      backLeg.position.set(lx, 0.36, -0.55);
+      body.add(leg, backLeg);
+    }
     const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-    core.position.set(0, 1.25, 0.98);
-    body.add(torso, head, crown, wingL, wingR, core);
+    core.position.set(0, 1.3, 1.04);
+    body.add(torso, head, crown, leftWing, rightWing, core);
   } else if (t === 'golem') {
     const bodyMat = mats.stoneDark;
-    const seamMat = mats.createOreCrystalMaterial('#38bdf8', 0.65);
-    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 0), bodyMat);
-    torso.position.y = 0.98;
-    torso.scale.set(1.15, 1.18, 0.92);
+    const seamMat = mats.createOreCrystalMaterial('#38bdf8', 0.8);
+    const torso = new THREE.Mesh(new THREE.DodecahedronGeometry(0.76, 0), bodyMat);
+    torso.position.y = 1.15;
+    torso.scale.set(1.2, 1.18, 0.94);
     torso.castShadow = true;
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), seamMat);
-    core.position.set(0, 1.0, 0.48);
-    const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), mats.stoneLight);
-    head.position.y = 1.72;
-    for (const sx of [-0.88, 0.88]) {
-      const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(0.34, 0), bodyMat);
-      fist.position.set(sx, 0.82, 0.22);
-      fist.castShadow = true;
-      body.add(fist);
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), seamMat);
+    core.position.set(0, 1.16, 0.56);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.4, 0.44), mats.stoneLight);
+    head.position.set(0, 1.92, 0.08);
+    for (const sx of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.28, 0.42), bodyMat);
+      pauldron.position.set(sx * 0.92, 1.54, 0);
+      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.76, 0.34), mats.stoneLight);
+      forearm.position.set(sx * 0.95, 0.92, 0.18);
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.6, 0.34), bodyMat);
+      leg.position.set(sx * 0.36, 0.3, 0);
+      body.add(pauldron, forearm, leg);
     }
     body.add(torso, core, head);
   } else if (t === 'goblin') {
@@ -1585,7 +1703,9 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
     body.add(torso, head);
   }
 
-  group.scale.setScalar(config.isBoss ? Math.min(1.55, scale * 0.72) : scale * 0.96);
+  group.scale.setScalar(
+    config.isBoss ? Math.min(1.65, Math.max(1.24, scale * 0.85)) : scale * 1.0
+  );
   return group;
 }
 

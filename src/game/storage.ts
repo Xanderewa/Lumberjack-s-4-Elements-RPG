@@ -12,6 +12,10 @@ import { createDefaultBaseStructures, normalizeBaseStructuresToPlot } from './su
 import { MAX_ENERGY, computeEnergyRegen } from './regionalMap';
 import { getBackpackCapacity } from './smelting';
 import { DEFAULT_UNLOCKED_SKILLS, MAX_DURABILITY } from './progression';
+import {
+  ensureSlotLength,
+  migrateLegacyResourcesToInventory,
+} from './resourceInventory';
 
 const SAVE_KEY = 'lumberjacks_quest_save_v4';
 
@@ -188,7 +192,7 @@ export function createInitialStats(): PlayerStats {
     energyUpdatedAt: Date.now(),
     baseStructures: createDefaultBaseStructures(),
     furnaceQueue: [],
-    storageChest: new Array(16).fill(null),
+    storageChest: new Array(24).fill(null),
     raidedBases: {},
     weaponDurability: { sword_wood: MAX_DURABILITY },
     armorDurability: {},
@@ -198,11 +202,14 @@ export function createInitialStats(): PlayerStats {
     unlockedArmorPieces: [],
     armorPieceDurability: {},
     planks: 4,
-    scrap: 2
+    scrap: 2,
+    leather: 4,
+    fiber: 4,
   };
 }
 
-export function createInitialInventory(): (InventorySlot | null)[] {
+export function createInitialInventory(seedStats?: PlayerStats): (InventorySlot | null)[] {
+  const stats = seedStats || createInitialStats();
   const inv: (InventorySlot | null)[] = new Array(20).fill(null);
 
   inv[0] = {
@@ -214,7 +221,8 @@ export function createInitialInventory(): (InventorySlot | null)[] {
     count: 1,
     maxStack: 1,
     description: 'Espada básica de combate.',
-    swordData: SWORDS_DATABASE[0]
+    swordData: SWORDS_DATABASE[0],
+    rarity: 'comun',
   };
   inv[1] = {
     id: 'slot_potion_hp',
@@ -225,7 +233,8 @@ export function createInitialInventory(): (InventorySlot | null)[] {
     count: 3,
     maxStack: 10,
     description: 'Restaura +45 HP instantáneamente.',
-    healHp: 45
+    healHp: 45,
+    rarity: 'comun',
   };
   inv[2] = {
     id: 'slot_potion_mp',
@@ -236,7 +245,8 @@ export function createInitialInventory(): (InventorySlot | null)[] {
     count: 2,
     maxStack: 10,
     description: 'Restaura +35 MP para conjurar magia.',
-    restoreMp: 35
+    restoreMp: 35,
+    rarity: 'comun',
   };
   inv[3] = {
     id: 'slot_pickaxe_rustic',
@@ -246,7 +256,8 @@ export function createInitialInventory(): (InventorySlot | null)[] {
     icon: '⛏️',
     count: 1,
     maxStack: 1,
-    description: 'Herramienta esencial para extraer piedra y minerales en el subterráneo.'
+    description: 'Herramienta esencial para extraer piedra y minerales en el subterráneo.',
+    rarity: 'comun',
   };
   inv[4] = {
     id: 'slot_fishing_rod',
@@ -256,10 +267,11 @@ export function createInitialInventory(): (InventorySlot | null)[] {
     icon: '🎣',
     count: 1,
     maxStack: 1,
-    description: 'Permite pescar en las charcas y lagos de agua del mapa principal.'
+    description: 'Permite pescar en las charcas y lagos de agua del mapa principal.',
+    rarity: 'comun',
   };
 
-  return inv;
+  return migrateLegacyResourcesToInventory(stats, inv, getBackpackCapacity(stats.backpackLevel ?? 0)).inventory;
 }
 
 export function loadGame(): SaveData {
@@ -299,7 +311,8 @@ export function loadGame(): SaveData {
               data.stats.prologue?.storySeen ??
               ((data.stats.level ?? 1) > 1 || (data.stats.enemiesDefeated ?? 0) >= 2),
           },
-          difficulty: data.stats.difficulty || 'normal',
+          difficulty:
+            data.stats.difficulty === 'extreme' ? 'extreme' : 'normal',
           unlockedClasses: data.stats.unlockedClasses || ['lumberjack', 'dwarf', 'mage'],
           unlockedSkins: Array.from(
             new Set([
@@ -341,12 +354,17 @@ export function loadGame(): SaveData {
           },
           coal: data.stats.coal ?? 4,
           ironOre: data.stats.ironOre ?? 4,
+          leather: data.stats.leather ?? 4,
+          fiber: data.stats.fiber ?? 4,
           backpackLevel: data.stats.backpackLevel ?? 0,
           baseStructures: Array.isArray(data.stats.baseStructures) && data.stats.baseStructures.length > 0
             ? normalizeBaseStructuresToPlot(data.stats.baseStructures)
             : createDefaultBaseStructures(),
           furnaceQueue: Array.isArray(data.stats.furnaceQueue) ? data.stats.furnaceQueue : [],
-          storageChest: Array.isArray(data.stats.storageChest) ? data.stats.storageChest : new Array(16).fill(null),
+          storageChest: ensureSlotLength(
+            Array.isArray(data.stats.storageChest) ? data.stats.storageChest : [],
+            24
+          ),
           raidedBases: data.stats.raidedBases && typeof data.stats.raidedBases === 'object' ? data.stats.raidedBases : {},
           dashCooldown: data.stats.dashCooldown ?? 0,
           dashMaxCooldown: data.stats.dashMaxCooldown ?? 3200,
@@ -381,10 +399,14 @@ export function loadGame(): SaveData {
         mergedStats.energyUpdatedAt = energyRes.energyUpdatedAt;
 
         const targetSlots = getBackpackCapacity(mergedStats.backpackLevel ?? 0);
-        const loadedInv: (InventorySlot | null)[] = Array.isArray(data.inventory)
+        const rawInv: (InventorySlot | null)[] = Array.isArray(data.inventory)
           ? [...data.inventory]
-          : createInitialInventory();
-        while (loadedInv.length < targetSlots) loadedInv.push(null);
+          : createInitialInventory(mergedStats);
+        const migrated = migrateLegacyResourcesToInventory(
+          mergedStats,
+          ensureSlotLength(rawInv, targetSlots),
+          targetSlots
+        );
 
         const loadedQuests = data.quests
           ? ensureQuestResets({
@@ -397,10 +419,10 @@ export function loadGame(): SaveData {
           : createInitialQuestsState();
 
         return {
-          stats: mergedStats,
-          inventory: loadedInv,
+          stats: migrated.stats,
+          inventory: migrated.inventory,
           openedChestIds: data.openedChestIds || [],
-          clearedDungeons: mergedStats.dungeonsCleared,
+          clearedDungeons: migrated.stats.dungeonsCleared,
           redeemedCodes: data.redeemedCodes || [],
           lastDailyClaimTime: data.lastDailyClaimTime || 0,
           dailyStreak: data.dailyStreak || 1,
@@ -414,25 +436,13 @@ export function loadGame(): SaveData {
     console.warn('Could not read save from localStorage, creating fresh save:', err);
   }
 
+  const freshStats = createInitialStats();
+  const freshInv = createInitialInventory(freshStats);
   return {
-    stats: createInitialStats(),
-    inventory: createInitialInventory(),
+    stats: freshStats,
+    inventory: freshInv,
     openedChestIds: [],
-    clearedDungeons: {
-      overworld: false,
-      subterranean: false,
-      lava: false,
-      fire: false,
-      ice: false,
-      infernal: false,
-      imagination: false,
-      infernal_lands: false,
-      castle_interior: false,
-      house_interior: false,
-      cosmic_void: false,
-      survival_base: false,
-      regional_zone: false
-    },
+    clearedDungeons: { ...freshStats.dungeonsCleared },
     redeemedCodes: [],
     lastDailyClaimTime: 0,
     dailyStreak: 1,

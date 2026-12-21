@@ -82,6 +82,15 @@ import {
   getSkillPowerMult,
   isSkillUnlockedInStats,
 } from './progression';
+import { getBackpackCapacity } from './smelting';
+import {
+  ResourceBundle,
+  consumeResourceFromInventory,
+  ensureSlotLength,
+  grantResourceBundle,
+  rollAnarchicBonusLoot,
+  syncStatsResourcesFromInventory,
+} from './resourceInventory';
 
 export interface GameEngineCallbacks {
   onStatsUpdate: (stats: PlayerStats, dungeonId: DungeonId, dayTime: number) => void;
@@ -186,6 +195,7 @@ export class GameEngine {
   private notifiedSmeltIds = new Set<string>();
   private lastMusicTheme: string = '';
   private lastTrackUrl: string = '';
+  private lastBackpackFullToastMs: number = 0;
   public isModalOpen: boolean = false;
   public isBuildMode: boolean = false;
   public onBuildHover?: (worldPx: { x: number; y: number }) => void;
@@ -205,7 +215,8 @@ export class GameEngine {
 
     const save = initialSave || loadGame();
     this.openedChestIds = save.openedChestIds || [];
-    this.inventory = save.inventory || createInitialInventory();
+    const cap = getBackpackCapacity(save.stats.backpackLevel ?? 0);
+    this.inventory = ensureSlotLength(save.inventory || createInitialInventory(save.stats), cap);
     this.quests = ensureQuestResets(save.quests || createInitialQuestsState());
 
     this.world = new WorldManager(this.openedChestIds);
@@ -218,6 +229,30 @@ export class GameEngine {
     this.setupInputs();
     this.resize();
     window.addEventListener('resize', this.resize);
+  }
+
+  private grantResources(
+    bundle: ResourceBundle,
+    overflowToChest = false
+  ): { addedTotal: number; overflowTotal: number; sentToChestTotal: number } {
+    const cap = getBackpackCapacity(this.player.stats.backpackLevel ?? 0);
+    const res = grantResourceBundle(this.player.stats, this.inventory, bundle, cap, overflowToChest);
+    this.player.stats = res.stats;
+    this.inventory = res.inventory;
+    this.callbacks.onInventoryUpdate([...this.inventory]);
+    if (res.overflowTotal > 0 && !overflowToChest) {
+      const now = performance.now();
+      if (now - this.lastBackpackFullToastMs > 3000) {
+        this.lastBackpackFullToastMs = now;
+        this.addFloatingText('¡Mochila llena! Guarda en Cofre de Base', this.player.x, this.player.y - 44, '#f87171', true);
+        this.callbacks.onSecretMissionToast?.('⚠️ Mochila llena: algunos recursos no cupieron. Vacía ranuras en el Cofre de Base.');
+      }
+    }
+    return {
+      addedTotal: res.addedTotal,
+      overflowTotal: res.overflowTotal,
+      sentToChestTotal: res.sentToChestTotal,
+    };
   }
 
   public setDifficulty(mode: DifficultyMode) {
@@ -248,16 +283,19 @@ export class GameEngine {
       this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + reward.gold;
       this.emitQuestEvent('gold_earned', reward.gold);
     }
-    if (reward.wood) this.player.stats.wood += reward.wood;
-    if (reward.stone) this.player.stats.stone += reward.stone;
-    if (reward.iron) this.player.stats.iron += reward.iron;
-    if (reward.essence) this.player.stats.magicEssence += reward.essence;
-    if (reward.dreamEssence) this.player.stats.dreamEssence += reward.dreamEssence;
+    const resBundle: ResourceBundle = {
+      wood: reward.wood || 0,
+      stone: reward.stone || 0,
+      iron: reward.iron || 0,
+      magicEssence: reward.essence || 0,
+      dreamEssence: reward.dreamEssence || 0,
+    };
     if (reward.gems) {
-      this.player.stats.gems.ruby += reward.gems;
-      this.player.stats.gems.sapphire += Math.max(1, Math.floor(reward.gems / 2));
-      this.player.stats.gems.emerald += Math.max(1, Math.floor(reward.gems / 2));
+      resBundle.ruby = reward.gems;
+      resBundle.sapphire = Math.max(1, Math.floor(reward.gems / 2));
+      resBundle.emerald = Math.max(1, Math.floor(reward.gems / 2));
     }
+    this.grantResources(resBundle, true);
     if (reward.statPoints) this.player.stats.statPoints += reward.statPoints;
     if (reward.achievementId && !this.player.stats.unlockedAchievements.includes(reward.achievementId)) {
       this.player.stats.unlockedAchievements.push(reward.achievementId);
@@ -335,10 +373,12 @@ export class GameEngine {
       const r = PROLOGUE_COMPLETION_REWARD;
       this.player.stats.gold += r.gold;
       this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + r.gold;
-      this.player.stats.wood += r.wood;
-      this.player.stats.stone += r.stone;
-      this.player.stats.diamonds = (this.player.stats.diamonds || 0) + r.diamonds;
-      this.player.stats.stars = (this.player.stats.stars || 0) + r.stars;
+      this.grantResources({
+        wood: r.wood,
+        stone: r.stone,
+        diamonds: r.diamonds,
+        stars: r.stars,
+      }, true);
       this.addXp(r.xp);
       sound.playVictory();
       this.addFloatingText('¡Prólogo de Zar Du Completado!', this.player.x, this.player.y - 52, '#facc15', true);
@@ -1182,7 +1222,6 @@ export class GameEngine {
             this.player.stats.rocksMined++;
             this.emitQuestEvent('ore_mined', 1);
             this.emitPrologueEvent({ type: 'gather', amount: 1 });
-            this.player.stats.stone += 3;
             this.spawnPickup(vein.x, vein.y, 'stone_drop', 3);
             this.addXp(24);
           }
@@ -1235,7 +1274,6 @@ export class GameEngine {
       sound.playPickup();
       const rod = FISHING_ROD_TIERS[Math.min(this.player.stats.fishingRodTierIndex || 0, FISHING_ROD_TIERS.length - 1)];
       const fishReward = (1 + Math.floor(Math.random() * 2)) + (rod?.fishBonus || 0);
-      this.player.stats.fish += fishReward;
       this.player.stats.fishCaught += fishReward;
       this.emitQuestEvent('fish_caught', fishReward);
       this.spawnPickup(this.player.x, this.player.y - 20, 'fish_drop', fishReward);
@@ -1268,53 +1306,50 @@ export class GameEngine {
           this.emitQuestEvent('ore_mined', 1);
           this.emitPrologueEvent({ type: 'gather', amount: 1 });
           const drops = getOreDrops(vein.data.type, this.player.stats.playerClass);
+          const coalGain =
+            ((drops as any).coal || 0) +
+            (vein.data.type === 'coal' ? 0 : vein.data.type === 'rock' ? (Math.random() < 0.6 ? 1 : 0) : 1);
+
+          const minedBundle: ResourceBundle = {
+            stone: drops.stone || 0,
+            coal: coalGain,
+            ironOre: drops.iron || 0,
+            goldOre: drops.goldOre || 0,
+            dreamEssence: drops.dreamEssence || 0,
+            diamonds: (drops as any).diamonds || 0,
+            stars: (drops as any).stars || 0,
+            ruby: drops.ruby ? 1 : 0,
+            sapphire: drops.sapphire ? 1 : 0,
+            emerald: drops.emerald ? 1 : 0,
+          };
+          this.grantResources(minedBundle, false);
+
           if (drops.stone > 0) {
-            this.player.stats.stone += drops.stone;
-            this.spawnPickup(vein.x, vein.y, 'stone_drop', drops.stone);
-            // Cadena de supervivencia: extraer Carbón al picar rocas y vetas
-            const coalGain = vein.data.type === 'coal' ? 0 : vein.data.type === 'rock' ? (Math.random() < 0.6 ? 1 : 0) : 1;
-            if (coalGain > 0) {
-              this.player.stats.coal = (this.player.stats.coal ?? 0) + coalGain;
-              this.addFloatingText(`+${coalGain} Carbón ⚫`, vein.x, vein.y - 36, '#94a3b8');
-            }
+            this.addFloatingText(`+${drops.stone} Piedra 🪨`, vein.x, vein.y - 28, '#94a3b8');
           }
-          if ((drops as any).coal && (drops as any).coal > 0) {
-            this.player.stats.coal = (this.player.stats.coal ?? 0) + (drops as any).coal;
-            this.addFloatingText(`+${(drops as any).coal} Carbón ⚫`, vein.x, vein.y - 38, '#cbd5e1');
+          if (coalGain > 0) {
+            this.addFloatingText(`+${coalGain} Carbón ⚫`, vein.x, vein.y - 38, '#cbd5e1');
           }
           if (drops.iron && drops.iron > 0) {
-            // El mineral de hierro en bruto alimenta el Horno (fundir con carbón/madera -> lingote)
-            this.player.stats.ironOre = (this.player.stats.ironOre ?? 0) + drops.iron;
-            this.addFloatingText(`+${drops.iron} Mineral Hierro (Horno)`, vein.x + 8, vein.y - 44, '#fb923c');
+            this.addFloatingText(`+${drops.iron} Mena de Hierro ⛏️`, vein.x + 8, vein.y - 48, '#fb923c');
           }
           if (drops.goldOre && drops.goldOre > 0) {
-            this.player.stats.goldOre += drops.goldOre;
-            this.spawnPickup(vein.x - 10, vein.y, 'gold_ore_drop', drops.goldOre);
+            this.addFloatingText(`+${drops.goldOre} Mena de Oro 🪙`, vein.x - 10, vein.y - 44, '#facc15');
           }
           if (drops.dreamEssence && drops.dreamEssence > 0) {
-            this.player.stats.dreamEssence += drops.dreamEssence;
-            this.spawnPickup(vein.x + 12, vein.y - 10, 'dream_essence', drops.dreamEssence);
+            this.addFloatingText(`+${drops.dreamEssence} Esencia Onírica 🌸`, vein.x + 12, vein.y - 52, '#f472b6');
           }
           if ((drops as any).diamonds) {
-            this.spawnPickup(vein.x + 14, vein.y - 14, 'diamond_drop', (drops as any).diamonds);
+            this.addFloatingText(`+${(drops as any).diamonds} Diamante 💎`, vein.x + 14, vein.y - 56, '#38bdf8', true);
           }
           if ((drops as any).stars) {
-            this.spawnPickup(vein.x - 14, vein.y - 14, 'star_drop', (drops as any).stars);
+            this.addFloatingText(`+${(drops as any).stars} Estrella 🌟`, vein.x - 14, vein.y - 56, '#fde047', true);
           }
+          if (drops.ruby) this.addFloatingText('+1 Rubí ♦️', vein.x + 12, vein.y - 32, '#fb7185');
+          if (drops.sapphire) this.addFloatingText('+1 Zafiro 🔷', vein.x - 12, vein.y - 32, '#60a5fa');
+          if (drops.emerald) this.addFloatingText('+1 Esmeralda 💚', vein.x, vein.y - 34, '#4ade80');
           if (drops.gold > 0) {
             this.spawnPickup(vein.x, vein.y + 10, 'gold_coin', drops.gold);
-          }
-          if (drops.ruby) {
-            this.player.stats.gems.ruby++;
-            this.spawnPickup(vein.x + 12, vein.y - 12, 'gem_ruby', 1);
-          }
-          if (drops.sapphire) {
-            this.player.stats.gems.sapphire++;
-            this.spawnPickup(vein.x - 12, vein.y - 12, 'gem_sapphire', 1);
-          }
-          if (drops.emerald) {
-            this.player.stats.gems.emerald++;
-            this.spawnPickup(vein.x, vein.y - 15, 'gem_emerald', 1);
           }
           this.addXp(drops.xp);
         }
@@ -1493,7 +1528,14 @@ export class GameEngine {
     }
 
     if ((this.player.stats.fish || 0) >= 1) {
-      this.player.stats.fish -= 1;
+      const res = consumeResourceFromInventory(this.inventory, 'fish', 1);
+      if (res.success) {
+        this.inventory = res.inventory;
+        this.player.stats = syncStatsResourcesFromInventory(this.player.stats, this.inventory);
+        this.callbacks.onInventoryUpdate([...this.inventory]);
+      } else {
+        this.player.stats.fish = Math.max(0, this.player.stats.fish - 1);
+      }
       const heal = 28;
       this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + heal);
       this.particles.emitHeal(this.player.x, this.player.y);
@@ -1581,26 +1623,31 @@ export class GameEngine {
   private spawnCursedTreantBoss(x: number, y: number) {
     sound.playBossRoar();
     this.addFloatingText('¡EL BOSQUE VIVO HA DESPERTADO!', x, y - 50, '#ef4444');
-    const boss = new Enemy(Math.random(), x, y, {
-      type: 'cursed_treant',
-      name: 'Árbol Maldito del Bosque Vivo (MINI-JEFE)',
-      hp: 350,
-      maxHp: 350,
-      damage: 26,
-      speed: 60,
-      color: '#3b1d11',
-      size: 28,
-      xpValue: 300,
-      goldDrop: 220,
-      woodDrop: 80,
-      gemDrop: 'emerald',
-      essenceDrop: 6,
-      isBoss: true,
-      bossTitle: 'Venganza Ancestral de los Robles',
-      behavior: 'treant',
-      attackRange: 32,
-      attackCooldown: 2.8
-    });
+    const cfg = applyDifficultyToEnemy(
+      {
+        type: 'cursed_treant',
+        name: 'Árbol Maldito del Bosque Vivo',
+        hp: 460,
+        maxHp: 460,
+        damage: 28,
+        speed: 62,
+        color: '#3b1d11',
+        size: 28,
+        level: Math.max(8, this.player.stats.level + 2),
+        xpValue: 340,
+        goldDrop: 240,
+        woodDrop: 40,
+        gemDrop: 'emerald',
+        essenceDrop: 6,
+        isBoss: true,
+        bossTitle: 'Venganza Ancestral de los Robles',
+        behavior: 'treant',
+        attackRange: 34,
+        attackCooldown: 2.5,
+      },
+      this.player.stats.difficulty
+    );
+    const boss = new Enemy(Math.random(), x, y, cfg);
     this.enemies.push(boss);
     this.activeBoss = boss;
   }
@@ -1632,6 +1679,23 @@ export class GameEngine {
       this.spawnPickup(enemy.x, enemy.y - 12, 'gem_emerald', 1);
     }
 
+    // Survival craft materials (Cuero, Fibra y Chatarra) from beasts & raiders
+    const t = enemy.config.type;
+    const hideBundle: ResourceBundle = {};
+    if (t === 'wolf' || t === 'forest_wolf' || t === 'spider' || t === 'spider_queen' || t === 'prism_chimera') {
+      hideBundle.leather = enemy.config.isBoss ? 5 : 1 + (Math.random() < 0.45 ? 1 : 0);
+      hideBundle.fiber = 1;
+    } else if (t === 'goblin' || t === 'bandit' || t === 'zombie' || t === 'witch' || t === 'knight') {
+      hideBundle.fiber = 1 + (Math.random() < 0.5 ? 1 : 0);
+      hideBundle.scrap = 1;
+      if (Math.random() < 0.55) hideBundle.leather = 1;
+    } else if (t === 'golem' || t === 'skeleton') {
+      hideBundle.scrap = 2;
+    }
+    if (Object.keys(hideBundle).length > 0) {
+      this.grantResources(hideBundle, false);
+    }
+
     // Rewarding diamonds, stars, and boss cores for Block 4 forging progression!
     if (enemy.config.isBoss || enemy.config.isMiniBoss) {
       const diamondCount = enemy.config.isBoss ? 2 + Math.floor(Math.random() * 2) : 1;
@@ -1650,6 +1714,21 @@ export class GameEngine {
       this.spawnPickup(enemy.x + 10, enemy.y - 8, 'star_drop', 1);
     } else if (Math.random() < 0.08 && this.world.currentDungeonId !== 'overworld') {
       this.spawnPickup(enemy.x - 10, enemy.y - 8, 'diamond_drop', 1);
+    }
+
+    // Anarchic Mode (extreme x5) guaranteed Epic/Legendary/Supreme loot scaling
+    if (this.player.stats.difficulty === 'extreme') {
+      const anarchic = rollAnarchicBonusLoot('extreme', Boolean(enemy.config.isBoss || enemy.config.isMiniBoss));
+      if (anarchic.goldBonus > 0) {
+        this.player.stats.gold += anarchic.goldBonus;
+        this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + anarchic.goldBonus;
+      }
+      this.grantResources(anarchic.bundle, false);
+      if (anarchic.rarityTier) {
+        const tierLabel =
+          anarchic.rarityTier === 'supremo' ? 'SUPREMO' : anarchic.rarityTier === 'legendario' ? 'LEGENDARIO' : 'ÉPICO';
+        this.addFloatingText(`🔥 Botín Anárquico (${tierLabel})`, enemy.x, enemy.y - 44, '#ef4444', true);
+      }
     }
 
     const rand = Math.random();
@@ -2780,18 +2859,43 @@ export class GameEngine {
       }
     }
 
-    // Update Boss Status Bar
+    // Update Boss Status Bar (auto-detect living boss or nearby mini-boss across all zones)
+    if (!this.activeBoss || this.activeBoss.isDead) {
+      const candidate =
+        this.enemies
+          .filter((e) => !e.isDead && (e.config.isBoss || e.config.isMiniBoss))
+          .sort(
+            (a, b) =>
+              getDistance(this.player.x, this.player.y, a.x, a.y) -
+              getDistance(this.player.x, this.player.y, b.x, b.y)
+          )[0] || null;
+      if (
+        candidate &&
+        (this.world.currentDungeonId !== 'overworld' ||
+          getDistance(this.player.x, this.player.y, candidate.x, candidate.y) < 680)
+      ) {
+        this.activeBoss = candidate;
+      } else {
+        this.activeBoss = null;
+      }
+    }
+
     if (this.activeBoss && !this.activeBoss.isDead) {
       this.callbacks.onBossStatusUpdate({
         name: this.activeBoss.config.name,
-        title: this.activeBoss.config.bossTitle || 'Jefe de Mazmorra',
+        title:
+          this.activeBoss.config.bossTitle ||
+          (this.activeBoss.config.isMiniBoss ? 'Mini-Jefe Guardián' : 'Jefe de Mazmorra'),
         hp: this.activeBoss.hp,
         maxHp: this.activeBoss.config.maxHp,
         phase: this.activeBoss.phase,
         floor: this.world.currentFloor,
         difficulty: this.player.stats.difficulty,
+        level:
+          this.activeBoss.config.level ||
+          this.world.currentFloor * 5 + (this.activeBoss.config.isBoss ? 10 : 4),
       });
-    } else if (this.activeBoss && this.activeBoss.isDead) {
+    } else {
       this.activeBoss = null;
       this.callbacks.onBossStatusUpdate(null);
     }
@@ -2957,61 +3061,58 @@ export class GameEngine {
         this.addFloatingText(`+${item.value} Oro 🪙`, this.player.x, this.player.y - 25, '#facc15');
         break;
       case 'wood_drop':
-        this.player.stats.wood += item.value;
+        this.grantResources({ wood: item.value }, false);
         this.addFloatingText(`+${item.value} Madera 🪵`, this.player.x, this.player.y - 25, '#d97706');
         break;
       case 'stone_drop':
-        this.player.stats.stone += item.value;
+        this.grantResources({ stone: item.value }, false);
         this.addFloatingText(`+${item.value} Piedra 🪨`, this.player.x, this.player.y - 25, '#94a3b8');
         break;
       case 'iron_drop':
-        this.player.stats.iron += item.value;
+        this.grantResources({ iron: item.value }, false);
         this.addFloatingText(`+${item.value} Hierro 🔩`, this.player.x, this.player.y - 25, '#cbd5e1');
         break;
       case 'gold_ore_drop':
-        this.player.stats.goldOre += item.value;
+        this.grantResources({ goldOre: item.value }, false);
         this.addFloatingText(`+${item.value} Mineral de Oro 🌟`, this.player.x, this.player.y - 25, '#facc15');
         break;
       case 'gem_ruby':
-        this.player.stats.gems.ruby += item.value;
+        this.grantResources({ ruby: item.value }, false);
         this.addFloatingText(`+${item.value} Rubí 💎`, this.player.x, this.player.y - 25, '#fb7185');
         break;
       case 'gem_sapphire':
-        this.player.stats.gems.sapphire += item.value;
+        this.grantResources({ sapphire: item.value }, false);
         this.addFloatingText(`+${item.value} Zafiro 💎`, this.player.x, this.player.y - 25, '#60a5fa');
         break;
       case 'gem_emerald':
-        this.player.stats.gems.emerald += item.value;
+        this.grantResources({ emerald: item.value }, false);
         this.addFloatingText(`+${item.value} Esmeralda 💎`, this.player.x, this.player.y - 25, '#4ade80');
         break;
       case 'magic_essence':
-        this.player.stats.magicEssence += item.value;
+        this.grantResources({ magicEssence: item.value }, false);
         this.addFloatingText(`+${item.value} Esencia Mágica ✨`, this.player.x, this.player.y - 25, '#c084fc');
         break;
       case 'dream_essence':
-        this.player.stats.dreamEssence += item.value;
+        this.grantResources({ dreamEssence: item.value }, false);
         this.addFloatingText(`+${item.value} Esencia de Sueños 🌸`, this.player.x, this.player.y - 25, '#f472b6');
         break;
       case 'diamond_drop':
-        this.player.stats.diamonds = (this.player.stats.diamonds || 0) + item.value;
+        this.grantResources({ diamonds: item.value }, false);
         this.addFloatingText(`+${item.value} Diamante 💠`, this.player.x, this.player.y - 28, '#38bdf8', true);
         break;
       case 'star_drop':
-        this.player.stats.stars = (this.player.stats.stars || 0) + item.value;
+        this.grantResources({ stars: item.value }, false);
         this.addFloatingText(`+${item.value} Estrella ⭐`, this.player.x, this.player.y - 28, '#fde047', true);
         break;
       case 'boss_drop': {
         const key: BossDropKey = item.bossDropKey || 'soulShard';
         const meta = BOSS_DROP_META[key];
-        this.player.stats.bossDrops = {
-          ...this.player.stats.bossDrops,
-          [key]: (this.player.stats.bossDrops?.[key] || 0) + item.value,
-        };
+        this.grantResources({ [key]: item.value }, false);
         this.addFloatingText(`+${item.value} ${meta.name} ${meta.icon}`, this.player.x, this.player.y - 34, meta.color, true);
         break;
       }
       case 'fish_drop':
-        this.player.stats.fish += item.value;
+        this.grantResources({ fish: item.value }, false);
         this.addFloatingText(`+${item.value} Pez 🐟`, this.player.x, this.player.y - 25, '#38bdf8');
         break;
       case 'health_potion':
@@ -3042,22 +3143,26 @@ export class GameEngine {
   private applyChestLoot(loot: any) {
     this.player.stats.gold += loot.gold;
     this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + loot.gold;
-    this.player.stats.wood += loot.wood;
-    if (loot.stone) this.player.stats.stone += loot.stone;
-    if (loot.coal) this.player.stats.coal = (this.player.stats.coal ?? 0) + loot.coal;
-    if (loot.ironOre) this.player.stats.ironOre = (this.player.stats.ironOre ?? 0) + loot.ironOre;
-    if (loot.iron) this.player.stats.iron += loot.iron;
-    if (loot.goldOre) this.player.stats.goldOre = (this.player.stats.goldOre || 0) + loot.goldOre;
-    if (loot.magicEssence) this.player.stats.magicEssence += loot.magicEssence;
-    if (loot.gems) {
-      this.player.stats.gems.ruby += loot.gems;
-      this.player.stats.gems.sapphire += Math.max(1, Math.floor(loot.gems / 2));
-    }
-    if (loot.dreamEssence) this.player.stats.dreamEssence += loot.dreamEssence;
     const bonusDiamonds = loot.diamonds !== undefined ? loot.diamonds : loot.gems ? Math.max(1, Math.floor(loot.gems / 2)) : 1;
     const bonusStars = loot.stars !== undefined ? loot.stars : loot.gold >= 150 ? 2 : 1;
-    this.player.stats.diamonds = (this.player.stats.diamonds || 0) + bonusDiamonds;
-    this.player.stats.stars = (this.player.stats.stars || 0) + bonusStars;
+    const chestBundle: ResourceBundle = {
+      wood: loot.wood || 0,
+      stone: loot.stone || 0,
+      coal: loot.coal || 0,
+      ironOre: loot.ironOre || 0,
+      iron: loot.iron || 0,
+      goldOre: loot.goldOre || 0,
+      magicEssence: loot.magicEssence || 0,
+      dreamEssence: loot.dreamEssence || 0,
+      leather: loot.leather || 0,
+      fiber: loot.fiber || 0,
+      scrap: loot.scrap || 0,
+      ruby: loot.gems || 0,
+      sapphire: loot.gems ? Math.max(1, Math.floor(loot.gems / 2)) : 0,
+      diamonds: bonusDiamonds,
+      stars: bonusStars,
+    };
+    this.grantResources(chestBundle, false);
     if (loot.gold > 0) this.emitQuestEvent('gold_earned', loot.gold);
 
     let swordName = '';
@@ -3109,20 +3214,29 @@ export class GameEngine {
   }
 
   public addItemToInventory(item: InventorySlot): boolean {
-    const existing = this.inventory.find(slot => slot && slot.itemId === item.itemId && slot.count < slot.maxStack);
-    if (existing) {
-      existing.count += item.count;
-      this.callbacks.onInventoryUpdate(this.inventory);
-      return true;
+    const cap = getBackpackCapacity(this.player.stats.backpackLevel ?? 0);
+    this.inventory = ensureSlotLength(this.inventory, cap);
+
+    if (item.maxStack > 1) {
+      for (let i = 0; i < cap; i++) {
+        const slot = this.inventory[i];
+        if (slot && slot.itemId === item.itemId && slot.count < slot.maxStack) {
+          slot.count = Math.min(slot.maxStack, slot.count + item.count);
+          this.callbacks.onInventoryUpdate([...this.inventory]);
+          return true;
+        }
+      }
     }
 
-    const emptyIdx = this.inventory.findIndex(slot => slot === null);
-    if (emptyIdx !== -1) {
-      this.inventory[emptyIdx] = item;
-      this.callbacks.onInventoryUpdate(this.inventory);
-      return true;
+    for (let i = 0; i < cap; i++) {
+      if (this.inventory[i] === null) {
+        this.inventory[i] = item;
+        this.callbacks.onInventoryUpdate([...this.inventory]);
+        return true;
+      }
     }
 
+    this.addFloatingText('¡Mochila llena! Guarda en Cofre de Base', this.player.x, this.player.y - 44, '#f87171', true);
     return false;
   }
 
@@ -3135,79 +3249,84 @@ export class GameEngine {
     // Expanded safe zone around Aldea Esmeralda spawn village so new players never get overwhelmed!
     if (getDistance(sx, sy, 600, 600) < 420) return;
 
+    const diff = this.player.stats.difficulty;
     if (this.world.isNight) {
       const rand = Math.random();
       if (rand < 0.5) {
-        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, applyDifficultyToEnemy({
           type: 'zombie',
           name: 'Zombi Nocturno',
-          hp: 52,
-          maxHp: 52,
-          damage: 6,
-          speed: 56,
+          hp: 58,
+          maxHp: 58,
+          damage: 8,
+          speed: 58,
           color: '#15803d',
           size: 16,
-          xpValue: 40,
+          level: 3,
+          xpValue: 44,
           goldDrop: 24,
           woodDrop: 0,
           behavior: 'chase',
           attackRange: 24,
-          attackCooldown: 1.9
-        }));
+          attackCooldown: 1.8
+        }, diff)));
       } else {
-        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, applyDifficultyToEnemy({
           type: 'skeleton',
           name: 'Esqueleto Errante',
-          hp: 44,
-          maxHp: 44,
-          damage: 7,
-          speed: 68,
+          hp: 52,
+          maxHp: 52,
+          damage: 9,
+          speed: 70,
           color: '#cbd5e1',
           size: 15,
-          xpValue: 35,
+          level: 3,
+          xpValue: 40,
           goldDrop: 20,
           woodDrop: 0,
           behavior: 'chase',
           attackRange: 24,
-          attackCooldown: 1.8
-        }));
+          attackCooldown: 1.7
+        }, diff)));
       }
     } else {
       const isWolf = Math.random() > 0.65;
       if (isWolf) {
-        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, applyDifficultyToEnemy({
           type: 'forest_wolf',
           name: 'Lobo de Bosque',
-          hp: 40,
-          maxHp: 40,
-          damage: 5,
+          hp: 46,
+          maxHp: 46,
+          damage: 6,
           speed: 96,
           color: '#71717a',
           size: 15,
-          xpValue: 30,
+          level: 2,
+          xpValue: 34,
           goldDrop: 16,
           woodDrop: 0,
           behavior: 'dash',
           attackRange: 25,
-          attackCooldown: 2.1
-        }));
+          attackCooldown: 1.9
+        }, diff)));
       } else {
-        this.enemies.push(new Enemy(Math.random(), sx, sy, {
+        this.enemies.push(new Enemy(Math.random(), sx, sy, applyDifficultyToEnemy({
           type: 'forest_slime',
           name: 'Slime de Bosque',
-          hp: 28,
-          maxHp: 28,
-          damage: 3,
+          hp: 34,
+          maxHp: 34,
+          damage: 4,
           speed: 58,
           color: '#22c55e',
           size: 14,
-          xpValue: 22,
+          level: 1,
+          xpValue: 26,
           goldDrop: 14,
           woodDrop: 0,
           behavior: 'chase',
           attackRange: 22,
           attackCooldown: 1.6
-        }));
+        }, diff)));
       }
     }
   }

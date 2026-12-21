@@ -169,18 +169,21 @@ test('Expanded tools & armor tiers are configured properly', () => {
   assert.ok(PICKAXE_TIERS[6].miningPower > PICKAXE_TIERS[0].miningPower);
 });
 
-test('Difficulty scaling adjusts enemy HP, damage, speed and rewards', () => {
+test('Difficulty scaling applies Modo Normal (1x) and Modo Anárquico (5x HP & 5x damage)', () => {
   const base = {
-    type: 'lich_king', name: 'El Rey Liche', hp: 1000, maxHp: 1000, damage: 40, speed: 100,
+    type: 'lich_king', name: 'El Rey Liche', level: 30, hp: 1000, maxHp: 1000, damage: 40, speed: 100,
     color: '#9333ea', size: 28, xpValue: 500, goldDrop: 400, woodDrop: 0, isBoss: true,
     behavior: 'boss' as const, attackRange: 40, attackCooldown: 2
   };
-  const weak = applyDifficultyToEnemy(base, 'weak');
+  const normal = applyDifficultyToEnemy(base, 'normal');
   const extreme = applyDifficultyToEnemy(base, 'extreme');
-  assert.ok(weak.maxHp < base.maxHp);
-  assert.ok(extreme.maxHp > base.maxHp);
-  assert.ok(extreme.damage > base.damage);
-  assert.ok(extreme.goldDrop > base.goldDrop);
+  assert.equal(normal.maxHp, 1000);
+  assert.equal(normal.damage, 40);
+  assert.equal(extreme.maxHp, 5000);
+  assert.equal(extreme.damage, 200);
+  assert.ok(extreme.speed > normal.speed);
+  assert.ok(extreme.attackCooldown < normal.attackCooldown);
+  assert.ok(extreme.goldDrop > normal.goldDrop);
 });
 
 test('Defense reduction accounts for equipped armor', () => {

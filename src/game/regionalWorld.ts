@@ -527,8 +527,8 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
           kind: kinds[i % kinds.length],
           x: (6 + ((i * 5) % 28)) * tileSize,
           y: (7 + Math.floor(i / 2) * 6) * tileSize,
-          hpMult: 0.9,
-          dmgMult: 0.85,
+          hpMult: 1.25,
+          dmgMult: 1.15,
         });
       }
     } else if (zoneId === 'ancient_forest' || zoneId === 'emerald_valley') {
@@ -538,8 +538,8 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
           kind: kinds[i % kinds.length],
           x: (6 + ((i * 4.2) % 30)) * tileSize,
           y: (6.5 + Math.floor(i / 2) * 5) * tileSize,
-          hpMult: 1.15,
-          dmgMult: 1.05,
+          hpMult: 1.55,
+          dmgMult: 1.35,
         });
       }
     } else if (isCliffs) {
@@ -549,8 +549,8 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
           kind: kinds[i % kinds.length],
           x: (6 + ((i * 4.5) % 28)) * tileSize,
           y: (6 + Math.floor(i / 2) * 5) * tileSize,
-          hpMult: zoneId === 'quartz_canyon' ? 1.3 : 1.05,
-          dmgMult: zoneId === 'quartz_canyon' ? 1.2 : 1.0,
+          hpMult: zoneId === 'quartz_canyon' ? 1.85 : 1.45,
+          dmgMult: zoneId === 'quartz_canyon' ? 1.55 : 1.3,
         });
       }
     } else if (zoneId === 'old_mansion') {
@@ -561,8 +561,8 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
           kind: kinds[i % kinds.length],
           x: (isGuard ? 18 + (i % 3) * 3 : 8 + (i * 6.2)) * tileSize,
           y: (isGuard ? 15 + (i % 2) * 3 : 25.5) * tileSize,
-          hpMult: 1.25,
-          dmgMult: 1.15,
+          hpMult: isGuard ? 2.1 : 1.65,
+          dmgMult: isGuard ? 1.65 : 1.4,
           isGuard,
         });
       }
@@ -573,8 +573,8 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
           kind: i < 3 ? 'goblin' : guardKind,
           x: (17.5 + (i % 3) * 3.5) * tileSize,
           y: (i < 3 ? 25.5 : 14.5 + (i % 2) * 3.5) * tileSize,
-          hpMult: zoneId === 'iron_bastion' ? 1.4 : zoneId === 'bandit_fortress' ? 1.2 : 0.95,
-          dmgMult: zoneId === 'iron_bastion' ? 1.25 : 1.0,
+          hpMult: zoneId === 'iron_bastion' ? 2.15 : zoneId === 'bandit_fortress' ? 1.75 : 1.35,
+          dmgMult: zoneId === 'iron_bastion' ? 1.65 : 1.35,
           isGuard: i >= 3,
         });
       }
@@ -585,8 +585,8 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
           kind: kinds[i % kinds.length],
           x: (6 + ((i * 4.5) % 30)) * tileSize,
           y: (6.5 + Math.floor(i / 2) * 5) * tileSize,
-          hpMult: 1.45,
-          dmgMult: 1.25,
+          hpMult: 2.25,
+          dmgMult: 1.7,
         });
       }
     }

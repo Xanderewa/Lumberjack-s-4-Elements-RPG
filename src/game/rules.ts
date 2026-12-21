@@ -694,22 +694,25 @@ export const CLASS_PROFILES: Record<PlayerClass, {
 
 // Apply difficulty scaling to enemy config cleanly
 export function applyDifficultyToEnemy(base: EnemyConfig, difficulty: DifficultyMode): EnemyConfig {
-  const prof = DIFFICULTY_PROFILES[difficulty];
+  const prof = DIFFICULTY_PROFILES[difficulty] || DIFFICULTY_PROFILES.normal;
   if (base.isPassiveAnimal) return { ...base };
-  const scaledHp = Math.max(15, Math.round(base.hp * prof.hpMult));
+  const scaledHp = Math.max(24, Math.round(base.hp * prof.hpMult));
+  const aggroCooldownMult = difficulty === 'extreme' ? 0.78 : 1.0;
   return {
     ...base,
+    level: base.level ?? (base.isBoss ? 12 : base.isMiniBoss ? 8 : 3),
     hp: scaledHp,
     maxHp: scaledHp,
-    damage: Math.max(2, Math.round(base.damage * prof.dmgMult)),
+    damage: Math.max(4, Math.round(base.damage * prof.dmgMult)),
     speed: Math.round(base.speed * prof.speedMult),
-    xpValue: Math.max(5, Math.round(base.xpValue * prof.rewardMult)),
-    goldDrop: Math.max(1, Math.round(base.goldDrop * prof.rewardMult)),
+    attackCooldown: Math.max(0.55, Number((base.attackCooldown * aggroCooldownMult).toFixed(2))),
+    xpValue: Math.max(8, Math.round(base.xpValue * prof.rewardMult)),
+    goldDrop: Math.max(2, Math.round(base.goldDrop * prof.rewardMult)),
   };
 }
 
 export function getDifficultyRewardMult(difficulty: DifficultyMode): number {
-  return DIFFICULTY_PROFILES[difficulty].rewardMult;
+  return (DIFFICULTY_PROFILES[difficulty] || DIFFICULTY_PROFILES.normal).rewardMult;
 }
 
 // Gacha RPG Ascension / Breakthrough Tiers (Lv. 1 -> 100+)
