@@ -21,8 +21,8 @@ export default defineConfig(() => {
         manifest: {
           id: '/',
           lang: 'es',
-          name: 'Zan Dur Dynasty: 4 Elements',
-          short_name: 'Zan Dur Dynasty',
+          name: 'Zan Dur: 4 Elements RPG',
+          short_name: 'Zan Dur',
           description:
             'RPG de acción 3D en el continente Zan Dur con los 4 Elementos, casas explorables e invocación astral.',
           theme_color: '#060911',

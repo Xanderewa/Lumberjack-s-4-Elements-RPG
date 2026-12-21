@@ -114,6 +114,13 @@ export class Scene3D {
   private lastBaseSignature = '';
   private buildGhostMesh: THREE.Group | null = null;
   private buildGhostKind: BaseStructureKind | null = null;
+  private buildGridHelper: THREE.GridHelper | null = null;
+  private buildCellPad: THREE.Mesh | null = null;
+  private buildCellBorder: THREE.LineSegments | null = null;
+  private readonly pickRaycaster = new THREE.Raycaster();
+  private readonly pickNdc = new THREE.Vector2();
+  private readonly pickGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private readonly pickHitPoint = new THREE.Vector3();
   private raiderWallsGroup = new THREE.Group();
   private raiderWallHandles = new Map<string, BaseStructureMeshHandle>();
   private lastRaiderSignature = '';
@@ -542,6 +549,9 @@ export class Scene3D {
       this.baseStructureHandles.clear();
       this.lastBaseSignature = '';
       if (this.buildGhostMesh) this.buildGhostMesh.visible = false;
+      if (this.buildGridHelper) this.buildGridHelper.visible = false;
+      if (this.buildCellPad) this.buildCellPad.visible = false;
+      if (this.buildCellBorder) this.buildCellBorder.visible = false;
     }
 
     if (world.currentDungeonId !== 'regional_zone') {
@@ -587,11 +597,55 @@ export class Scene3D {
       }
     }
 
-    // Previsualización holográfica en modo construcción
+    // Previsualización holográfica y rejilla táctica 30x30 en modo construcción
     if (!buildGhost) {
       if (this.buildGhostMesh) this.buildGhostMesh.visible = false;
+      if (this.buildGridHelper) this.buildGridHelper.visible = false;
+      if (this.buildCellPad) this.buildCellPad.visible = false;
+      if (this.buildCellBorder) this.buildCellBorder.visible = false;
       return;
     }
+
+    const tile3D = 48 * PX_TO_3D;
+    if (!this.buildGridHelper) {
+      const gridSize3D = 30 * tile3D;
+      this.buildGridHelper = new THREE.GridHelper(gridSize3D, 30, 0x86efac, 0xe7c873);
+      this.buildGridHelper.position.set(0, 0.09, 0);
+      this.buildGridHelper.renderOrder = 5;
+      const gridMats = Array.isArray(this.buildGridHelper.material)
+        ? this.buildGridHelper.material
+        : [this.buildGridHelper.material];
+      for (const gm of gridMats) {
+        gm.transparent = true;
+        gm.opacity = 0.45;
+        gm.depthWrite = false;
+      }
+      this.scene.add(this.buildGridHelper);
+    }
+    this.buildGridHelper.visible = true;
+
+    if (!this.buildCellPad) {
+      const padGeo = new THREE.PlaneGeometry(tile3D * 0.96, tile3D * 0.96);
+      padGeo.rotateX(-Math.PI / 2);
+      const padMat = new THREE.MeshBasicMaterial({
+        color: 0x22c55e,
+        transparent: true,
+        opacity: 0.4,
+        depthWrite: false,
+      });
+      this.buildCellPad = new THREE.Mesh(padGeo, padMat);
+      this.buildCellPad.position.y = 0.11;
+      this.buildCellPad.renderOrder = 6;
+      this.scene.add(this.buildCellPad);
+
+      const borderGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(tile3D * 0.98, 0.14, tile3D * 0.98));
+      const borderMat = new THREE.LineBasicMaterial({ color: 0x4ade80, transparent: true, opacity: 1 });
+      this.buildCellBorder = new THREE.LineSegments(borderGeo, borderMat);
+      this.buildCellBorder.position.y = 0.16;
+      this.buildCellBorder.renderOrder = 7;
+      this.scene.add(this.buildCellBorder);
+    }
+
     if (!this.buildGhostMesh || this.buildGhostKind !== buildGhost.kind) {
       if (this.buildGhostMesh && this.buildGhostMesh.parent) {
         this.buildGhostMesh.parent.remove(this.buildGhostMesh);
@@ -614,10 +668,11 @@ export class Scene3D {
           const mat = new THREE.MeshBasicMaterial({
             color: buildGhost.valid ? 0x22c55e : 0xef4444,
             transparent: true,
-            opacity: 0.45,
+            opacity: 0.58,
             depthWrite: false,
           });
           (child as THREE.Mesh).material = mat;
+          child.renderOrder = 8;
         }
       });
       this.buildGhostMesh = preview.group;
@@ -625,16 +680,40 @@ export class Scene3D {
       this.scene.add(preview.group);
     }
     const [gx3, gz3] = toWorld3D(buildGhost.x, buildGhost.y, halfPx);
-    this.buildGhostMesh.position.set(gx3, 0.04, gz3);
+    const gColor = buildGhost.valid ? 0x22c55e : 0xef4444;
+    const bColor = buildGhost.valid ? 0x4ade80 : 0xf87171;
+    this.buildGhostMesh.position.set(gx3, 0.12, gz3);
     this.buildGhostMesh.rotation.y = buildGhost.rotation || 0;
     this.buildGhostMesh.visible = true;
-    const gColor = buildGhost.valid ? 0x22c55e : 0xef4444;
     this.buildGhostMesh.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const m = (child as THREE.Mesh).material as THREE.MeshBasicMaterial;
         if (m && m.color) m.color.setHex(gColor);
       }
     });
+    this.buildCellPad.position.set(gx3, 0.11, gz3);
+    (this.buildCellPad.material as THREE.MeshBasicMaterial).color.setHex(gColor);
+    this.buildCellPad.visible = true;
+    if (this.buildCellBorder) {
+      this.buildCellBorder.position.set(gx3, 0.16, gz3);
+      (this.buildCellBorder.material as THREE.LineBasicMaterial).color.setHex(bColor);
+      this.buildCellBorder.visible = true;
+    }
+  }
+
+  public screenToWorldPx(clientX: number, clientY: number): { x: number; y: number } | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.pickNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.pickNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.pickRaycaster.setFromCamera(this.pickNdc, this.camera);
+    const hit = this.pickRaycaster.ray.intersectPlane(this.pickGroundPlane, this.pickHitPoint);
+    if (!hit) return null;
+    const halfPx = this.lastHalfPx || WORLD_SIZE / 2;
+    return {
+      x: hit.x / PX_TO_3D + halfPx,
+      y: hit.z / PX_TO_3D + halfPx,
+    };
   }
 
   private syncRaiderWalls(walls: RegionalBreakableWall[], halfPx: number) {

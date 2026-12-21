@@ -47,7 +47,7 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
       {!bgFailed && (
         <img
           src="/art/title_key_art.jpg"
-          alt="Campamento de Zar Du y portales elementales"
+          alt="Ciudadela Imperial de Zan Dur y portales elementales"
           referrerPolicy="no-referrer"
           onError={() => setBgFailed(true)}
           className="absolute inset-0 w-full h-full object-cover object-center opacity-55 scale-105"
@@ -92,10 +92,10 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
               Continente Zan Dur · Shy Wu Zar
             </div>
             <h1 className="text-lg sm:text-2xl font-black uppercase tracking-tight text-white leading-tight">
-              Zan Dur Dynasty: 4 Elements
+              Zan Dur: 4 Elements RPG
             </h1>
             <p className="text-[11px] sm:text-xs text-amber-300 font-bold uppercase tracking-wider mt-0.5">
-              Supervivencia · Forja · 4 Salas Elementales
+              Imperio · Forja Imperial · 4 Santuarios Elementales
             </p>
           </div>
         </div>

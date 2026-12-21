@@ -76,7 +76,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
           {!bgFailed && (
             <img
               src="/art/title_key_art.jpg"
-              alt="Crónicas de Zar Du frente a los 4 santuarios elementales"
+              alt="Crónicas de Zan Dur frente a los 4 santuarios elementales"
               referrerPolicy="no-referrer"
               onError={() => setBgFailed(true)}
               className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none brightness-[0.82] contrast-[1.08] saturate-[0.78]"
@@ -135,10 +135,10 @@ export const GameModals: React.FC<GameModalsProps> = ({
               <span className="h-px w-8 sm:w-14 bg-gradient-to-l from-transparent to-amber-600/80" />
             </div>
             <h1 className="font-serif text-2xl sm:text-4xl font-bold tracking-[0.06em] text-stone-100 uppercase leading-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)]">
-              Zan Dur Dynasty: 4 Elements
+              Zan Dur: 4 Elements RPG
             </h1>
             <p className="text-[10px] sm:text-xs font-serif tracking-[0.2em] uppercase text-amber-200/80 mt-1 drop-shadow-[0_2px_8px_rgba(0,0,0,0.95)]">
-              Crónicas de Zan Dur y los Cuatro Elementos
+              Imperio de Zan Dur y los Cuatro Elementos
             </p>
           </div>
 
@@ -277,7 +277,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
                 onClick={() => onStart(selectedClass, difficulty)}
                 className="flex-1 sm:flex-none px-8 sm:px-11 py-2.5 rounded-md bg-gradient-to-b from-amber-500 via-amber-600 to-amber-700 hover:from-amber-400 hover:to-amber-600 border border-amber-300/60 text-stone-950 font-serif font-bold text-xs sm:text-sm uppercase tracking-[0.16em] shadow-xl transition-all cursor-pointer active:scale-[0.98]"
               >
-                Entrar a Zar Du
+                Entrar a Zan Dur
               </button>
               {onOpenGuide && (
                 <button

@@ -370,10 +370,10 @@ export const ContinentMapModal: React.FC<ContinentMapModalProps> = ({
 
             <button
               onClick={onClose}
-              className="ml-1 w-8 h-8 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-sm flex items-center justify-center cursor-pointer"
+              className="ml-1 px-2.5 h-8 rounded-lg bg-red-950/90 hover:bg-red-900 border border-amber-500/80 text-amber-100 font-mono font-bold text-xs flex items-center justify-center cursor-pointer"
               aria-label="Cerrar Mapa"
             >
-              ✕
+              [X]
             </button>
           </div>
         </div>

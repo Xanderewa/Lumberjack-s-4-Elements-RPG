@@ -650,6 +650,12 @@ export interface PlayerStats {
   raidedBases?: Record<string, number>;
   activeRegionalZoneId?: RegionalZoneId;
   raidNoise?: number;
+
+  // Durability & Progressive Skill Tree
+  weaponDurability?: Record<string, number>;
+  armorDurability?: Record<string, number>;
+  toolDurability?: { axe: number; pickaxe: number; fishing_rod: number };
+  unlockedSkills?: Record<string, number>;
 }
 
 export interface OreVeinEntity {

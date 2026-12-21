@@ -25,6 +25,7 @@ interface VirtualControlsProps {
   onLayoutChange: (next: ControlsLayout) => void;
   onFinishEdit: () => void;
   onResetLayout: () => void;
+  unlockedSkills?: Record<string, number>;
 }
 
 const GROUP_LABELS: Record<ControlGroupId, string> = {
@@ -60,7 +61,12 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
   onLayoutChange,
   onFinishEdit,
   onResetLayout,
+  unlockedSkills,
 }) => {
+  const isUnlocked = (id: 'dash' | 'whirlwind' | 'magic' | 'ice_shield' | 'ultimate') => {
+    if (!unlockedSkills) return id === 'dash';
+    return (unlockedSkills[id] ?? 0) >= 1;
+  };
   const joystickRef = useRef<HTMLDivElement>(null);
   const [knobPos, setKnobPos] = useState({ x: 0, y: 0 });
   const [isDraggingJoy, setIsDraggingJoy] = useState(false);
@@ -376,14 +382,16 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   <button
                     onClick={() => !isEditing && onDash()}
                     className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                      dashCooldownPercent > 0 && !isEditing
-                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
-                        : 'border-emerald-400 bg-gradient-to-tr from-emerald-700 to-teal-500 text-white'
+                      !isUnlocked('dash') && !isEditing
+                        ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
+                        : dashCooldownPercent > 0 && !isEditing
+                          ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                          : 'border-emerald-400 bg-gradient-to-tr from-emerald-700 to-teal-500 text-white'
                     }`}
                     aria-label="Dash Táctico"
                     title="Dash Táctico (Q / Shift)"
                   >
-                    <span className="relative z-10 text-sm sm:text-base">💨</span>
+                    <span className="relative z-10 text-sm sm:text-base">{isUnlocked('dash') ? '💨' : '🔒'}</span>
                     {dashCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -410,14 +418,16 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   <button
                     onClick={() => !isEditing && onUltimate()}
                     className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                      ultimateCooldownPercent > 0 && !isEditing
-                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
-                        : 'border-fuchsia-400 bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-amber-500 text-white ring-1 ring-fuchsia-300/60'
+                      !isUnlocked('ultimate') && !isEditing
+                        ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
+                        : ultimateCooldownPercent > 0 && !isEditing
+                          ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                          : 'border-fuchsia-400 bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-amber-500 text-white ring-1 ring-fuchsia-300/60'
                     }`}
                     aria-label="Definitiva de Clase"
-                    title="Definitiva de Clase (R)"
+                    title={isUnlocked('ultimate') ? 'Definitiva de Clase (R)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
                   >
-                    <span className="relative z-10 text-sm sm:text-base">💥</span>
+                    <span className="relative z-10 text-sm sm:text-base">{isUnlocked('ultimate') ? '💥' : '🔒'}</span>
                     {ultimateCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -447,14 +457,16 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   <button
                     onClick={() => !isEditing && onIceShield()}
                     className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                      iceShieldCooldownPercent > 0 && !isEditing
-                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
-                        : 'border-cyan-400 bg-gradient-to-tr from-cyan-700 to-sky-500 text-white'
+                      !isUnlocked('ice_shield') && !isEditing
+                        ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
+                        : iceShieldCooldownPercent > 0 && !isEditing
+                          ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                          : 'border-cyan-400 bg-gradient-to-tr from-cyan-700 to-sky-500 text-white'
                     }`}
                     aria-label="Escudo y Nova Glacial"
-                    title="Escudo + Nova Glacial (G)"
+                    title={isUnlocked('ice_shield') ? 'Escudo + Nova Glacial (G)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
                   >
-                    <span className="relative z-10 text-base sm:text-lg">❄️</span>
+                    <span className="relative z-10 text-base sm:text-lg">{isUnlocked('ice_shield') ? '❄️' : '🔒'}</span>
                     {iceShieldCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -481,14 +493,16 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   <button
                     onClick={() => !isEditing && onCastMagic()}
                     className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                      magicCooldownPercent > 0 && !isEditing
-                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
-                        : 'border-sky-400 bg-gradient-to-tr from-sky-600 to-cyan-500 text-white'
+                      !isUnlocked('magic') && !isEditing
+                        ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
+                        : magicCooldownPercent > 0 && !isEditing
+                          ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                          : 'border-sky-400 bg-gradient-to-tr from-sky-600 to-cyan-500 text-white'
                     }`}
                     aria-label="Disparo Mágico"
-                    title="Magia Elemental (F)"
+                    title={isUnlocked('magic') ? 'Magia Elemental (F)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
                   >
-                    <span className="relative z-10 text-base sm:text-lg">🔮</span>
+                    <span className="relative z-10 text-base sm:text-lg">{isUnlocked('magic') ? '🔮' : '🔒'}</span>
                     {magicCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -516,14 +530,16 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                     data-tutorial-target="skill-btn"
                     onClick={() => !isEditing && onWhirlwind()}
                     className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
-                      whirlwindCooldownPercent > 0 && !isEditing
-                        ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
-                        : 'border-amber-400 bg-gradient-to-tr from-amber-600 to-yellow-500 text-white'
+                      !isUnlocked('whirlwind') && !isEditing
+                        ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
+                        : whirlwindCooldownPercent > 0 && !isEditing
+                          ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
+                          : 'border-amber-400 bg-gradient-to-tr from-amber-600 to-yellow-500 text-white'
                     }`}
                     aria-label="Giro de Hacha"
-                    title="Giro de Hacha 360° (E)"
+                    title={isUnlocked('whirlwind') ? 'Giro de Hacha 360° (E)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
                   >
-                    <span className="relative z-10 text-base sm:text-lg">🌪️</span>
+                    <span className="relative z-10 text-base sm:text-lg">{isUnlocked('whirlwind') ? '🌪️' : '🔒'}</span>
                     {whirlwindCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"

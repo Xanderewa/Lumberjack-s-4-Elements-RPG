@@ -11,16 +11,17 @@ import { DEFAULT_STARTER_SKINS } from './skins';
 import { createDefaultBaseStructures, normalizeBaseStructuresToPlot } from './survivalBase';
 import { MAX_ENERGY, computeEnergyRegen } from './regionalMap';
 import { getBackpackCapacity } from './smelting';
+import { DEFAULT_UNLOCKED_SKILLS, MAX_DURABILITY } from './progression';
 
 const SAVE_KEY = 'lumberjacks_quest_save_v4';
 
 export const INITIAL_MAILS: SystemMail[] = [
   {
     id: 'mail_welcome',
-    sender: 'Alcalde de Robledal',
-    title: '¡Bienvenido al Valle Esmeralda!',
+    sender: 'Senescal de Zan Dur',
+    title: 'Mandato del Imperio de Zan Dur',
     date: 'Hoy',
-    body: 'Estimado aventurero, ahora las 4 mazmorras elementales cuentan con 5 escalones descendentes hasta el Subterráneo Final. ¡Además se abrió el Portal del Reino de la Imaginación!',
+    body: 'Guerrero imperial: las cuatro ciudadelas elementales custodian 5 niveles descendentes hasta el Subterráneo Final. El Portal Onírico también ha sido abierto.',
     claimed: false,
     reward: {
       gold: 180,
@@ -32,9 +33,9 @@ export const INITIAL_MAILS: SystemMail[] = [
   {
     id: 'mail_guild',
     sender: 'Archimago Aurelio',
-    title: 'Misiones de los 4 Elementos',
+    title: 'Órdenes de los 4 Elementos',
     date: 'Hoy',
-    body: 'Abre el tablero de Misiones [J] para consultar tus retos Diarios, Semanales, Desafíos, Mensuales y las 20 misiones de cada elemento. ¡Completa 20/20 para obtener un Logro MAX y su Arma Legendaria!',
+    body: 'Consulta el registro de Misiones [J] para revisar tus encargos Diarios, Semanales, Desafíos, Mensuales y las 20 campañas de cada elemento. Al completar 20/20 recibirás un Reliquia Suprema.',
     claimed: false,
     reward: {
       gold: 120,
@@ -44,10 +45,10 @@ export const INITIAL_MAILS: SystemMail[] = [
   },
   {
     id: 'mail_blacksmith',
-    sender: 'Herrero Duncan',
-    title: 'La Forja Expandida',
+    sender: 'Maestro Herrero Duncan',
+    title: 'La Forja Imperial · Nivel III',
     date: 'Hoy',
-    body: 'He ampliado mi yunque con 15 espadas (incluyendo las 4 legendarias), 7 hachas, 7 picos, 4 cañas, armaduras y reliquias místicas.',
+    body: 'La Forja Imperial cuenta ahora con clasificación por rareza (Común a Supremo), reparación de durabilidad y 15 hojas sagradas.',
     claimed: false,
     reward: {
       potions: 3,
@@ -188,7 +189,11 @@ export function createInitialStats(): PlayerStats {
     baseStructures: createDefaultBaseStructures(),
     furnaceQueue: [],
     storageChest: new Array(16).fill(null),
-    raidedBases: {}
+    raidedBases: {},
+    weaponDurability: { sword_wood: MAX_DURABILITY },
+    armorDurability: {},
+    toolDurability: { axe: MAX_DURABILITY, pickaxe: MAX_DURABILITY, fishing_rod: MAX_DURABILITY },
+    unlockedSkills: { ...DEFAULT_UNLOCKED_SKILLS }
   };
 }
 
@@ -343,6 +348,20 @@ export function loadGame(): SaveData {
           dashTimer: 0,
           ultimateCooldown: data.stats.ultimateCooldown ?? 0,
           ultimateMaxCooldown: data.stats.ultimateMaxCooldown ?? 12000,
+          weaponDurability: data.stats.weaponDurability && typeof data.stats.weaponDurability === 'object'
+            ? { ...data.stats.weaponDurability }
+            : { [data.stats.equippedSwordId || 'sword_wood']: MAX_DURABILITY },
+          armorDurability: data.stats.armorDurability && typeof data.stats.armorDurability === 'object'
+            ? { ...data.stats.armorDurability }
+            : {},
+          toolDurability: {
+            axe: data.stats.toolDurability?.axe ?? MAX_DURABILITY,
+            pickaxe: data.stats.toolDurability?.pickaxe ?? MAX_DURABILITY,
+            fishing_rod: data.stats.toolDurability?.fishing_rod ?? MAX_DURABILITY,
+          },
+          unlockedSkills: data.stats.unlockedSkills && typeof data.stats.unlockedSkills === 'object'
+            ? { ...DEFAULT_UNLOCKED_SKILLS, ...data.stats.unlockedSkills }
+            : { ...DEFAULT_UNLOCKED_SKILLS },
         };
 
         // Aplicar regeneración de Energía (+10/min) por el tiempo transcurrido offline

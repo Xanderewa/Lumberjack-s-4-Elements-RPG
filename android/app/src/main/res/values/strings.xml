@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Zan Dur Dynasty: 4 Elements</string>
-    <string name="title_activity_main">Zan Dur Dynasty: 4 Elements</string>
+    <string name="app_name">Zan Dur: 4 Elements RPG</string>
+    <string name="title_activity_main">Zan Dur: 4 Elements RPG</string>
     <string name="package_name">com.shywuzar.lumberjacksquest</string>
     <string name="custom_url_scheme">com.shywuzar.lumberjacksquest</string>
 </resources>

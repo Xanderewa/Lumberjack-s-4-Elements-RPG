@@ -17,6 +17,12 @@ import {
   calculateArmorUpgradeBonus,
   calculateWeaponUpgradeBonus,
 } from './prologue';
+import {
+  getArmorDurability,
+  getDurabilityMultiplier,
+  getToolDurability,
+  getWeaponDurability,
+} from './progression';
 
 // Extended Swords Database: 10 Core Tiers + 4 Legendary Elemental Weapons (+ 1 Secret Imagination Blade = 15!)
 export const SWORDS_DATABASE: SwordItem[] = [
@@ -818,7 +824,8 @@ export function calculatePlayerDamage(
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
   const compBonus = getCompanionBonuses(stats);
   const fuerzaBonus = stats.fuerza * 4;
-  let baseDmg = sword.damage * upgradeBonus.damageMult + fuerzaBonus;
+  const durabilityMult = getDurabilityMultiplier(getWeaponDurability(stats, sword.id));
+  let baseDmg = sword.damage * upgradeBonus.damageMult * durabilityMult + fuerzaBonus;
 
   if (art?.bonusDamagePct) {
     baseDmg *= 1 + art.bonusDamagePct;
@@ -864,7 +871,8 @@ export function calculateMagicDamage(stats: PlayerStats): number {
 export function calculateMiningPower(stats: PlayerStats): number {
   const pick = PICKAXE_TIERS[Math.min(stats.pickaxeTierIndex, PICKAXE_TIERS.length - 1)];
   const classProf = CLASS_PROFILES[stats.playerClass];
-  return Math.round((pick.miningPower + stats.fuerza * 2.5) * classProf.miningMod);
+  const durabilityMult = getDurabilityMultiplier(getToolDurability(stats, 'pickaxe'));
+  return Math.round((pick.miningPower * durabilityMult + stats.fuerza * 2.5) * classProf.miningMod);
 }
 
 // Total defense reduction from armor + armor upgrade (+Nv) + artifact
@@ -872,8 +880,9 @@ export function calculateDefenseReduction(stats: PlayerStats): number {
   const armor = stats.equippedArmorId ? ARMORS_DATABASE.find(a => a.id === stats.equippedArmorId) : null;
   const armorUpgradeLv = armor ? (stats.armorUpgrades?.[armor.id] || 0) : 0;
   const armorUpgradeBonus = calculateArmorUpgradeBonus(armorUpgradeLv);
+  const armorDurMult = armor ? getDurabilityMultiplier(getArmorDurability(stats, armor.id)) : 1;
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
-  return Math.min(0.75, (armor?.defense ?? 0) + armorUpgradeBonus.bonusDefense + (art?.damageReduction ?? 0));
+  return Math.min(0.75, ((armor?.defense ?? 0) + armorUpgradeBonus.bonusDefense) * armorDurMult + (art?.damageReduction ?? 0));
 }
 
 export interface ExtendedForgeCost {

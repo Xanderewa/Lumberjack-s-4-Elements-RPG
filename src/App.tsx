@@ -114,6 +114,14 @@ import {
 } from './game/settings';
 import { InfernalBiome } from './game/infernalChunks';
 import { performGachaPull, exchangeGoldForShards } from './game/gacha';
+import {
+  ItemRarity,
+  SkillId,
+  applyRepairToStats,
+  getSkillDef,
+  unlockSkillInStats,
+  upgradeSkillInStats,
+} from './game/progression';
 import { setupAndroidLifecycle } from './utils/androidBridge';
 
 export default function App() {
@@ -130,6 +138,7 @@ export default function App() {
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isMusicMuted, setIsMusicMuted] = useState<boolean>(() => sound.isMusicMuted);
   const [playerPos, setPlayerPos] = useState<{ x: number; y: number }>({ x: 600, y: 600 });
+  const [playerFacing, setPlayerFacing] = useState<number>(-Math.PI / 2);
 
   // Settings & Performance State
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
@@ -183,6 +192,9 @@ export default function App() {
   const [buildKind, setBuildKind] = useState<BaseStructureKind>('wall');
   const [buildRotation, setBuildRotation] = useState(0);
   const [movingStructureId, setMovingStructureId] = useState<string | null>(null);
+  const [buildTargetPx, setBuildTargetPx] = useState<{ x: number; y: number } | null>(null);
+  const [buildTargetValid, setBuildTargetValid] = useState<boolean>(true);
+  const buildTargetRef = useRef<{ x: number; y: number } | null>(null);
   const [isGachaOpen, setIsGachaOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [waypoint, setWaypoint] = useState<WaypointTarget | null>(null);
@@ -229,15 +241,15 @@ export default function App() {
     }, 420);
     const t3 = window.setTimeout(() => {
       setBootProgress(74);
-      setBootStage('Construyendo texturas PBR y entorno 3D de Zar Du...');
+      setBootStage('Construyendo texturas PBR y entorno 3D de Zan Dur...');
     }, 680);
     const t4 = window.setTimeout(() => {
       setBootProgress(92);
-      setBootStage('Afinando música de fondo, forja +10 y tutorial...');
+      setBootStage('Afinando música imperial, forja y árbol de habilidades...');
     }, 920);
     const t5 = window.setTimeout(() => {
       setBootProgress(100);
-      setBootStage('¡Listo para entrar en Zar Du!');
+      setBootStage('¡Listo para entrar en Zan Dur!');
       setBootDone(true);
     }, 1160);
     return () => {
@@ -391,32 +403,83 @@ export default function App() {
     });
   }, [settings.soundVolume, settings.musicVolume, settings.sfxVolume]);
 
-  // Keep 3D build placement ghost synced while Build Mode is active in dedicated 30x30 Survival Base
+  // Keep 3D build placement ghost & tactical tap-to-place raycasting synced while Build Mode is active in 30x30 Survival Base
   useEffect(() => {
-    if (!isBuildMode || currentDungeon !== 'survival_base' || gameState !== 'playing') {
-      engineRef.current?.setBuildGhost(null);
+    const active = isBuildMode && currentDungeon === 'survival_base' && gameState === 'playing';
+    const eng = engineRef.current;
+    if (!active) {
+      if (eng) {
+        eng.setBuildMode(false);
+        eng.onBuildHover = undefined;
+        eng.onBuildTap = undefined;
+        eng.setBuildGhost(null);
+      }
+      buildTargetRef.current = null;
+      setBuildTargetPx(null);
+      setBuildTargetValid(true);
       if (currentDungeon !== 'survival_base' || !isBuildMode) setMovingStructureId(null);
       return;
     }
-    const updateGhost = () => {
-      const eng = engineRef.current;
-      if (!eng) return;
-      const pt = eng.getPlayerPlacementPoint();
+
+    const syncGhostAt = (pt: { x: number; y: number }) => {
+      const e = engineRef.current;
+      if (!e) return { ok: false, snap: snapToBaseGrid(pt.x, pt.y) };
       const snap = snapToBaseGrid(pt.x, pt.y);
-      const list = eng.player.stats.baseStructures || [];
+      const list = e.player.stats.baseStructures || [];
       const movingTarget = movingStructureId ? list.find((s) => s.id === movingStructureId) : null;
       const ghostKind = movingTarget ? movingTarget.kind : buildKind;
       const check = canPlaceStructure(list, snap.gx, snap.gy, ghostKind, {
         enforcePlotBounds: true,
         ignoreStructureId: movingTarget?.id,
       });
-      eng.setBuildGhost({ kind: ghostKind, x: snap.x, y: snap.y, valid: check.ok, rotation: buildRotation });
+      setBuildTargetValid(check.ok);
+      e.setBuildGhost({ kind: ghostKind, x: snap.x, y: snap.y, valid: check.ok, rotation: buildRotation });
+      return { ok: check.ok, snap };
     };
+
+    const updateGhost = () => {
+      const e = engineRef.current;
+      if (!e) return;
+      const pt = buildTargetRef.current || e.getPlayerPlacementPoint();
+      syncGhostAt(pt);
+    };
+
+    if (eng) {
+      eng.setBuildMode(true);
+      eng.onBuildHover = (px) => {
+        buildTargetRef.current = px;
+        setBuildTargetPx(px);
+        syncGhostAt(px);
+      };
+      eng.onBuildTap = (px) => {
+        const prev = buildTargetRef.current;
+        const prevSnap = prev ? snapToBaseGrid(prev.x, prev.y) : null;
+        const nextSnap = snapToBaseGrid(px.x, px.y);
+        buildTargetRef.current = px;
+        setBuildTargetPx(px);
+        const res = syncGhostAt(px);
+        // Second tap on the same targeted cell places/confirms immediately without moving the hero
+        if (prevSnap && prevSnap.gx === nextSnap.gx && prevSnap.gy === nextSnap.gy && res.ok) {
+          if (movingStructureId) {
+            window.dispatchEvent(new CustomEvent('zandur_build_confirm'));
+          } else {
+            window.dispatchEvent(new CustomEvent('zandur_build_confirm'));
+          }
+        }
+      };
+    }
+
     updateGhost();
     const id = window.setInterval(updateGhost, 120);
     return () => {
       window.clearInterval(id);
-      engineRef.current?.setBuildGhost(null);
+      const e = engineRef.current;
+      if (e) {
+        e.setBuildMode(false);
+        e.onBuildHover = undefined;
+        e.onBuildTap = undefined;
+        e.setBuildGhost(null);
+      }
     };
   }, [isBuildMode, buildKind, buildRotation, movingStructureId, currentDungeon, gameState]);
 
@@ -432,7 +495,7 @@ export default function App() {
     if (nextInv) setInventory([...nextInv]);
   }, [persistState, inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, quests]);
 
-  const handlePlaceStructure = useCallback((kindOverride?: BaseStructureKind) => {
+  const handlePlaceStructure = useCallback((kindOverride?: BaseStructureKind, ptOverride?: { x: number; y: number }) => {
     const eng = engineRef.current;
     const baseStats = eng ? eng.player.stats : stats;
     const kind = kindOverride || buildKind;
@@ -449,10 +512,10 @@ export default function App() {
       showToast(`Faltan recursos para construir ${def.name}.`);
       return false;
     }
-    const pt = eng ? eng.getPlayerPlacementPoint() : { x: playerPos.x + 48, y: playerPos.y };
+    const pt = ptOverride || buildTargetRef.current || (eng ? eng.getPlayerPlacementPoint() : { x: playerPos.x + 48, y: playerPos.y });
     const snap = snapToBaseGrid(pt.x, pt.y);
     const list = [...(baseStats.baseStructures || [])];
-    const check = canPlaceStructure(list, snap.gx, snap.gy, kind);
+    const check = canPlaceStructure(list, snap.gx, snap.gy, kind, { enforcePlotBounds: true });
     if (!check.ok) {
       sound.playEnergyError();
       showToast(check.reason || 'Casilla ocupada.');
@@ -487,11 +550,11 @@ export default function App() {
     return true;
   }, [stats, buildKind, buildRotation, playerPos.x, playerPos.y, applyStatsSync, showToast]);
 
-  const handleConfirmMoveStructure = useCallback(() => {
+  const handleConfirmMoveStructure = useCallback((ptOverride?: { x: number; y: number }) => {
     if (!movingStructureId) return false;
     const eng = engineRef.current;
     const baseStats = eng ? eng.player.stats : stats;
-    const pt = eng ? eng.getPlayerPlacementPoint() : { x: playerPos.x + 48, y: playerPos.y };
+    const pt = ptOverride || buildTargetRef.current || (eng ? eng.getPlayerPlacementPoint() : { x: playerPos.x + 48, y: playerPos.y });
     const snap = snapToBaseGrid(pt.x, pt.y);
     const moved = moveStructureInBase(
       baseStats.baseStructures || [],
@@ -513,6 +576,42 @@ export default function App() {
     showToast(`↔️ ${defName} movido sin perder su contenido.`);
     return true;
   }, [movingStructureId, stats, playerPos.x, playerPos.y, buildRotation, applyStatsSync, showToast]);
+
+  // Tactical Build Mode keyboard shortcuts (E confirm, R rotate 90°, X/Escape cancel) and double-tap confirm event
+  useEffect(() => {
+    if (!isBuildMode || currentDungeon !== 'survival_base' || gameState !== 'playing') return;
+    const onConfirmEvent = () => {
+      if (movingStructureId) handleConfirmMoveStructure();
+      else handlePlaceStructure();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        if (movingStructureId) handleConfirmMoveStructure();
+        else handlePlaceStructure();
+      } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        sound.playUiClick();
+        setBuildRotation((r) => (r + Math.PI / 2) % (Math.PI * 2));
+      } else if (e.code === 'KeyX' || e.code === 'Escape') {
+        e.preventDefault();
+        sound.playUiClick();
+        if (movingStructureId) {
+          setMovingStructureId(null);
+        } else {
+          setIsBuildMode(false);
+        }
+      }
+    };
+    window.addEventListener('zandur_build_confirm', onConfirmEvent);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('zandur_build_confirm', onConfirmEvent);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [isBuildMode, currentDungeon, gameState, movingStructureId, handleConfirmMoveStructure, handlePlaceStructure]);
 
   const handleUpgradeStructure = useCallback((target: BaseStructure) => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
@@ -723,6 +822,48 @@ export default function App() {
     applyStatsSync(nextStats, currInv);
   }, [stats, inventory, handlePlaceStructure, applyStatsSync, showToast]);
 
+  const handleRepairGear = useCallback((category: 'weapon' | 'armor' | 'tool', id: string, rarity: ItemRarity) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const res = applyRepairToStats(baseStats, category, id, rarity);
+    if (!res.ok) {
+      sound.playEnergyError();
+      showToast('Faltan materiales o el equipo ya está al 100/100.');
+      return;
+    }
+    sound.playBuildUpgrade();
+    applyStatsSync(res.nextStats);
+    showToast('Equipo reparado al 100/100 en la Forja Imperial.');
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleUnlockSkill = useCallback((skillId: SkillId) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const res = unlockSkillInStats(baseStats, skillId);
+    if (!res.ok) {
+      sound.playEnergyError();
+      showToast(res.reason || 'Requisitos insuficientes.');
+      return;
+    }
+    const def = getSkillDef(skillId);
+    sound.playLevelUp();
+    applyStatsSync(res.nextStats);
+    showToast(`Habilidad desbloqueada: ${def.name} (Nv.1)`);
+  }, [stats, applyStatsSync, showToast]);
+
+  const handleUpgradeSkill = useCallback((skillId: SkillId) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const res = upgradeSkillInStats(baseStats, skillId);
+    if (!res.ok) {
+      sound.playEnergyError();
+      showToast(res.reason || 'No se pudo mejorar la habilidad.');
+      return;
+    }
+    const def = getSkillDef(skillId);
+    const nextLv = res.nextStats.unlockedSkills?.[skillId] ?? 1;
+    sound.playLevelUp();
+    applyStatsSync(res.nextStats);
+    showToast(`${def.name} mejorada a Nv.${nextLv}`);
+  }, [stats, applyStatsSync, showToast]);
+
   const handleEnterSurvivalBase = useCallback(() => {
     setIsRegionalMapOpen(false);
     setIsMapOpen(false);
@@ -925,6 +1066,7 @@ export default function App() {
           setDayTime(newDayTime);
           if (engineRef.current) {
             setPlayerPos({ x: engineRef.current.player.x, y: engineRef.current.player.y });
+            setPlayerFacing(engineRef.current.getPlayerFacingAngle());
           }
         },
         onGameStateChange: (state) => {
@@ -1933,34 +2075,38 @@ export default function App() {
             onInteractNearby={() => engineRef.current?.interactWithNearby()}
             waypoint={waypoint}
             playerPos={playerPos}
+            playerFacing={playerFacing}
           />
 
-          <VirtualControls
-            onMove={handleJoystickMove}
-            onAttack={handleAttack}
-            onWhirlwind={handleWhirlwind}
-            onCastMagic={handleCastMagic}
-            onIceShield={handleIceShield}
-            onDash={handleDash}
-            onUltimate={handleUltimate}
-            whirlwindCooldownPercent={whirlwindCooldownPercent}
-            magicCooldownPercent={magicCooldownPercent}
-            iceShieldCooldownPercent={iceShieldCooldownPercent}
-            dashCooldownPercent={dashCooldownPercent}
-            ultimateCooldownPercent={ultimateCooldownPercent}
-            onOpenInventory={openInventoryModal}
-            onOpenCrafting={openCraftingModal}
-            layout={settings.controlsLayout}
-            scale={settings.controlsScale}
-            visible={settings.showTouchControls}
-            isEditing={isEditingControls}
-            onLayoutChange={handleControlsLayoutChange}
-            onFinishEdit={() => {
-              setIsEditingControls(false);
-              showToast('Diseño de controles guardado.');
-            }}
-            onResetLayout={handleResetControlsLayout}
-          />
+          {!(isBuildMode && currentDungeon === 'survival_base') && (
+            <VirtualControls
+              onMove={handleJoystickMove}
+              onAttack={handleAttack}
+              onWhirlwind={handleWhirlwind}
+              onCastMagic={handleCastMagic}
+              onIceShield={handleIceShield}
+              onDash={handleDash}
+              onUltimate={handleUltimate}
+              whirlwindCooldownPercent={whirlwindCooldownPercent}
+              magicCooldownPercent={magicCooldownPercent}
+              iceShieldCooldownPercent={iceShieldCooldownPercent}
+              dashCooldownPercent={dashCooldownPercent}
+              ultimateCooldownPercent={ultimateCooldownPercent}
+              onOpenInventory={openInventoryModal}
+              onOpenCrafting={openCraftingModal}
+              layout={settings.controlsLayout}
+              scale={settings.controlsScale}
+              visible={settings.showTouchControls}
+              isEditing={isEditingControls}
+              onLayoutChange={handleControlsLayoutChange}
+              onFinishEdit={() => {
+                setIsEditingControls(false);
+                showToast('Diseño de controles guardado.');
+              }}
+              onResetLayout={handleResetControlsLayout}
+              unlockedSkills={stats.unlockedSkills}
+            />
+          )}
 
           {stats.prologue && !stats.prologue.completed && !stats.prologue.skipped && (
             <PrologueTracker
@@ -1999,6 +2145,8 @@ export default function App() {
             return best;
           })()}
           movingStructure={movingStructureId ? (stats.baseStructures || []).find((s) => s.id === movingStructureId) || null : null}
+          targetValid={buildTargetValid}
+          hasTappedCell={Boolean(buildTargetPx)}
           onSelectKind={setBuildKind}
           onRotate={() => setBuildRotation((r) => (r + Math.PI / 2) % (Math.PI * 2))}
           onPlace={() => (movingStructureId ? handleConfirmMoveStructure() : handlePlaceStructure())}
@@ -2021,6 +2169,8 @@ export default function App() {
       <RegionalMapModal
         isOpen={isRegionalMapOpen}
         stats={stats}
+        currentDungeon={currentDungeon}
+        playerFacing={playerFacing}
         onClose={() => setIsRegionalMapOpen(false)}
         onTravelToZone={handleTravelToRegionalZone}
         onOpenContinentMap={() => {
@@ -2111,6 +2261,7 @@ export default function App() {
         onCraftArtifact={handleCraftArtifact}
         onCraftPotion={handleCraftPotion}
         onUpgradeGear={handleUpgradeGear}
+        onRepairGear={handleRepairGear}
         onCraftEssentialRecipe={handleCraftEssentialRecipe}
         onStartSmelt={handleStartSmelt}
         onCollectSmelt={handleCollectSmelt}
@@ -2168,6 +2319,8 @@ export default function App() {
         onAllocateStat={handleAllocateStat}
         onUpdateAppearance={handleUpdateAppearance}
         onSwitchClass={handleSwitchClass}
+        onUnlockSkill={handleUnlockSkill}
+        onUpgradeSkill={handleUpgradeSkill}
       />
 
       {/* System Mailbox Modal */}

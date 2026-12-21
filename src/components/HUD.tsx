@@ -78,6 +78,7 @@ interface HUDProps {
   onQuickHeal?: () => void;
   waypoint?: WaypointTarget | null;
   playerPos: { x: number; y: number };
+  playerFacing?: number;
 }
 
 function getRarityBorder(tier: number, isLegendary?: boolean): string {
@@ -132,6 +133,7 @@ export const HUD: React.FC<HUDProps> = ({
   onInteractNearby,
   waypoint,
   playerPos,
+  playerFacing = -Math.PI / 2,
 }) => {
   const [isHudMinimized, setIsHudMinimized] = useState(false);
   const currentSword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
@@ -162,7 +164,7 @@ export const HUD: React.FC<HUDProps> = ({
 
   const getDungeonLabel = (id: DungeonId) => {
     switch (id) {
-      case 'survival_base': return { name: 'Base Zar Du · Parcela 30×30', icon: '🏡', color: 'text-emerald-300' };
+      case 'survival_base': return { name: 'Base Zan Dur · 30×30', icon: '🏡', color: 'text-emerald-300' };
       case 'regional_zone': {
         const z = stats.activeRegionalZoneId ? getRegionalZoneById(stats.activeRegionalZoneId) : null;
         return { name: z ? z.name : 'Zona Regional', icon: z ? z.icon : '🧭', color: 'text-amber-300' };
@@ -172,12 +174,12 @@ export const HUD: React.FC<HUDProps> = ({
       case 'fire': return { name: `Fuego · E${currentFloor}/5`, icon: '🔥', color: 'text-red-400' };
       case 'ice': return { name: `Hielo · E${currentFloor}/5`, icon: '❄️', color: 'text-cyan-400' };
       case 'infernal': return { name: `Infernal · E${currentFloor}/5`, icon: '😈', color: 'text-purple-400' };
-      case 'imagination': return { name: 'Imaginación', icon: '✨', color: 'text-fuchsia-300' };
+      case 'imagination': return { name: 'Reino Onírico', icon: '✨', color: 'text-fuchsia-300' };
       case 'infernal_lands': return { name: 'Tierra de Lava Infernal', icon: '🔥', color: 'text-orange-400' };
-      case 'castle_interior': return { name: 'Palacio Imperial Shy Wu Zar', icon: '🏯', color: 'text-amber-300' };
-      case 'house_interior': return { name: 'Interior de Casa', icon: '🏠', color: 'text-amber-200' };
+      case 'castle_interior': return { name: 'Palacio Imperial Zan Dur', icon: '🏯', color: 'text-amber-300' };
+      case 'house_interior': return { name: 'Interior Residencial', icon: '🏠', color: 'text-amber-200' };
       case 'cosmic_void': return { name: 'Vacío Cósmico', icon: '🌌', color: 'text-fuchsia-300' };
-      default: return { name: 'Zar Du · Aldea Esmeralda', icon: '🏡', color: 'text-emerald-400' };
+      default: return { name: 'Ciudadela de Zan Dur', icon: '🏡', color: 'text-emerald-400' };
     }
   };
 
@@ -196,22 +198,22 @@ export const HUD: React.FC<HUDProps> = ({
           <div className="flex items-start gap-1.5 pointer-events-auto">
             <button
               onClick={onOpenProfile}
-              className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-md bg-stone-950/95 border ${profileRing} shadow-xl flex flex-col items-center justify-center cursor-pointer hover:bg-stone-900 active:scale-95 transition-transform shrink-0`}
+              className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-md bg-stone-950/95 border ${profileRing} shadow-lg flex flex-col items-center justify-center cursor-pointer hover:bg-stone-900 active:scale-95 transition-transform shrink-0`}
               title="Perfil del Jugador (P)"
               aria-label="Abrir Perfil del Jugador"
             >
-              <span className="text-lg sm:text-xl leading-none">{classProf.icon}</span>
-              <span className="text-[8px] font-bold font-mono text-amber-300 leading-none mt-0.5">
-                {stats.level} <span style={{ color: ascension.color }}>{ascension.badge}</span>
+              <span className="text-sm sm:text-base leading-none">{classProf.icon}</span>
+              <span className="text-[7px] font-bold font-mono text-amber-300 leading-none">
+                {stats.level}
               </span>
               {stats.statPoints > 0 && (
-                <span className="absolute -top-1 -right-1 px-1 h-3.5 min-w-[14px] rounded-sm bg-amber-500 text-stone-950 text-[8px] font-black flex items-center justify-center border border-stone-950">
+                <span className="absolute -top-1 -right-1 px-0.5 h-3 min-w-[12px] rounded-sm bg-amber-500 text-stone-950 text-[7px] font-black flex items-center justify-center border border-stone-950">
                   +{stats.statPoints}
                 </span>
               )}
               {equippedArmor && (
                 <span
-                  className="absolute -bottom-0.5 -left-0.5 w-3 h-3 rounded-sm border border-stone-950 flex items-center justify-center text-[7px]"
+                  className="absolute -bottom-0.5 -left-0.5 w-2.5 h-2.5 rounded-sm border border-stone-950 flex items-center justify-center text-[6px]"
                   style={{ backgroundColor: equippedArmor.color }}
                   title={equippedArmor.name}
                 >
@@ -220,53 +222,53 @@ export const HUD: React.FC<HUDProps> = ({
               )}
             </button>
 
-            <div className="flex flex-col gap-[3px] bg-stone-950/90 border border-amber-900/50 rounded-md px-2 py-1 shadow-xl min-w-[122px] sm:min-w-[148px] shrink-0">
+            <div className="flex flex-col gap-[2px] bg-stone-950/88 border border-amber-900/50 rounded px-1.5 py-[3px] shadow-lg w-[108px] sm:w-[122px] shrink-0">
               {/* HP */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[8px] font-mono font-bold text-rose-400 w-3.5">HP</span>
-                <div className="flex-1 h-1.5 bg-stone-900 rounded-[2px] overflow-hidden border border-stone-800">
+              <div className="flex items-center gap-1">
+                <span className="text-[7px] font-mono font-bold text-rose-400 w-3">HP</span>
+                <div className="flex-1 h-[3px] bg-stone-900 rounded-[1px] overflow-hidden">
                   <div className="h-full bg-gradient-to-r from-red-800 via-red-600 to-rose-400" style={{ width: `${hpPercent}%` }} />
                 </div>
-                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-stone-200 w-10 text-right leading-none">
-                  {Math.round(stats.hp)}/{stats.maxHp}
+                <span className="text-[7px] font-mono tabular-nums text-stone-200 w-8 text-right leading-none">
+                  {Math.round(stats.hp)}
                 </span>
               </div>
 
               {/* MP */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[8px] font-mono font-bold text-sky-400 w-3.5">MP</span>
-                <div className="flex-1 h-1 bg-stone-900 rounded-[2px] overflow-hidden border border-stone-800/80">
+              <div className="flex items-center gap-1">
+                <span className="text-[7px] font-mono font-bold text-sky-400 w-3">MP</span>
+                <div className="flex-1 h-[3px] bg-stone-900 rounded-[1px] overflow-hidden">
                   <div className="h-full bg-gradient-to-r from-sky-800 to-cyan-400" style={{ width: `${mpPercent}%` }} />
                 </div>
-                <span className="text-[8px] sm:text-[9px] font-mono tabular-nums text-stone-300 w-10 text-right leading-none">
-                  {Math.round(stats.mp)}/{stats.maxMp}
+                <span className="text-[7px] font-mono tabular-nums text-stone-300 w-8 text-right leading-none">
+                  {Math.round(stats.mp)}
                 </span>
               </div>
 
               {/* XP */}
-              <div className="flex items-center gap-1.5">
-                <span className="text-[8px] font-mono font-bold w-3.5 truncate" style={{ color: rank.color }}>
+              <div className="flex items-center gap-1">
+                <span className="text-[7px] font-mono font-bold w-3" style={{ color: rank.color }}>
                   XP
                 </span>
-                <div className="flex-1 h-[3px] bg-stone-900 rounded-[2px] overflow-hidden">
+                <div className="flex-1 h-[2px] bg-stone-900 rounded-[1px] overflow-hidden">
                   <div className="h-full bg-gradient-to-r from-indigo-600 to-sky-400" style={{ width: `${xpPercent}%` }} />
                 </div>
-                <span className="text-[7px] sm:text-[8px] font-mono tabular-nums text-stone-400 w-10 text-right leading-none">
-                  {Math.round(stats.xp)}/{stats.nextXp}
+                <span className="text-[6px] font-mono tabular-nums text-stone-400 w-8 text-right leading-none">
+                  {Math.round(xpPercent)}%
                 </span>
               </div>
 
               {/* Energía */}
-              <div className="flex items-center gap-1.5" title="Energía para viajar por el Mapa Regional (+10/min)">
-                <span className="text-[8px] font-mono font-bold text-amber-400 w-3.5">EN</span>
-                <div className="flex-1 h-[3px] bg-stone-900 rounded-[2px] overflow-hidden">
+              <div className="flex items-center gap-1" title="Energía para viajar (+10/min)">
+                <span className="text-[7px] font-mono font-bold text-amber-400 w-3">EN</span>
+                <div className="flex-1 h-[2px] bg-stone-900 rounded-[1px] overflow-hidden">
                   <div
                     className="h-full bg-gradient-to-r from-amber-600 to-yellow-300"
                     style={{ width: `${Math.max(0, Math.min(100, ((stats.energy ?? 500) / (stats.maxEnergy ?? 500)) * 100))}%` }}
                   />
                 </div>
-                <span className="text-[7px] sm:text-[8px] font-mono tabular-nums text-amber-200/90 w-10 text-right leading-none">
-                  {Math.floor(stats.energy ?? 500)}/{stats.maxEnergy ?? 500}
+                <span className="text-[6px] font-mono tabular-nums text-amber-200/90 w-8 text-right leading-none">
+                  {Math.floor(stats.energy ?? 500)}
                 </span>
               </div>
 
@@ -316,6 +318,7 @@ export const HUD: React.FC<HUDProps> = ({
           </div>
 
           {/* TOP-CENTER: Realm / Infernal Chunks Status + Guided Mission + Boss Bar */}
+          {!(isBuildMode && currentDungeon === 'survival_base') ? (
           <div className="hidden lg:flex flex-col items-center gap-1 pointer-events-auto flex-1 min-w-0 overflow-hidden px-1">
             <div className="flex items-center gap-1.5 bg-neutral-950/90 border border-neutral-800 rounded-xl px-2.5 py-1 shadow-xl text-[10px] lg:text-[11px] max-w-full overflow-hidden whitespace-nowrap">
               <span className="shrink-0">{dungeonInfo.icon}</span>
@@ -425,6 +428,9 @@ export const HUD: React.FC<HUDProps> = ({
               </button>
             )}
           </div>
+          ) : (
+            <div className="flex-1" />
+          )}
 
           {/* TOP-RIGHT: Collapsible Action Buttons + Compact Resources + Minimap */}
           <div className="flex flex-col items-end gap-1 pointer-events-auto">
@@ -433,7 +439,7 @@ export const HUD: React.FC<HUDProps> = ({
                 <button
                   onClick={onOpenRegionalMap}
                   className="px-2 h-7 rounded-md bg-amber-700/90 hover:bg-amber-600 border border-amber-400/70 text-stone-950 text-[10px] font-bold flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-md"
-                  title="Mapa Regional de Zar Du (30 km) y Energía"
+                  title="Mapa Regional de Zan Dur (30 km) y Energía"
                   aria-label="Abrir Mapa Regional"
                 >
                   <span>🗺️</span>
@@ -620,6 +626,7 @@ export const HUD: React.FC<HUDProps> = ({
                 <div className="mt-0.5" data-tutorial-target="minimap-btn">
                   <Minimap
                     playerPos={playerPos}
+                    playerFacing={playerFacing}
                     currentDungeon={currentDungeon}
                     waypoint={waypoint || null}
                     activeEvent={activeEvent || null}
@@ -649,6 +656,7 @@ export const HUD: React.FC<HUDProps> = ({
       )}
 
       {/* Bottom Compact Dark-Iron Tool Dock */}
+      {!(isBuildMode && currentDungeon === 'survival_base') && (
       <div className="self-center pointer-events-auto flex items-center gap-0.5 bg-stone-950/92 border border-amber-900/50 rounded-md p-0.5 shadow-2xl">
         <button
           onClick={() => onSelectTool('sword')}
@@ -713,6 +721,7 @@ export const HUD: React.FC<HUDProps> = ({
           <span>🎥</span><span className="hidden lg:inline">{cameraPreset === 'close' ? 'Cerca' : 'Iso'}</span>
         </button>
       </div>
+      )}
     </div>
   );
 };

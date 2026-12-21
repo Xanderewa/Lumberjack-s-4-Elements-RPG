@@ -3,6 +3,14 @@ import { PlayerStats, CharacterAppearance, PlayerClass } from '../game/types';
 import { CLASS_PROFILES } from '../game/rules';
 import { HERO_SKINS, getClassPortraitUrl } from '../game/skins';
 import { sound } from '../game/sound';
+import {
+  RARITY_META,
+  SKILL_TREE_DEFS,
+  SkillId,
+  canUnlockSkill,
+  canUpgradeSkill,
+  getSkillLevel,
+} from '../game/progression';
 
 interface CharacterModalProps {
   isOpen: boolean;
@@ -11,6 +19,8 @@ interface CharacterModalProps {
   onAllocateStat: (statType: 'fuerza' | 'vida' | 'agilidad') => void;
   onUpdateAppearance: (app: CharacterAppearance) => void;
   onSwitchClass?: (newClass: PlayerClass) => void;
+  onUnlockSkill?: (skillId: SkillId) => void;
+  onUpgradeSkill?: (skillId: SkillId) => void;
 }
 
 export const CharacterModal: React.FC<CharacterModalProps> = ({
@@ -20,14 +30,16 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
   onAllocateStat,
   onUpdateAppearance,
   onSwitchClass,
+  onUnlockSkill,
+  onUpgradeSkill,
 }) => {
-  const [tab, setTab] = useState<'stats' | 'classes' | 'appearance'>('stats');
+  const [tab, setTab] = useState<'stats' | 'skills' | 'classes' | 'appearance'>('stats');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   if (!isOpen) return null;
 
   const currentClass = CLASS_PROFILES[stats.playerClass];
-  const switchTab = (next: 'stats' | 'classes' | 'appearance') => {
+  const switchTab = (next: 'stats' | 'skills' | 'classes' | 'appearance') => {
     sound.playUiClick();
     setTab(next);
   };
@@ -70,24 +82,34 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
             <span>⚔️</span> Atributos
           </button>
           <button
+            onClick={() => switchTab('skills')}
+            className={`flex-1 py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer ${
+              tab === 'skills'
+                ? 'border-amber-400 text-amber-300 bg-amber-950/30'
+                : 'border-transparent text-neutral-400 hover:text-neutral-200'
+            }`}
+          >
+            <span>🌳</span> Habilidades
+          </button>
+          <button
             onClick={() => switchTab('classes')}
-            className={`flex-1 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            className={`flex-1 py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer ${
               tab === 'classes'
                 ? 'border-indigo-500 text-indigo-300 bg-indigo-950/30'
                 : 'border-transparent text-neutral-400 hover:text-neutral-200'
             }`}
           >
-            <span>🛡️</span> 3 Clases
+            <span>🛡️</span> Clases
           </button>
           <button
             onClick={() => switchTab('appearance')}
-            className={`flex-1 py-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            className={`flex-1 py-2 text-[10px] sm:text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1 border-b-2 transition-colors cursor-pointer ${
               tab === 'appearance'
                 ? 'border-indigo-500 text-indigo-300 bg-indigo-950/30'
                 : 'border-transparent text-neutral-400 hover:text-neutral-200'
             }`}
           >
-            <span>🎨</span> 10 Skins
+            <span>🎨</span> Skins
           </button>
         </div>
 
@@ -328,6 +350,116 @@ export const CharacterModal: React.FC<CharacterModalProps> = ({
               <p className="text-[10px] text-neutral-400 text-center">
                 Compra las skins bloqueadas en el Puesto de Duncan (🏪 Tienda → 10 Skins).
               </p>
+            </div>
+          )}
+
+          {tab === 'skills' && (
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-stone-950 border border-amber-700/60 rounded-xl px-3 py-2 text-[11px]">
+                <span className="font-serif font-bold text-amber-200">
+                  Árbol de Habilidades · Zan Dur
+                </span>
+                <div className="flex items-center gap-2 font-mono text-[10px]">
+                  <span className="text-yellow-300">🪙 {stats.gold}</span>
+                  <span className="text-purple-300">✨ {stats.magicEssence}</span>
+                  <span className="text-fuchsia-300">🌸 {stats.dreamEssence || 0}</span>
+                  <span className="text-amber-300 font-bold">Nv.{stats.level}</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {SKILL_TREE_DEFS.map((node) => {
+                  const meta = RARITY_META[node.rarity];
+                  const lv = getSkillLevel(stats, node.id);
+                  const unlocked = lv >= 1;
+                  const unlockCheck = canUnlockSkill(stats, node.id);
+                  const upgradeCheck = canUpgradeSkill(stats, node.id);
+                  return (
+                    <div
+                      key={node.id}
+                      className="rounded-xl border p-2.5 flex items-center justify-between gap-2.5"
+                      style={{
+                        borderColor: unlocked ? meta.borderColor : '#3f3f46',
+                        background: unlocked
+                          ? `linear-gradient(135deg, ${meta.bgColor} 0%, #141210 100%)`
+                          : 'rgba(18,18,22,0.9)',
+                      }}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                        <div
+                          className="w-11 h-11 rounded-lg border flex flex-col items-center justify-center shrink-0 bg-stone-950"
+                          style={{ borderColor: unlocked ? meta.borderColor : '#52525b' }}
+                        >
+                          <span className="text-lg leading-none">{unlocked ? node.icon : '🔒'}</span>
+                          <span className="text-[8px] font-mono text-stone-400">[{node.keyBind}]</span>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <strong className="text-xs font-serif text-white">{node.name}</strong>
+                            <span
+                              className="text-[9px] font-bold uppercase px-1.5 py-[1px] rounded"
+                              style={{ color: meta.textColor, backgroundColor: meta.badgeBg }}
+                            >
+                              {meta.label}
+                            </span>
+                            <span className="text-[10px] font-mono font-bold text-amber-300">
+                              {unlocked ? `Nv.${lv}/${node.maxLevel}` : 'Bloqueada'}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-stone-300 leading-snug mt-0.5">
+                            {node.description}
+                          </p>
+                          <div className="text-[9px] font-mono text-emerald-300 mt-0.5">
+                            {node.bonusPerLevelLabel}
+                          </div>
+                          <div className="text-[9px] font-mono text-stone-400 mt-0.5">
+                            {!unlocked ? (
+                              <>
+                                Requisito: Nv.{node.unlockCost.minLevel}
+                                {node.unlockCost.gold > 0 ? ` · 🪙${node.unlockCost.gold}` : ''}
+                                {node.unlockCost.essence ? ` · ✨${node.unlockCost.essence}` : ''}
+                                {node.unlockCost.dreamEssence ? ` · 🌸${node.unlockCost.dreamEssence}` : ''}
+                              </>
+                            ) : lv < node.maxLevel ? (
+                              <>
+                                Mejorar: Nv.{upgradeCheck.cost.minLevel} · 🪙{upgradeCheck.cost.gold}
+                                {upgradeCheck.cost.essence ? ` · ✨${upgradeCheck.cost.essence}` : ''}
+                                {upgradeCheck.cost.dreamEssence ? ` · 🌸${upgradeCheck.cost.dreamEssence}` : ''}
+                              </>
+                            ) : (
+                              'Maestría máxima alcanzada'
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="shrink-0 flex flex-col items-end gap-1">
+                        {!unlocked ? (
+                          <button
+                            onClick={() => onUnlockSkill?.(node.id)}
+                            disabled={!unlockCheck.ok}
+                            className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 text-[10px] font-black uppercase cursor-pointer"
+                          >
+                            {unlockCheck.ok ? 'Desbloquear' : unlockCheck.reason}
+                          </button>
+                        ) : lv < node.maxLevel ? (
+                          <button
+                            onClick={() => onUpgradeSkill?.(node.id)}
+                            disabled={!upgradeCheck.ok}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:bg-stone-800 disabled:text-stone-500 text-white text-[10px] font-black uppercase cursor-pointer"
+                          >
+                            {upgradeCheck.ok ? `Subir Nv.${lv + 1}` : upgradeCheck.reason}
+                          </button>
+                        ) : (
+                          <span className="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/50 text-amber-200 text-[9px] font-bold uppercase">
+                            MÁX
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
         </div>

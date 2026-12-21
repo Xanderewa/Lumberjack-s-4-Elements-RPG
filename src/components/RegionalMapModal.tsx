@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { PlayerStats, RegionalZoneId } from '../game/types';
+import { DungeonId, PlayerStats, RegionalZoneId } from '../game/types';
 import {
   ENERGY_REGEN_PER_MIN,
   MAX_ENERGY,
@@ -8,10 +8,13 @@ import {
   canTravelToZone,
   computeEnergyRegen,
 } from '../game/regionalMap';
+import { getActiveMapTheme } from '../game/mapThemes';
 
 interface RegionalMapModalProps {
   isOpen: boolean;
   stats: PlayerStats;
+  currentDungeon?: DungeonId;
+  playerFacing?: number;
   onClose: () => void;
   onTravelToZone: (zone: RegionalZone) => { ok: boolean; message: string };
   onOpenContinentMap: () => void;
@@ -21,6 +24,8 @@ interface RegionalMapModalProps {
 export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
   isOpen,
   stats,
+  currentDungeon = 'overworld',
+  playerFacing = -Math.PI / 2,
   onClose,
   onTravelToZone,
   onOpenContinentMap,
@@ -41,6 +46,27 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
   if (!isOpen) return null;
 
   const selectedZone = REGIONAL_ZONES.find((z) => z.id === selectedId) || REGIONAL_ZONES[0];
+  const activePlayerZoneId: RegionalZoneId =
+    currentDungeon === 'survival_base'
+      ? 'zar_du_base'
+      : currentDungeon === 'regional_zone' && stats.activeRegionalZoneId
+        ? stats.activeRegionalZoneId
+        : currentDungeon === 'lava'
+          ? 'portal_lava'
+          : currentDungeon === 'fire'
+            ? 'portal_fire'
+            : currentDungeon === 'ice'
+              ? 'portal_ice'
+              : currentDungeon === 'infernal'
+                ? 'portal_infernal'
+                : currentDungeon === 'imagination'
+                  ? 'portal_imagination'
+                  : 'zar_du_base';
+  const activePlayerZone = REGIONAL_ZONES.find((z) => z.id === activePlayerZoneId) || REGIONAL_ZONES[0];
+  const mapTheme = getActiveMapTheme(
+    selectedZone.id !== 'zar_du_base' ? 'regional_zone' : currentDungeon,
+    selectedZone.id
+  );
   const energyInfo = computeEnergyRegen(
     stats.energy ?? MAX_ENERGY,
     stats.maxEnergy ?? MAX_ENERGY,
@@ -73,10 +99,10 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
             <span className="text-lg">🧭</span>
             <div className="min-w-0">
               <h2 className="font-serif text-xs sm:text-base font-bold text-amber-200 uppercase tracking-wider leading-tight truncate">
-                Carta de Zar Du · 30 km
+                Atlas de Zan Dur · {mapTheme.label}
               </h2>
               <p className="hidden lg:block text-[10px] text-stone-400">
-                Rutas de caravanas, bosques, acantilados, refugios hostiles y portales elementales
+                {mapTheme.subtitle}
               </p>
             </div>
           </div>
@@ -122,9 +148,9 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
             <button
               onClick={onClose}
               aria-label="Cerrar Mapa"
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-md bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-sm cursor-pointer shrink-0 border border-stone-700"
+              className="px-2.5 h-7 sm:h-8 rounded-md bg-red-950/90 hover:bg-red-900 text-amber-100 font-mono font-bold text-xs cursor-pointer shrink-0 border border-amber-500/80 flex items-center gap-1"
             >
-              ✕
+              <span>[X]</span>
             </button>
           </div>
         </div>
@@ -135,23 +161,25 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
           <div className="relative flex-1 min-h-[220px] sm:min-h-[300px] bg-stone-900 overflow-hidden">
             {!imgFailed ? (
               <img
-                src="/art/regional_map_bg.jpg"
-                alt="Mapa Regional de Zar Du"
+                src={mapTheme.bgUrl}
+                alt={`Mapa de ${mapTheme.label}`}
                 referrerPolicy="no-referrer"
                 onError={() => setImgFailed(true)}
-                className="w-full h-full object-cover opacity-85 sepia-[0.28] contrast-[1.08] brightness-[0.82]"
+                className="w-full h-full object-cover opacity-90 contrast-[1.08] brightness-[0.82] transition-all duration-300"
               />
             ) : (
               <div className="w-full h-full bg-gradient-to-br from-[#2b261d] via-[#1f261e] to-[#2e2017]" />
             )}
-            {/* Subtle aged parchment / dark vignette */}
+            {/* Dynamic biome color grading overlay */}
             <div
-              className="absolute inset-0 pointer-events-none"
+              className="absolute inset-0 pointer-events-none transition-colors duration-300"
               style={{
-                background:
-                  'radial-gradient(ellipse at 50% 50%, rgba(28,20,12,0.06) 35%, rgba(12,10,8,0.68) 100%)',
+                background: `radial-gradient(ellipse at 50% 50%, ${mapTheme.overlayTint} 25%, rgba(10,8,7,0.82) 100%)`,
               }}
             />
+            <div className="absolute top-2.5 left-3 pointer-events-none px-2 py-0.5 rounded bg-stone-950/88 border border-amber-700/60 text-[9px] font-serif uppercase tracking-wider text-amber-200">
+              {mapTheme.biomeBadge} · {mapTheme.label}
+            </div>
 
             {/* Illustrated Cartography SVG Overlay: Contours, Ridges, Trade Roads, Compass Rose */}
             <svg
@@ -232,9 +260,6 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
             </div>
 
             {/* Subtle Biome Region Typography */}
-            <div className="hidden sm:block pointer-events-none absolute top-3 left-4 font-serif text-[10px] tracking-[0.26em] uppercase text-amber-200/55">
-              Tierras Altas
-            </div>
             <div className="hidden sm:block pointer-events-none absolute bottom-3 right-4 font-serif text-[10px] tracking-[0.26em] uppercase text-amber-200/50">
               Frontera de Ceniza
             </div>
@@ -285,6 +310,25 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
                 </button>
               );
             })}
+
+            {/* GTA V-style live rotating GPS Player Indicator on the active zone */}
+            <div
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none"
+              style={{
+                left: `${activePlayerZone.mapX}%`,
+                top: `${Math.max(8, activePlayerZone.mapY - 5)}%`,
+              }}
+              title="Tu posición y orientación actual"
+            >
+              <svg
+                viewBox="0 0 28 28"
+                className="w-7 h-7 drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]"
+                style={{ transform: `rotate(${Math.round((playerFacing * 180) / Math.PI + 90)}deg)` }}
+              >
+                <circle cx="14" cy="14" r="11" fill="rgba(250,204,21,0.2)" stroke="#fde047" strokeWidth="1" strokeDasharray="3 2" />
+                <polygon points="14,3 22,22 14,17 6,22" fill="#fef08a" stroke="#09090b" strokeWidth="2" />
+              </svg>
+            </div>
           </div>
 
           {/* Right Panel: Selected Zone Details & Travel */}

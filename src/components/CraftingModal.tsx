@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArmorItem,
   ArtifactItem,
@@ -26,7 +26,6 @@ import {
   calculateWeaponUpgradeBonus,
   getGearUpgradeCost,
 } from '../game/prologue';
-
 import {
   ESSENTIAL_RECIPES,
   EssentialRecipe,
@@ -37,6 +36,24 @@ import {
   getSmeltProgress,
 } from '../game/smelting';
 import { hasBaseStation } from '../game/survivalBase';
+import {
+  ItemRarity,
+  MAX_DURABILITY,
+  RARITY_META,
+  RARITY_ORDER,
+  ToolKey,
+  canAffordRepair,
+  getArmorDurability,
+  getArmorRarity,
+  getArtifactRarity,
+  getRepairCost,
+  getSwordRarity,
+  getToolDurability,
+  getToolRarity,
+  getWeaponDurability,
+} from '../game/progression';
+
+type ForgeTab = 'swords' | 'gear' | 'tools' | 'upgrade' | 'alchemy' | 'furnace' | 'recipes' | 'storage';
 
 interface CraftingModalProps {
   isOpen: boolean;
@@ -51,27 +68,44 @@ interface CraftingModalProps {
   onCraftArtifact: (artifact: ArtifactItem) => void;
   onCraftPotion: (type: 'hp' | 'mp' | 'shield') => void;
   onUpgradeGear: (kind: 'weapon' | 'armor', id: string) => void;
+  onRepairGear?: (category: 'weapon' | 'armor' | 'tool', id: string, rarity: ItemRarity) => void;
   onCraftEssentialRecipe?: (recipe: EssentialRecipe) => void;
   onStartSmelt?: (recipe: SmeltingRecipe, fuelKey: 'coal' | 'wood') => void;
   onCollectSmelt?: () => void;
   onDepositChestItem?: (invIndex: number) => void;
   onWithdrawChestItem?: (chestIndex: number) => void;
   onOpenBuildMode?: () => void;
-  initialTab?: 'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy';
+  initialTab?: ForgeTab;
   openKey?: number;
 }
 
-type RecipeFilterCategory = 'todas' | EssentialRecipe['category'];
+interface ForgeCardEntry {
+  id: string;
+  name: string;
+  icon: string;
+  rarity: ItemRarity;
+  primaryStat: string;
+  secondaryStat?: string;
+  durability?: number;
+  maxDurability?: number;
+  owned?: boolean;
+  equipped?: boolean;
+  lockedText?: string;
+  cost?: ExtendedForgeCost;
+  canAction: boolean;
+  actionLabel: string;
+  repairCategory?: 'weapon' | 'armor' | 'tool';
+  repairId?: string;
+  onAction: () => void;
+}
 
-const RECIPE_CATEGORY_LABELS: Array<{ id: RecipeFilterCategory; label: string }> = [
-  { id: 'todas', label: 'Todas' },
-  { id: 'herramientas', label: 'Herramientas' },
-  { id: 'armas', label: 'Armas' },
-  { id: 'armaduras', label: 'Ropa y Armadura' },
-  { id: 'mochila', label: 'Mochila' },
-  { id: 'estaciones', label: 'Estaciones' },
-  { id: 'defensas', label: 'Defensas' },
-  { id: 'muebles', label: 'Muebles' },
+const LEFT_TABS: Array<{ id: ForgeTab; label: string; icon: string }> = [
+  { id: 'swords', label: 'Armas', icon: '⚔️' },
+  { id: 'gear', label: 'Armaduras', icon: '🛡️' },
+  { id: 'tools', label: 'Herramientas', icon: '⛏️' },
+  { id: 'upgrade', label: 'Mejorar (+Nv)', icon: '🔨' },
+  { id: 'alchemy', label: 'Alquimia', icon: '🧪' },
+  { id: 'furnace', label: 'Fundición', icon: '🔥' },
 ];
 
 export const CraftingModal: React.FC<CraftingModalProps> = ({
@@ -87,6 +121,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   onCraftArtifact,
   onCraftPotion,
   onUpgradeGear,
+  onRepairGear,
   onCraftEssentialRecipe,
   onStartSmelt,
   onCollectSmelt,
@@ -96,34 +131,24 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   initialTab,
   openKey = 0,
 }) => {
-  const [tab, setTab] = useState<'recipes' | 'furnace' | 'storage' | 'swords' | 'tools' | 'gear' | 'upgrade' | 'alchemy'>(initialTab || 'recipes');
-  const [recipeCategory, setRecipeCategory] = useState<RecipeFilterCategory>('todas');
-  const [onlyCraftable, setOnlyCraftable] = useState(false);
+  const [tab, setTab] = useState<ForgeTab>(initialTab || 'swords');
+  const [rarityFilter, setRarityFilter] = useState<'all' | ItemRarity>('all');
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [recipeCategory, setRecipeCategory] = useState<'todas' | EssentialRecipe['category']>('todas');
   const [nowTick, setNowTick] = useState(() => Date.now());
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (isOpen && initialTab) {
       setTab(initialTab);
     }
   }, [isOpen, initialTab, openKey]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (!isOpen || tab !== 'furnace') return;
     setNowTick(Date.now());
     const id = window.setInterval(() => setNowTick(Date.now()), 500);
     return () => window.clearInterval(id);
   }, [isOpen, tab]);
-
-  if (!isOpen) return null;
-
-  const hasFurnace = hasBaseStation(stats.baseStructures, 'furnace');
-  const furnaceQueue = stats.furnaceQueue || [];
-  const readySmeltCount = furnaceQueue.filter((j) => nowTick >= j.endsAt).length;
-  const storageChest = stats.storageChest || [];
-  const coalCount = stats.coal ?? 0;
-  const ironOreCount = stats.ironOre ?? 0;
-  const backpackLevel = stats.backpackLevel ?? 0;
-  const backpackCap = getBackpackCapacity(backpackLevel);
 
   const totalGems = stats.gems.ruby + stats.gems.sapphire + stats.gems.emerald;
   const bossDrops = stats.bossDrops || {
@@ -133,960 +158,811 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
     soulShard: 0,
     voidCrystal: 0,
   };
-  const nextAxe = stats.axeTierIndex < AXE_TIERS.length - 1 ? AXE_TIERS[stats.axeTierIndex + 1] : null;
-  const nextPickaxe = stats.pickaxeTierIndex < PICKAXE_TIERS.length - 1 ? PICKAXE_TIERS[stats.pickaxeTierIndex + 1] : null;
-  const currentRodIdx = stats.hasFishingRod ? stats.fishingRodTierIndex : -1;
-  const nextRod = currentRodIdx < FISHING_ROD_TIERS.length - 1 ? FISHING_ROD_TIERS[currentRodIdx + 1] : null;
+  const coalCount = stats.coal ?? 0;
+  const ironOreCount = stats.ironOre ?? 0;
+  const hasFurnace = hasBaseStation(stats.baseStructures, 'furnace');
+  const furnaceQueue = stats.furnaceQueue || [];
+  const readySmeltCount = furnaceQueue.filter((j) => nowTick >= j.endsAt).length;
+  const storageChest = stats.storageChest || [];
+  const backpackCap = getBackpackCapacity(stats.backpackLevel ?? 0);
 
-  const checkCost = (cost?: ExtendedForgeCost) => canAffordForgeCost(stats, cost);
+  const cards: ForgeCardEntry[] = useMemo(() => {
+    if (tab === 'swords') {
+      return SWORDS_DATABASE.map((sword) => {
+        const owned = stats.unlockedWeapons.includes(sword.id);
+        const equipped = stats.equippedSwordId === sword.id;
+        const rarity = getSwordRarity(sword);
+        const dur = getWeaponDurability(stats, sword.id);
+        const affordable = canAffordForgeCost(stats, sword.craftCost);
+        return {
+          id: sword.id,
+          name: sword.name,
+          icon: sword.isLegendary ? '🗡️' : '⚔️',
+          rarity,
+          primaryStat: `+${sword.damage} ATQ`,
+          secondaryStat: `Crít. ${Math.round(sword.critChance * 100)}%${sword.passiveDesc ? ` · ${sword.element?.toUpperCase() || 'Especial'}` : ''}`,
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned,
+          equipped,
+          cost: sword.craftCost,
+          canAction: owned || affordable,
+          actionLabel: equipped ? 'EQUIPADA' : owned ? 'EQUIPAR [E]' : 'FORJAR [E]',
+          repairCategory: owned ? 'weapon' : undefined,
+          repairId: owned ? sword.id : undefined,
+          onAction: () => {
+            if (!owned || affordable) onCraftSword(sword);
+          },
+        };
+      });
+    }
 
-  const renderCost = (cost?: ExtendedForgeCost) => {
-    if (!cost) return null;
+    if (tab === 'gear') {
+      const armorCards: ForgeCardEntry[] = ARMORS_DATABASE.map((armor) => {
+        const owned = stats.unlockedArmors.includes(armor.id);
+        const equipped = stats.equippedArmorId === armor.id;
+        const rarity = getArmorRarity(armor);
+        const dur = getArmorDurability(stats, armor.id);
+        const affordable = canAffordForgeCost(stats, armor.craftCost);
+        return {
+          id: armor.id,
+          name: armor.name,
+          icon: armor.icon,
+          rarity,
+          primaryStat: `-${Math.round(armor.defense * 100)}% DEF · +${armor.bonusHp} HP`,
+          secondaryStat: armor.description,
+          durability: dur,
+          maxDurability: MAX_DURABILITY,
+          owned,
+          equipped,
+          cost: armor.craftCost,
+          canAction: owned || affordable,
+          actionLabel: equipped ? 'EQUIPADA' : owned ? 'EQUIPAR [E]' : 'FORJAR [E]',
+          repairCategory: owned ? 'armor' : undefined,
+          repairId: owned ? armor.id : undefined,
+          onAction: () => onCraftArmor(armor),
+        };
+      });
+
+      const artCards: ForgeCardEntry[] = Object.values(ARTIFACTS_DATABASE)
+        .filter((a) => Boolean(a.craftCost))
+        .map((art) => {
+          const equipped = stats.equippedArtifactId === art.id;
+          const rarity = getArtifactRarity(art);
+          const affordable = canAffordForgeCost(stats, art.craftCost);
+          return {
+            id: `art_${art.id}`,
+            name: art.name,
+            icon: art.icon,
+            rarity,
+            primaryStat: 'Reliquia Pasiva',
+            secondaryStat: art.description,
+            equipped,
+            cost: art.craftCost,
+            canAction: affordable,
+            actionLabel: equipped ? 'ACTIVA' : 'FORJAR [E]',
+            onAction: () => onCraftArtifact(art),
+          };
+        });
+
+      return [...armorCards, ...artCards];
+    }
+
+    if (tab === 'tools') {
+      const list: ForgeCardEntry[] = [];
+      const curAxe = AXE_TIERS[Math.min(stats.axeTierIndex, AXE_TIERS.length - 1)];
+      const nextAxe = stats.axeTierIndex < AXE_TIERS.length - 1 ? AXE_TIERS[stats.axeTierIndex + 1] : null;
+      const axeCost: ExtendedForgeCost | undefined = nextAxe
+        ? { wood: nextAxe.woodCost, ...(nextAxe.extraCost || {}) }
+        : undefined;
+      list.push({
+        id: 'tool_axe',
+        name: nextAxe ? `${nextAxe.name} (Sig.)` : curAxe.name,
+        icon: '🪓',
+        rarity: getToolRarity(nextAxe ? nextAxe.id : curAxe.id),
+        primaryStat: `Tala ${nextAxe ? nextAxe.damage : curAxe.damage}`,
+        secondaryStat: nextAxe ? `Actual: ${curAxe.name}` : 'Nivel máximo alcanzado',
+        durability: getToolDurability(stats, 'axe'),
+        maxDurability: MAX_DURABILITY,
+        owned: true,
+        cost: axeCost,
+        canAction: Boolean(nextAxe && canAffordForgeCost(stats, axeCost)),
+        actionLabel: nextAxe ? 'FORJAR [E]' : 'MÁXIMO',
+        repairCategory: 'tool',
+        repairId: 'axe' as ToolKey,
+        onAction: () => nextAxe && onUpgradeAxe(nextAxe),
+      });
+
+      const curPick = PICKAXE_TIERS[Math.min(stats.pickaxeTierIndex, PICKAXE_TIERS.length - 1)];
+      const nextPick = stats.pickaxeTierIndex < PICKAXE_TIERS.length - 1 ? PICKAXE_TIERS[stats.pickaxeTierIndex + 1] : null;
+      list.push({
+        id: 'tool_pick',
+        name: nextPick ? `${nextPick.name} (Sig.)` : curPick.name,
+        icon: '⛏️',
+        rarity: getToolRarity(nextPick ? nextPick.id : curPick.id),
+        primaryStat: `Minería ${nextPick ? nextPick.miningPower : curPick.miningPower}`,
+        secondaryStat: nextPick ? `Actual: ${curPick.name}` : 'Nivel máximo alcanzado',
+        durability: getToolDurability(stats, 'pickaxe'),
+        maxDurability: MAX_DURABILITY,
+        owned: true,
+        cost: nextPick?.cost,
+        canAction: Boolean(nextPick && canAffordForgeCost(stats, nextPick.cost)),
+        actionLabel: nextPick ? 'FORJAR [E]' : 'MÁXIMO',
+        repairCategory: 'tool',
+        repairId: 'pickaxe' as ToolKey,
+        onAction: () => nextPick && onUpgradePickaxe(nextPick),
+      });
+
+      const curRodIdx = stats.hasFishingRod ? stats.fishingRodTierIndex : -1;
+      const curRod = FISHING_ROD_TIERS[Math.max(0, Math.min(curRodIdx, FISHING_ROD_TIERS.length - 1))];
+      const nextRod = curRodIdx < FISHING_ROD_TIERS.length - 1 ? FISHING_ROD_TIERS[curRodIdx + 1] : null;
+      list.push({
+        id: 'tool_rod',
+        name: nextRod ? `${nextRod.name}` : curRod.name,
+        icon: '🎣',
+        rarity: getToolRarity(nextRod ? nextRod.id : curRod.id),
+        primaryStat: `+${nextRod ? nextRod.fishBonus : curRod.fishBonus} Peces`,
+        secondaryStat: nextRod ? nextRod.description : 'Nivel máximo alcanzado',
+        durability: getToolDurability(stats, 'fishing_rod'),
+        maxDurability: MAX_DURABILITY,
+        owned: stats.hasFishingRod,
+        cost: nextRod?.cost,
+        canAction: Boolean(nextRod && canAffordForgeCost(stats, nextRod.cost)),
+        actionLabel: nextRod ? 'FORJAR [E]' : 'MÁXIMO',
+        repairCategory: 'tool',
+        repairId: 'fishing_rod' as ToolKey,
+        onAction: () => nextRod && onUpgradeFishingRod(nextRod),
+      });
+
+      return list;
+    }
+
+    if (tab === 'upgrade') {
+      const weaps: ForgeCardEntry[] = stats.unlockedWeapons
+        .map((id) => SWORDS_DATABASE.find((s) => s.id === id))
+        .filter((s): s is SwordItem => Boolean(s))
+        .map((sword) => {
+          const lv = stats.weaponUpgrades?.[sword.id] || 0;
+          const nextCost = lv < MAX_GEAR_UPGRADE_LEVEL ? getGearUpgradeCost(sword.tier, lv, 'weapon') : undefined;
+          const bonus = calculateWeaponUpgradeBonus(lv);
+          return {
+            id: `up_w_${sword.id}`,
+            name: `${sword.name} +${lv}`,
+            icon: '⚔️',
+            rarity: getSwordRarity(sword),
+            primaryStat: `Daño ×${bonus.damageMult.toFixed(2)}`,
+            secondaryStat: `Crít. +${Math.round(bonus.bonusCrit * 100)}%`,
+            durability: getWeaponDurability(stats, sword.id),
+            maxDurability: MAX_DURABILITY,
+            owned: true,
+            cost: nextCost,
+            canAction: Boolean(nextCost && canAffordForgeCost(stats, nextCost)),
+            actionLabel: nextCost ? `MEJORAR +${lv + 1} [E]` : 'NIVEL MÁX.',
+            repairCategory: 'weapon',
+            repairId: sword.id,
+            onAction: () => onUpgradeGear('weapon', sword.id),
+          };
+        });
+
+      const arms: ForgeCardEntry[] = stats.unlockedArmors
+        .map((id) => ARMORS_DATABASE.find((a) => a.id === id))
+        .filter((a): a is ArmorItem => Boolean(a))
+        .map((armor) => {
+          const lv = stats.armorUpgrades?.[armor.id] || 0;
+          const nextCost = lv < MAX_GEAR_UPGRADE_LEVEL ? getGearUpgradeCost(armor.tier, lv, 'armor') : undefined;
+          const bonus = calculateArmorUpgradeBonus(lv);
+          return {
+            id: `up_a_${armor.id}`,
+            name: `${armor.name} +${lv}`,
+            icon: armor.icon,
+            rarity: getArmorRarity(armor),
+            primaryStat: `DEF +${Math.round(bonus.bonusDefense * 100)}%`,
+            secondaryStat: `HP ×${bonus.hpMult.toFixed(2)}`,
+            durability: getArmorDurability(stats, armor.id),
+            maxDurability: MAX_DURABILITY,
+            owned: true,
+            cost: nextCost,
+            canAction: Boolean(nextCost && canAffordForgeCost(stats, nextCost)),
+            actionLabel: nextCost ? `MEJORAR +${lv + 1} [E]` : 'NIVEL MÁX.',
+            repairCategory: 'armor',
+            repairId: armor.id,
+            onAction: () => onUpgradeGear('armor', armor.id),
+          };
+        });
+
+      return [...weaps, ...arms];
+    }
+
+    if (tab === 'alchemy') {
+      return [
+        {
+          id: 'pot_hp',
+          name: 'Elixir Vital de Zan Dur',
+          icon: '🧪',
+          rarity: 'comun',
+          primaryStat: '+45 HP instantáneo',
+          secondaryStat: 'Destilado curativo de campaña.',
+          cost: { gold: 25, wood: 5 },
+          canAction: canAffordForgeCost(stats, { gold: 25, wood: 5 }),
+          actionLabel: 'DESTILAR [E]',
+          onAction: () => onCraftPotion('hp'),
+        },
+        {
+          id: 'pot_mp',
+          name: 'Esencia Arcana Líquida',
+          icon: '🔮',
+          rarity: 'raro',
+          primaryStat: '+35 MP instantáneo',
+          secondaryStat: 'Recarga el maná para habilidades elementales.',
+          cost: { gold: 30, essence: 1 },
+          canAction: canAffordForgeCost(stats, { gold: 30, essence: 1 }),
+          actionLabel: 'DESTILAR [E]',
+          onAction: () => onCraftPotion('mp'),
+        },
+        {
+          id: 'pot_shield',
+          name: 'Bálsamo de Bastión',
+          icon: '🛡️',
+          rarity: 'epico',
+          primaryStat: '+60 Escudo',
+          secondaryStat: 'Protección rúnica temporal en asedios.',
+          cost: { gold: 45, stone: 10, essence: 1 },
+          canAction: canAffordForgeCost(stats, { gold: 45, stone: 10, essence: 1 }),
+          actionLabel: 'DESTILAR [E]',
+          onAction: () => onCraftPotion('shield'),
+        },
+      ];
+    }
+
+    return [];
+  }, [tab, stats, onCraftSword, onCraftArmor, onCraftArtifact, onUpgradeAxe, onUpgradePickaxe, onUpgradeFishingRod, onUpgradeGear, onCraftPotion]);
+
+  const filteredCards = useMemo(
+    () => cards.filter((c) => rarityFilter === 'all' || c.rarity === rarityFilter),
+    [cards, rarityFilter]
+  );
+
+  const selectedCard = useMemo(
+    () => filteredCards.find((c) => c.id === selectedId) || filteredCards[0] || null,
+    [filteredCards, selectedId]
+  );
+
+  // Keyboard shortcut [E] to forge / act & [Escape] to close
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if (e.code === 'KeyE' && selectedCard && selectedCard.canAction && tab !== 'furnace' && tab !== 'storage' && tab !== 'recipes') {
+        e.preventDefault();
+        selectedCard.onAction();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, selectedCard, tab, onClose]);
+
+  if (!isOpen) return null;
+
+  const renderCompactCost = (cost?: ExtendedForgeCost) => {
+    if (!cost) return <span className="text-[10px] text-stone-400">Sin costo adicional</span>;
     const dropMeta = cost.bossDrop ? BOSS_DROP_META[cost.bossDrop.key] : null;
     const ownedDrop = cost.bossDrop ? bossDrops[cost.bossDrop.key] || 0 : 0;
     return (
-      <div className="flex flex-wrap justify-end gap-1.5 text-[10px] font-mono text-neutral-400">
-        {cost.wood ? <span className={stats.wood >= cost.wood ? 'text-amber-300' : 'text-red-400'}>{cost.wood}🪵</span> : null}
-        {cost.stone ? <span className={stats.stone >= cost.stone ? 'text-slate-300' : 'text-red-400'}>{cost.stone}🪨</span> : null}
-        {cost.iron ? <span className={stats.iron >= cost.iron ? 'text-zinc-300' : 'text-red-400'}>{cost.iron}🔩</span> : null}
-        {cost.gold ? <span className={stats.gold >= cost.gold ? 'text-yellow-300' : 'text-red-400'}>{cost.gold}🪙</span> : null}
-        {cost.gems ? <span className={totalGems >= cost.gems ? 'text-pink-400' : 'text-red-400'}>{cost.gems}💎</span> : null}
-        {cost.diamonds ? (
-          <span className={(stats.diamonds || 0) >= cost.diamonds ? 'text-cyan-300' : 'text-red-400'}>
-            {cost.diamonds}💠
-          </span>
-        ) : null}
-        {cost.stars ? (
-          <span className={(stats.stars || 0) >= cost.stars ? 'text-amber-200' : 'text-red-400'}>
-            {cost.stars}⭐
-          </span>
-        ) : null}
-        {cost.essence ? <span className={stats.magicEssence >= cost.essence ? 'text-purple-300' : 'text-red-400'}>{cost.essence}✨</span> : null}
-        {cost.dreamEssence ? (
-          <span className={(stats.dreamEssence || 0) >= cost.dreamEssence ? 'text-fuchsia-300' : 'text-red-400'}>
-            {cost.dreamEssence}🌸
-          </span>
-        ) : null}
+      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+        {cost.iron ? <span className={stats.iron >= cost.iron ? 'text-slate-200' : 'text-red-400'}>🔩×{cost.iron}</span> : null}
+        {cost.wood ? <span className={stats.wood >= cost.wood ? 'text-amber-300' : 'text-red-400'}>🪵×{cost.wood}</span> : null}
+        {cost.stone ? <span className={stats.stone >= cost.stone ? 'text-stone-300' : 'text-red-400'}>🪨×{cost.stone}</span> : null}
+        {cost.gold ? <span className={stats.gold >= cost.gold ? 'text-yellow-300' : 'text-red-400'}>🪙×{cost.gold}</span> : null}
+        {cost.gems ? <span className={totalGems >= cost.gems ? 'text-pink-300' : 'text-red-400'}>💎×{cost.gems}</span> : null}
+        {cost.diamonds ? <span className={(stats.diamonds || 0) >= cost.diamonds ? 'text-cyan-300' : 'text-red-400'}>💠×{cost.diamonds}</span> : null}
+        {cost.stars ? <span className={(stats.stars || 0) >= cost.stars ? 'text-amber-200' : 'text-red-400'}>⭐×{cost.stars}</span> : null}
+        {cost.essence ? <span className={stats.magicEssence >= cost.essence ? 'text-purple-300' : 'text-red-400'}>✨×{cost.essence}</span> : null}
+        {cost.dreamEssence ? <span className={(stats.dreamEssence || 0) >= cost.dreamEssence ? 'text-fuchsia-300' : 'text-red-400'}>🌸×{cost.dreamEssence}</span> : null}
         {cost.bossDrop && dropMeta ? (
-          <span
-            className={ownedDrop >= cost.bossDrop.count ? 'font-bold' : 'text-red-400'}
-            style={ownedDrop >= cost.bossDrop.count ? { color: dropMeta.color } : undefined}
-            title={dropMeta.name}
-          >
-            {cost.bossDrop.count}
-            {dropMeta.icon}
+          <span className={ownedDrop >= cost.bossDrop.count ? 'text-amber-200 font-bold' : 'text-red-400'}>
+            {dropMeta.icon}×{cost.bossDrop.count}
           </span>
         ) : null}
       </div>
     );
   };
 
-  const craftableArtifacts = Object.values(ARTIFACTS_DATABASE).filter((a) => Boolean(a.craftCost));
+  const selectedRepairCost =
+    selectedCard?.repairCategory && selectedCard?.repairId && (selectedCard.durability ?? MAX_DURABILITY) < MAX_DURABILITY
+      ? getRepairCost(selectedCard.durability ?? MAX_DURABILITY, selectedCard.rarity)
+      : null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/82 select-none">
-      <div className="relative w-full max-w-4xl bg-neutral-950 border-2 border-amber-600/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-2xl flex flex-col gap-2 sm:gap-3 text-neutral-100 max-h-[96vh] sm:max-h-[92vh] overflow-hidden">
-        {/* Header */}
-        <div className="flex justify-between items-center border-b border-neutral-800 pb-1.5 sm:pb-2.5 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xl sm:text-2xl shrink-0">⚒️</span>
+      <div
+        className="relative w-full max-w-5xl max-h-[94dvh] rounded-lg overflow-hidden flex flex-col shadow-[0_28px_90px_rgba(0,0,0,0.95)] text-stone-100"
+        style={{
+          background: 'linear-gradient(180deg, #211914 0%, #14100d 100%)',
+          border: '2px solid #8a6239',
+          boxShadow: 'inset 0 0 0 1px rgba(217, 179, 108, 0.25), 0 28px 90px rgba(0,0,0,0.92)',
+        }}
+      >
+        {/* Top Bronze Header matching mockup */}
+        <div
+          className="px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 border-b border-[#6e4c2a]"
+          style={{ background: 'linear-gradient(90deg, #2c1f16 0%, #422918 50%, #241912 100%)' }}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-md bg-stone-950 border border-[#a87c4f] flex items-center justify-center shrink-0 shadow-inner">
+              <svg viewBox="0 0 36 36" className="w-6 h-6 sm:w-7 sm:h-7">
+                <path d="M5 24 L31 24 L29 29 L7 29 Z" fill="#7c5332" stroke="#d4b072" strokeWidth="1" />
+                <path d="M6 16 L24 16 L31 12 L27 20 L22 20 L21 24 L11 24 L10 20 L5 19 Z" fill="#94a3b8" stroke="#e2e8f0" strokeWidth="0.9" />
+                <rect x="13" y="6" width="9" height="5" rx="1" fill="#d97706" transform="rotate(-18 17 8)" />
+                <line x1="17" y1="10" x2="10" y2="17" stroke="#b07b4f" strokeWidth="2.2" />
+              </svg>
+            </div>
             <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-black uppercase text-amber-400 leading-tight truncate">
-                La Forja Extendida
+              <h2 className="font-serif text-sm sm:text-lg font-bold tracking-[0.09em] text-amber-100 uppercase leading-tight truncate">
+                Forja Imperial · Nivel III
               </h2>
-              <p className="hidden md:block text-[11px] text-neutral-400">
-                15 espadas (incl. legendarias y prismática), 7 hachas, 7 picos, 4 cañas, armaduras y reliquias.
-              </p>
             </div>
           </div>
+
+          {/* Compact Resource Bar */}
+          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded bg-stone-950/90 border border-[#5d4128] text-[10px] font-mono">
+            <span className="text-yellow-300 font-bold">🪙 {stats.gold}</span>
+            <span className="text-slate-200">🔩 {stats.iron}</span>
+            <span className="text-neutral-300">⚫ {coalCount}</span>
+            <span className="text-amber-300">🪵 {stats.wood}</span>
+            <span className="text-emerald-300">🪨 {stats.stone}</span>
+            <span className="text-purple-300">✨ {stats.magicEssence}</span>
+            <span className="text-cyan-300">💠 {stats.diamonds || 0}</span>
+          </div>
+
           <button
             onClick={onClose}
-            aria-label="Cerrar forja"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-neutral-900 border border-neutral-700 flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer shrink-0"
+            aria-label="Cerrar Forja Imperial"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-stone-950 border border-[#a87c4f] text-amber-100 hover:bg-stone-800 text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
           >
             ✕
           </button>
         </div>
 
-        {/* Resources Bar */}
-        <div className="flex flex-col gap-1 bg-neutral-900 border border-neutral-800 rounded-xl px-2 py-1.5 text-[10px] sm:text-[11px] font-mono shrink-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="text-yellow-400">🪙 {stats.gold}</span>
-            <span className="text-amber-300">🪵 {stats.wood}</span>
-            <span className="text-slate-300">🪨 {stats.stone}</span>
-            <span className="text-neutral-300">⚫ {coalCount}</span>
-            <span className="text-orange-300">⛏️ {ironOreCount}H</span>
-            <span className="text-zinc-200 font-bold">🔩 {stats.iron}</span>
-            <span className="text-pink-400">💎 {totalGems}</span>
-            <span className="text-cyan-300 font-bold">💠 {stats.diamonds || 0}</span>
-            <span className="text-amber-200 font-bold">⭐ {stats.stars || 0}</span>
-            <span className="text-purple-300">✨ {stats.magicEssence}</span>
-            <span className="text-fuchsia-300">🌸 {stats.dreamEssence || 0}</span>
-            <span className="text-sky-300">🐟 {stats.fish}</span>
-          </div>
-          <div className="flex items-center gap-1.5 overflow-x-auto pt-1 border-t border-neutral-800/80 text-[10px] whitespace-nowrap">
-            <span className="text-neutral-500 uppercase font-sans font-bold shrink-0">Jefes:</span>
-            {Object.values(BOSS_DROP_META).map((meta) => (
-              <span
-                key={meta.key}
-                className="px-1.5 py-0.5 rounded bg-neutral-950 border border-neutral-800 shrink-0"
-                style={{ color: meta.color }}
-                title={`${meta.name} (${meta.source})`}
-              >
-                {meta.icon} {meta.shortName}: {bossDrops[meta.key] || 0}
-              </span>
-            ))}
-          </div>
+        {/* Mobile Resource Strip */}
+        <div className="flex md:hidden items-center gap-2 px-3 py-1 bg-stone-950 border-b border-[#4a3420] text-[10px] font-mono overflow-x-auto whitespace-nowrap shrink-0">
+          <span className="text-yellow-300 font-bold">🪙{stats.gold}</span>
+          <span className="text-slate-200">🔩{stats.iron}</span>
+          <span className="text-neutral-300">⚫{coalCount}</span>
+          <span className="text-amber-300">🪵{stats.wood}</span>
+          <span className="text-stone-300">🪨{stats.stone}</span>
+          <span className="text-purple-300">✨{stats.magicEssence}</span>
+          <span className="text-cyan-300">💠{stats.diamonds || 0}</span>
         </div>
 
-        {/* Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-neutral-800 pb-1.5 shrink-0 whitespace-nowrap">
-          <button
-            onClick={() => setTab('recipes')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'recipes' ? 'bg-emerald-600 text-white' : 'bg-neutral-900 text-emerald-300 hover:text-white border border-emerald-800/60'
-            }`}
-          >
-            📋 Recetas
-          </button>
-          <button
-            onClick={() => setTab('furnace')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 flex items-center gap-1 ${
-              tab === 'furnace' ? 'bg-orange-600 text-white' : 'bg-neutral-900 text-orange-300 hover:text-white border border-orange-800/60'
-            }`}
-          >
-            🔥 Horno
-            {readySmeltCount > 0 && (
-              <span className="px-1 rounded bg-amber-300 text-neutral-950 text-[9px] font-black">
-                {readySmeltCount}
-              </span>
-            )}
-          </button>
-          <button
-            onClick={() => setTab('storage')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'storage' ? 'bg-amber-700 text-white' : 'bg-neutral-900 text-amber-200 hover:text-white'
-            }`}
-          >
-            📦 Almacén
-          </button>
-          <button
-            onClick={() => setTab('swords')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'swords' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
-            }`}
-          >
-            ⚔️ Armas ({SWORDS_DATABASE.length})
-          </button>
-          <button
-            onClick={() => setTab('tools')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'tools' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
-            }`}
-          >
-            ⛏️ Herramientas
-          </button>
-          <button
-            onClick={() => setTab('gear')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'gear' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
-            }`}
-          >
-            🛡️ Armaduras
-          </button>
-          <button
-            data-tutorial-target="upgrade-tab-btn"
-            onClick={() => setTab('upgrade')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'upgrade' ? 'bg-cyan-600 text-white' : 'bg-neutral-900 text-cyan-300 hover:text-white border border-cyan-800/60'
-            }`}
-          >
-            ⬆️ Mejorar (+Nv)
-          </button>
-          <button
-            onClick={() => setTab('alchemy')}
-            className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl text-[11px] font-bold cursor-pointer shrink-0 ${
-              tab === 'alchemy' ? 'bg-amber-600 text-white' : 'bg-neutral-900 text-neutral-400 hover:text-white'
-            }`}
-          >
-            🧪 Alquimia
-          </button>
-        </div>
-
-        {/* Tab: Essential Survival Recipes */}
-        {tab === 'recipes' && (
-          <div className="overflow-y-auto space-y-2 pr-1 flex-1">
-            <div className="flex items-center justify-between gap-2 bg-emerald-950/60 border border-emerald-700/70 rounded-xl px-3 py-2 text-[11px]">
-              <span className="text-emerald-100">
-                <strong>Cadena clave:</strong> Mina Mineral de Hierro → Construye un <strong>Horno</strong> → Funde con Carbón/Madera → <strong>Lingote de Hierro</strong> → Armas y Mochila ({backpackCap} ranuras).
-              </span>
-              {onOpenBuildMode && (
-                <button
-                  onClick={() => {
-                    onClose();
-                    onOpenBuildMode();
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-[10px] shrink-0 cursor-pointer"
-                >
-                  🏗️ Construir Base
-                </button>
-              )}
-            </div>
-            {(() => {
-              const isRecAffordable = (rec: EssentialRecipe) => {
-                const cost = rec.cost;
-                return (
-                  (!cost.wood || stats.wood >= cost.wood) &&
-                  (!cost.stone || stats.stone >= cost.stone) &&
-                  (!cost.coal || coalCount >= cost.coal) &&
-                  (!cost.ironOre || ironOreCount >= cost.ironOre) &&
-                  (!cost.iron || stats.iron >= cost.iron) &&
-                  (!cost.gold || stats.gold >= cost.gold) &&
-                  (!cost.diamonds || (stats.diamonds || 0) >= cost.diamonds)
-                );
-              };
-              const isRecDone = (rec: EssentialRecipe) => {
-                const targetBackpackLv = rec.actionKind === 'upgrade_backpack' ? Number(rec.targetId || 1) : 0;
-                return (
-                  (rec.actionKind === 'upgrade_backpack' && backpackLevel >= targetBackpackLv) ||
-                  (rec.actionKind === 'craft_structure' && rec.targetId === 'furnace' && hasFurnace)
-                );
-              };
-              const craftableNowCount = ESSENTIAL_RECIPES.filter(
-                (r) => !isRecDone(r) && !(r.requiresFurnace && !hasFurnace) && isRecAffordable(r)
-              ).length;
-              const filteredRecipes = ESSENTIAL_RECIPES.filter((r) => {
-                if (recipeCategory !== 'todas' && r.category !== recipeCategory) return false;
-                if (onlyCraftable) {
-                  return !isRecDone(r) && !(r.requiresFurnace && !hasFurnace) && isRecAffordable(r);
-                }
-                return true;
-              });
-
+        {/* Body: Left Vertical Tabs + Right Forge Workspace */}
+        <div className="flex-1 min-h-0 flex flex-col sm:flex-row overflow-hidden">
+          {/* Left Vertical Tabs */}
+          <div className="sm:w-40 md:w-44 bg-[#1a1410] border-b sm:border-b-0 sm:border-r border-[#5c3f26] p-1.5 sm:p-2 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto shrink-0">
+            {LEFT_TABS.map((t) => {
+              const active = tab === t.id;
               return (
-                <>
-                  <div className="flex items-center gap-1 overflow-x-auto pb-1">
+                <button
+                  key={t.id}
+                  onClick={() => {
+                    setTab(t.id);
+                    setSelectedId('');
+                  }}
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-md border text-[11px] font-serif font-semibold whitespace-nowrap cursor-pointer transition-colors shrink-0 ${
+                    active
+                      ? 'bg-[#5a3b20] border-[#d4a96a] text-amber-100 shadow-inner'
+                      : 'bg-[#261e18] border-[#4b3523] text-stone-300 hover:border-[#8c643c] hover:text-amber-100'
+                  }`}
+                >
+                  <span className="text-sm">{t.icon}</span>
+                  <span>{t.label}</span>
+                  {t.id === 'furnace' && readySmeltCount > 0 && (
+                    <span className="ml-auto px-1 rounded bg-amber-400 text-stone-950 text-[9px] font-black font-mono">
+                      {readySmeltCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            <div className="sm:mt-auto pt-0 sm:pt-2 sm:border-t border-[#3f2c1c] flex sm:flex-col gap-1 shrink-0">
+              <button
+                onClick={() => setTab('recipes')}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
+                  tab === 'recipes'
+                    ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
+                    : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <span>📋</span>
+                <span>Recetas</span>
+              </button>
+              <button
+                onClick={() => setTab('storage')}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md border text-[10px] font-semibold whitespace-nowrap cursor-pointer ${
+                  tab === 'storage'
+                    ? 'bg-amber-950 border-amber-500 text-amber-200'
+                    : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                <span>📦</span>
+                <span>Cofre Base</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Right Workspace */}
+          <div className="flex-1 min-h-0 flex flex-col p-2.5 sm:p-3 gap-2 overflow-hidden">
+            {/* Forge Grid Tabs */}
+            {tab !== 'furnace' && tab !== 'recipes' && tab !== 'storage' && (
+              <>
+                {/* Rarity Filter Strip */}
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5 shrink-0">
+                  <button
+                    onClick={() => setRarityFilter('all')}
+                    className={`px-2.5 py-1 rounded border text-[10px] font-bold uppercase tracking-wide whitespace-nowrap cursor-pointer ${
+                      rarityFilter === 'all'
+                        ? 'bg-[#3d2d1d] border-[#d4a96a] text-amber-100'
+                        : 'bg-stone-950 border-stone-800 text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    Todos
+                  </button>
+                  {RARITY_ORDER.map((r) => {
+                    const meta = RARITY_META[r];
+                    const active = rarityFilter === r;
+                    return (
+                      <button
+                        key={r}
+                        onClick={() => setRarityFilter(r)}
+                        style={{
+                          borderColor: active ? meta.borderColor : '#3a2c20',
+                          backgroundColor: active ? meta.bgColor : '#17120e',
+                          color: active ? meta.textColor : '#a8a29e',
+                        }}
+                        className="px-2.5 py-1 rounded border text-[10px] font-bold whitespace-nowrap cursor-pointer flex items-center gap-1 shrink-0"
+                      >
+                        <span
+                          className="w-2 h-2 rotate-45 inline-block"
+                          style={{ backgroundColor: meta.borderColor }}
+                        />
+                        {meta.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* 2-Column Item Card Grid */}
+                <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-0.5 content-start">
+                  {filteredCards.length === 0 ? (
+                    <div className="col-span-full py-10 text-center text-xs text-stone-400 border border-dashed border-stone-800 rounded-md">
+                      Sin objetos de esta rareza en esta pestaña.
+                    </div>
+                  ) : (
+                    filteredCards.map((card) => {
+                      const meta = RARITY_META[card.rarity];
+                      const active = selectedCard?.id === card.id;
+                      return (
+                        <button
+                          key={card.id}
+                          onClick={() => setSelectedId(card.id)}
+                          style={{
+                            borderColor: active ? meta.textColor : meta.borderColor,
+                            background: active
+                              ? `linear-gradient(135deg, ${meta.bgColor} 0%, #1c1612 100%)`
+                              : 'linear-gradient(135deg, #211a15 0%, #17120e 100%)',
+                          }}
+                          className="text-left p-2 rounded-md border flex items-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <div
+                            className="w-12 h-12 rounded border flex items-center justify-center text-2xl shrink-0 bg-stone-950/90"
+                            style={{ borderColor: meta.borderColor }}
+                          >
+                            {card.icon}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-xs font-serif font-bold text-stone-100 truncate">
+                                {card.name}
+                              </span>
+                              {card.equipped && (
+                                <span className="text-[9px] font-mono px-1 rounded bg-emerald-950 border border-emerald-500 text-emerald-300 shrink-0">
+                                  EQ
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-bold" style={{ color: meta.textColor }}>
+                              {meta.label}
+                            </div>
+                            <div className="text-[10px] font-mono text-stone-300 truncate">
+                              {card.primaryStat}
+                            </div>
+                            {typeof card.durability === 'number' && (
+                              <div className="text-[10px] font-mono text-stone-400 flex items-center gap-1 mt-0.5">
+                                <span>⏳</span>
+                                <span className={card.durability <= 0 ? 'text-red-400 font-bold' : card.durability <= 25 ? 'text-amber-300' : 'text-stone-300'}>
+                                  {Math.round(card.durability)}/{card.maxDurability ?? MAX_DURABILITY}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Bottom Detail & FORJAR [E] Card */}
+                {selectedCard && (
+                  <div
+                    className="rounded-md border p-2.5 flex flex-wrap items-center justify-between gap-2.5 shrink-0"
+                    style={{
+                      background: 'linear-gradient(90deg, #1d1611 0%, #271d16 100%)',
+                      borderColor: RARITY_META[selectedCard.rarity].borderColor,
+                    }}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <div
+                        className="w-11 h-11 rounded border flex items-center justify-center text-2xl bg-stone-950 shrink-0"
+                        style={{ borderColor: RARITY_META[selectedCard.rarity].borderColor }}
+                      >
+                        {selectedCard.icon}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-serif text-xs sm:text-sm font-bold text-stone-100">
+                            {selectedCard.name}
+                          </span>
+                          <span
+                            className="text-[10px] font-bold"
+                            style={{ color: RARITY_META[selectedCard.rarity].textColor }}
+                          >
+                            ({RARITY_META[selectedCard.rarity].label})
+                          </span>
+                          {typeof selectedCard.durability === 'number' && (
+                            <span className="text-[10px] font-mono text-stone-300">
+                              ⏳ {Math.round(selectedCard.durability)}/{MAX_DURABILITY}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-3 flex-wrap mt-0.5">
+                          <span className="text-[11px] font-mono font-bold text-amber-200">
+                            {selectedCard.primaryStat}
+                          </span>
+                          {!selectedCard.owned && renderCompactCost(selectedCard.cost)}
+                          {selectedCard.owned && selectedRepairCost && (
+                            <span className="text-[10px] font-mono text-amber-300">
+                              Reparar: 🪙{selectedRepairCost.gold}
+                              {selectedRepairCost.iron ? ` 🔩${selectedRepairCost.iron}` : ''}
+                              {selectedRepairCost.wood ? ` 🪵${selectedRepairCost.wood}` : ''}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {onRepairGear && selectedRepairCost && selectedCard.repairCategory && selectedCard.repairId && (
+                        <button
+                          onClick={() => onRepairGear(selectedCard.repairCategory!, selectedCard.repairId!, selectedCard.rarity)}
+                          disabled={!canAffordRepair(stats, selectedRepairCost)}
+                          className="px-2.5 py-2 rounded border border-amber-500/80 bg-amber-950/90 hover:bg-amber-900 disabled:opacity-45 text-amber-200 text-[11px] font-bold uppercase cursor-pointer"
+                        >
+                          Reparar
+                        </button>
+                      )}
+                      <button
+                        onClick={selectedCard.onAction}
+                        disabled={!selectedCard.canAction || selectedCard.equipped}
+                        className="px-4 py-2 rounded border font-serif text-xs font-bold uppercase tracking-wider cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                        style={{
+                          background: selectedCard.equipped
+                            ? '#27272a'
+                            : 'linear-gradient(180deg, #546634 0%, #374520 100%)',
+                          borderColor: selectedCard.equipped ? '#52525b' : '#b4c973',
+                          color: selectedCard.equipped ? '#a1a1aa' : '#fef3c7',
+                        }}
+                      >
+                        {selectedCard.actionLabel}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Tab: Fundición / Horno */}
+            {tab === 'furnace' && (
+              <div className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2">
+                <div className="rounded-md bg-stone-950 border border-orange-800/70 p-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <strong className="font-serif text-amber-200 block">Horno de Fundición Imperial</strong>
+                    <span className="text-[10px] text-stone-400">
+                      Mineral de Hierro: {ironOreCount} · Carbón: {coalCount} · Lingotes: {stats.iron} · Oro bruto: {stats.goldOre}
+                    </span>
+                  </div>
+                  {!hasFurnace && onOpenBuildMode && (
                     <button
-                      onClick={() => setOnlyCraftable((v) => !v)}
-                      aria-pressed={onlyCraftable}
-                      className={`px-2 py-1 rounded-lg text-[10px] font-black whitespace-nowrap cursor-pointer border shrink-0 ${
-                        onlyCraftable
-                          ? 'bg-amber-400 border-amber-200 text-neutral-950'
-                          : 'bg-neutral-900 border-amber-600/60 text-amber-200 hover:bg-neutral-800'
+                      onClick={onOpenBuildMode}
+                      className="px-2.5 py-1.5 rounded bg-amber-600 text-stone-950 text-[10px] font-bold uppercase cursor-pointer shrink-0"
+                    >
+                      Construir Horno
+                    </button>
+                  )}
+                </div>
+
+                {furnaceQueue.length > 0 && (
+                  <div className="rounded-md bg-orange-950/35 border border-orange-700/60 p-2 flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-bold text-orange-200">
+                      <span>Cola activa ({furnaceQueue.length})</span>
+                      {readySmeltCount > 0 && onCollectSmelt && (
+                        <button
+                          onClick={onCollectSmelt}
+                          className="px-2.5 py-1 rounded bg-emerald-600 text-white text-[10px] font-black uppercase cursor-pointer"
+                        >
+                          Recoger ({readySmeltCount})
+                        </button>
+                      )}
+                    </div>
+                    {furnaceQueue.map((job) => {
+                      const pct = getSmeltProgress(job, nowTick);
+                      const ready = nowTick >= job.endsAt;
+                      return (
+                        <div key={job.id} className="text-[10px] font-mono flex items-center gap-2">
+                          <span className="w-28 truncate text-stone-200">
+                            {job.recipeId === 'iron_ingot' ? 'Lingote Hierro' : job.recipeId === 'gold_bar' ? 'Lingote Oro' : 'Carbón'}
+                          </span>
+                          <div className="flex-1 h-1.5 bg-stone-900 rounded overflow-hidden">
+                            <div className="h-full bg-orange-400" style={{ width: `${Math.round(pct * 100)}%` }} />
+                          </div>
+                          <span className={ready ? 'text-emerald-300 font-bold' : 'text-stone-400'}>
+                            {ready ? 'LISTO' : `${Math.round(pct * 100)}%`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {SMELTING_RECIPES.map((rec) => {
+                    const checkCoal = canStartSmelt(
+                      { ironOre: ironOreCount, goldOre: stats.goldOre, wood: stats.wood, coal: coalCount },
+                      rec,
+                      'coal'
+                    );
+                    const checkWood = canStartSmelt(
+                      { ironOre: ironOreCount, goldOre: stats.goldOre, wood: stats.wood, coal: coalCount },
+                      rec,
+                      'wood'
+                    );
+                    return (
+                      <div key={rec.id} className="p-2.5 rounded-md bg-stone-950 border border-[#5c3f26] flex flex-col gap-2">
+                        <div className="flex items-center justify-between">
+                          <strong className="text-xs font-serif text-amber-100">{rec.icon} {rec.name}</strong>
+                          <span className="text-[10px] font-mono text-stone-400">{Math.round(rec.durationMs / 1000)}s</span>
+                        </div>
+                        <p className="text-[10px] text-stone-400">{rec.description}</p>
+                        <div className="flex gap-1.5">
+                          <button
+                            onClick={() => onStartSmelt?.(rec, 'coal')}
+                            disabled={!checkCoal.ok}
+                            className="flex-1 py-1.5 rounded bg-stone-800 hover:bg-stone-700 disabled:opacity-40 border border-stone-600 text-[10px] font-bold cursor-pointer"
+                          >
+                            ⚫ Carbón
+                          </button>
+                          <button
+                            onClick={() => onStartSmelt?.(rec, 'wood')}
+                            disabled={!checkWood.ok}
+                            className="flex-1 py-1.5 rounded bg-amber-950 hover:bg-amber-900 disabled:opacity-40 border border-amber-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            🪵 Madera
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Tab: Recetas de Supervivencia */}
+            {tab === 'recipes' && (
+              <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
+                <div className="flex items-center gap-1 overflow-x-auto shrink-0">
+                  {(['todas', 'herramientas', 'armas', 'armaduras', 'mochila', 'estaciones', 'defensas', 'muebles'] as const).map((cat) => (
+                    <button
+                      key={cat}
+                      onClick={() => setRecipeCategory(cat)}
+                      className={`px-2 py-1 rounded text-[10px] font-bold uppercase whitespace-nowrap cursor-pointer border ${
+                        recipeCategory === cat
+                          ? 'bg-emerald-950 border-emerald-500 text-emerald-200'
+                          : 'bg-stone-950 border-stone-800 text-stone-400'
                       }`}
                     >
-                      ✅ Solo crafteables ({craftableNowCount})
+                      {cat}
                     </button>
-                    {RECIPE_CATEGORY_LABELS.map((cat) => (
+                  ))}
+                </div>
+                <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {ESSENTIAL_RECIPES.filter((r) => recipeCategory === 'todas' || r.category === recipeCategory).map((rec) => {
+                    const cost: ExtendedForgeCost = {
+                      wood: rec.cost.wood,
+                      stone: rec.cost.stone,
+                      iron: rec.cost.iron,
+                      gold: rec.cost.gold,
+                    };
+                    const ok = canAffordForgeCost(stats, cost);
+                    return (
+                      <div key={rec.id} className="p-2.5 rounded-md bg-stone-950 border border-[#5c3f26] flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-serif font-bold text-stone-100 truncate">{rec.icon} {rec.name}</div>
+                          <div className="mt-0.5">{renderCompactCost(cost)}</div>
+                        </div>
+                        <button
+                          onClick={() => onCraftEssentialRecipe?.(rec)}
+                          disabled={!ok}
+                          className="px-2.5 py-1.5 rounded bg-emerald-800 hover:bg-emerald-700 disabled:opacity-40 text-[10px] font-bold uppercase text-white cursor-pointer shrink-0"
+                        >
+                          Crear
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Tab: Cofre Base */}
+            {tab === 'storage' && (
+              <div className="flex-1 min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-stone-950 border border-[#5c3f26] rounded-md p-2.5">
+                  <h4 className="text-xs font-serif font-bold text-amber-200 mb-2">Mochila ({backpackCap} huecos)</h4>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {inventory.slice(0, backpackCap).map((slot, idx) => (
                       <button
-                        key={cat.id}
-                        onClick={() => setRecipeCategory(cat.id)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold whitespace-nowrap cursor-pointer ${
-                          recipeCategory === cat.id
-                            ? 'bg-emerald-500 text-neutral-950'
-                            : 'bg-neutral-900 text-neutral-300 hover:text-white border border-neutral-800'
-                        }`}
+                        key={idx}
+                        onClick={() => slot && onDepositChestItem?.(idx)}
+                        disabled={!slot}
+                        className="h-11 rounded border border-stone-700 bg-stone-900 hover:border-amber-500 flex flex-col items-center justify-center text-sm cursor-pointer disabled:opacity-40"
+                        title={slot ? `Depositar ${slot.name}` : 'Vacío'}
                       >
-                        {cat.label}
+                        {slot ? (
+                          <>
+                            <span>{slot.icon}</span>
+                            {slot.count > 1 && <span className="text-[9px] font-mono text-amber-300 leading-none">{slot.count}</span>}
+                          </>
+                        ) : null}
                       </button>
                     ))}
                   </div>
-                  {filteredRecipes.length === 0 && (
-                    <div className="text-center py-6 px-3 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs text-neutral-400">
-                      No hay recetas disponibles con los filtros actuales. Recolecta más materiales o desactiva &laquo;Solo crafteables&raquo;.
-                    </div>
-                  )}
-                  {filteredRecipes.map((rec) => {
-              const cost = rec.cost;
-              const affordable = isRecAffordable(rec);
-              const alreadyDone = isRecDone(rec);
-              const needsFurnaceBlocked = Boolean(rec.requiresFurnace && !hasFurnace);
-              return (
-                <div
-                  key={rec.id}
-                  className="flex items-center justify-between gap-2 p-2.5 sm:p-3 rounded-2xl bg-neutral-900 border border-neutral-800"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-neutral-950 border border-neutral-700 flex items-center justify-center text-lg shrink-0">
-                      {rec.icon}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <strong className="text-xs sm:text-sm text-white">{rec.name}</strong>
-                        {needsFurnaceBlocked && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-950 border border-orange-600 text-orange-300 font-bold">
-                            Requiere Horno
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-neutral-400">{rec.description}</p>
-                      <p className="text-[10px] text-amber-300/90 font-semibold mt-0.5">↳ {rec.chainHint}</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1 shrink-0">
-                    <div className="flex flex-wrap justify-end gap-1 text-[10px] font-mono">
-                      {cost.wood ? <span className={stats.wood >= cost.wood ? 'text-amber-300' : 'text-red-400'}>{cost.wood}🪵</span> : null}
-                      {cost.stone ? <span className={stats.stone >= cost.stone ? 'text-slate-300' : 'text-red-400'}>{cost.stone}🪨</span> : null}
-                      {cost.coal ? <span className={coalCount >= cost.coal ? 'text-neutral-200' : 'text-red-400'}>{cost.coal}⚫</span> : null}
-                      {cost.ironOre ? <span className={ironOreCount >= cost.ironOre ? 'text-orange-300' : 'text-red-400'}>{cost.ironOre}⛏️</span> : null}
-                      {cost.iron ? <span className={stats.iron >= cost.iron ? 'text-zinc-200' : 'text-red-400'}>{cost.iron}🔩</span> : null}
-                      {cost.gold ? <span className={stats.gold >= cost.gold ? 'text-yellow-300' : 'text-red-400'}>{cost.gold}🪙</span> : null}
-                      {cost.diamonds ? <span className={(stats.diamonds || 0) >= cost.diamonds ? 'text-cyan-300' : 'text-red-400'}>{cost.diamonds}💠</span> : null}
-                    </div>
-                    <button
-                      disabled={!affordable || alreadyDone || needsFurnaceBlocked}
-                      onClick={() => onCraftEssentialRecipe?.(rec)}
-                      className={`px-3 py-1.5 rounded-xl font-black text-[10px] uppercase cursor-pointer ${
-                        alreadyDone
-                          ? 'bg-emerald-950 border border-emerald-600 text-emerald-300'
-                          : affordable && !needsFurnaceBlocked
-                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                            : 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {alreadyDone ? '✓ Listo' : needsFurnaceBlocked ? 'Sin Horno' : 'Craftear'}
-                    </button>
+                </div>
+                <div className="bg-stone-950 border border-[#5c3f26] rounded-md p-2.5">
+                  <h4 className="text-xs font-serif font-bold text-amber-200 mb-2">Cofre Imperial ({storageChest.length} huecos)</h4>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {storageChest.map((slot, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => slot && onWithdrawChestItem?.(idx)}
+                        disabled={!slot}
+                        className="h-11 rounded border border-amber-900/70 bg-stone-900 hover:border-emerald-500 flex flex-col items-center justify-center text-sm cursor-pointer disabled:opacity-40"
+                        title={slot ? `Retirar ${slot.name}` : 'Vacío'}
+                      >
+                        {slot ? (
+                          <>
+                            <span>{slot.icon}</span>
+                            {slot.count > 1 && <span className="text-[9px] font-mono text-emerald-300 leading-none">{slot.count}</span>}
+                          </>
+                        ) : null}
+                      </button>
+                    ))}
                   </div>
                 </div>
-              );
-            })}
-                </>
-              );
-            })()}
-          </div>
-        )}
-
-        {/* Tab: Furnace & Smelting */}
-        {tab === 'furnace' && (
-          <div className="overflow-y-auto space-y-3 pr-1 flex-1">
-            <div className="relative h-24 sm:h-28 rounded-2xl overflow-hidden border border-orange-600/70 shrink-0">
-              <img
-                src="/art/furnace_base_art.jpg"
-                alt="Horno de fundición de la base"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-r from-neutral-950/90 via-neutral-950/55 to-transparent flex items-center justify-between px-4">
-                <div>
-                  <div className="text-sm sm:text-base font-black text-orange-300">
-                    🔥 Horno y Fundición {hasFurnace ? '(Activo en Base)' : '(Pendiente de construir)'}
-                  </div>
-                  <div className="text-[11px] text-neutral-200 mt-0.5">
-                    Carbón: <strong className="font-mono">{coalCount}</strong> · Mineral Hierro:{' '}
-                    <strong className="font-mono">{ironOreCount}</strong> · Mineral Oro:{' '}
-                    <strong className="font-mono">{stats.goldOre || 0}</strong> · Lingotes:{' '}
-                    <strong className="font-mono text-white">{stats.iron}</strong>
-                  </div>
-                </div>
-                {!hasFurnace && (
-                  <button
-                    onClick={() => setTab('recipes')}
-                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-xs font-black cursor-pointer shrink-0"
-                  >
-                    Crear Horno
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {furnaceQueue.length > 0 && (
-              <div className="bg-neutral-900 border border-orange-700/70 rounded-2xl p-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <strong className="text-xs text-orange-300 uppercase">Cola de Fundición ({furnaceQueue.length})</strong>
-                  <button
-                    disabled={readySmeltCount === 0}
-                    onClick={() => onCollectSmelt?.()}
-                    className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:bg-neutral-800 disabled:text-neutral-500 text-neutral-950 text-[11px] font-black cursor-pointer"
-                  >
-                    Recoger ({readySmeltCount})
-                  </button>
-                </div>
-                {furnaceQueue.map((job) => {
-                  const pct = Math.round(getSmeltProgress(job, nowTick) * 100);
-                  const done = pct >= 100;
-                  return (
-                    <div key={job.id} className="space-y-1">
-                      <div className="flex justify-between text-[11px] font-mono">
-                        <span className={done ? 'text-emerald-300 font-bold' : 'text-neutral-200'}>
-                          {job.outputKey === 'iron' ? '🔩 Lingote de Hierro' : job.outputKey === 'gold' ? '🪙 Oro' : '⚫ Carbón'} ×{job.outputCount}
-                        </span>
-                        <span className={done ? 'text-emerald-400 font-black' : 'text-amber-300'}>
-                          {done ? '¡Listo!' : `${pct}%`}
-                        </span>
-                      </div>
-                      <div className="w-full h-2 bg-neutral-950 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${done ? 'bg-emerald-500' : 'bg-gradient-to-r from-orange-600 to-amber-400'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             )}
-
-            <div className="space-y-2">
-              {SMELTING_RECIPES.map((sRec) => {
-                const snap = {
-                  wood: stats.wood,
-                  coal: coalCount,
-                  ironOre: ironOreCount,
-                  goldOre: stats.goldOre || 0,
-                };
-                return (
-                  <div
-                    key={sRec.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-2xl bg-neutral-900 border border-neutral-800"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-lg">{sRec.icon}</span>
-                        <strong className="text-xs sm:text-sm text-white">{sRec.name} ×{sRec.outputCount}</strong>
-                        <span className="text-[10px] font-mono text-orange-300">{sRec.durationMs / 1000}s</span>
-                      </div>
-                      <p className="text-[11px] text-neutral-400 mt-0.5">
-                        Requiere {sRec.inputCount} {sRec.inputLabel} + combustible ({sRec.description})
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                      {sRec.fuelOptions.map((fuel) => {
-                        const check = canStartSmelt(snap, sRec, fuel.key);
-                        const enabled = hasFurnace && check.ok;
-                        return (
-                          <button
-                            key={fuel.key}
-                            disabled={!enabled}
-                            onClick={() => onStartSmelt?.(sRec, fuel.key)}
-                            title={!hasFurnace ? 'Construye un Horno primero' : check.reason}
-                            className="px-2.5 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-500 disabled:bg-neutral-800 disabled:text-neutral-500 text-white text-[10px] font-black cursor-pointer"
-                          >
-                            Fundir con {fuel.icon}{fuel.count} {fuel.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
-        )}
-
-        {/* Tab: Base Storage Chest */}
-        {tab === 'storage' && (
-          <div className="overflow-y-auto space-y-3 pr-1 flex-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="bg-neutral-900 border border-amber-700/70 rounded-2xl p-3">
-                <div className="text-xs font-black text-amber-300 uppercase mb-2">
-                  📦 Cofre Almacén de Base ({storageChest.filter(Boolean).length}/{storageChest.length || 16})
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {storageChest.map((slot, idx) => (
-                    <button
-                      key={`chest_${idx}`}
-                      disabled={!slot}
-                      onClick={() => slot && onWithdrawChestItem?.(idx)}
-                      className={`h-12 rounded-xl border flex flex-col items-center justify-center text-[10px] cursor-pointer ${
-                        slot
-                          ? 'bg-neutral-950 border-amber-600/70 hover:bg-neutral-800 text-white'
-                          : 'bg-neutral-950/60 border-neutral-800 text-neutral-600 cursor-default'
-                      }`}
-                      title={slot ? `Sacar ${slot.name}` : 'Vacío'}
-                    >
-                      {slot ? (
-                        <>
-                          <span className="text-base leading-none">{slot.icon}</span>
-                          <span className="font-mono text-[9px] text-amber-200">×{slot.count}</span>
-                        </>
-                      ) : (
-                        <span>·</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-neutral-900 border border-neutral-700 rounded-2xl p-3">
-                <div className="text-xs font-black text-sky-300 uppercase mb-2">
-                  🎒 Mochila ({inventory.filter(Boolean).length}/{backpackCap})
-                </div>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {inventory.slice(0, 16).map((slot, idx) => (
-                    <button
-                      key={`inv_${idx}`}
-                      disabled={!slot}
-                      onClick={() => slot && onDepositChestItem?.(idx)}
-                      className={`h-12 rounded-xl border flex flex-col items-center justify-center text-[10px] cursor-pointer ${
-                        slot
-                          ? 'bg-neutral-950 border-sky-700/70 hover:bg-neutral-800 text-white'
-                          : 'bg-neutral-950/60 border-neutral-800 text-neutral-600 cursor-default'
-                      }`}
-                      title={slot ? `Guardar ${slot.name} en el cofre` : 'Vacío'}
-                    >
-                      {slot ? (
-                        <>
-                          <span className="text-base leading-none">{slot.icon}</span>
-                          <span className="font-mono text-[9px] text-sky-200">×{slot.count}</span>
-                        </>
-                      ) : (
-                        <span>·</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <p className="text-[11px] text-neutral-400 text-center">
-              Pulsa un objeto de tu Mochila para guardarlo en el Almacén de Zar Du, o pulsa en el Cofre para recuperarlo.
-            </p>
-          </div>
-        )}
-
-        {/* Tab 1: 15 Swords */}
-        {tab === 'swords' && (
-          <div className="overflow-y-auto space-y-2 pr-1 flex-1">
-            {SWORDS_DATABASE.map((sword) => {
-              const isEquipped = stats.equippedSwordId === sword.id;
-              const isUnlocked = stats.unlockedWeapons?.includes(sword.id);
-              const isQuestLocked = Boolean(sword.unlockAchievementId) && !stats.unlockedAchievements?.includes(sword.unlockAchievementId!);
-              const canAfford = Boolean(sword.craftCost) && checkCost(sword.craftCost);
-
-              return (
-                <div
-                  key={sword.id}
-                  className={`flex items-center justify-between gap-2 p-3 rounded-2xl border ${
-                    sword.isLegendary
-                      ? 'bg-amber-950/35 border-amber-500/70'
-                      : 'bg-neutral-900 border-neutral-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-lg border shrink-0"
-                      style={{ borderColor: sword.bladeColor, backgroundColor: '#18181b' }}
-                    >
-                      {sword.isLegendary ? '🌟' : '🗡️'}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <strong className="text-xs sm:text-sm text-white font-bold">{sword.name}</strong>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-amber-300 font-mono">
-                          T{sword.tier}
-                        </span>
-                        {sword.isLegendary && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/60 font-bold">
-                            Legendaria
-                          </span>
-                        )}
-                        {isEquipped && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-600 font-bold">
-                            Equipada
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-neutral-400 mt-0.5">{sword.description}</p>
-                      {sword.passiveDesc && (
-                        <p className="text-[10px] text-fuchsia-300 font-semibold mt-0.5">✦ {sword.passiveDesc}</p>
-                      )}
-                      <div className="flex flex-wrap items-center gap-2.5 text-[10px] text-neutral-300 mt-1 font-mono">
-                        <span className="text-red-400">Daño: {sword.damage}</span>
-                        <span className="text-amber-400">Crít: {Math.round(sword.critChance * 100)}%</span>
-                        <span className="text-sky-400">Vel: {sword.attackSpeed}ms</span>
-                        {sword.lifeSteal ? <span className="text-emerald-400">Robo vida: {Math.round(sword.lifeSteal * 100)}%</span> : null}
-                        {sword.bonusBossDmg ? <span className="text-orange-400">Jefes: +{Math.round(sword.bonusBossDmg * 100)}%</span> : null}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    {isQuestLocked && !isUnlocked ? (
-                      <span className="text-[10px] px-2.5 py-1 rounded-xl bg-neutral-900 border border-amber-500/50 text-amber-300 font-bold text-center">
-                        Completa 20/20<br />misiones
-                      </span>
-                    ) : sword.craftCost ? (
-                      <>
-                        {renderCost(sword.craftCost)}
-                        <button
-                          data-tutorial-target={canAfford ? 'craft-action-btn' : undefined}
-                          disabled={!canAfford}
-                          onClick={() => onCraftSword(sword)}
-                          className={`px-3 py-1.5 rounded-xl font-black text-xs uppercase cursor-pointer ${
-                            canAfford
-                              ? 'bg-amber-500 hover:bg-amber-400 text-neutral-950'
-                              : 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
-                          }`}
-                        >
-                          {isUnlocked ? 'Equipar / Reforjar' : 'Forjar'}
-                        </button>
-                      </>
-                    ) : (
-                      <span className="text-[10px] text-emerald-400 font-bold">
-                        {isUnlocked ? '✓ Desbloqueada' : 'Recompensa'}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Tab 2: Tools (7 Axes / 7 Pickaxes / 4 Rods) */}
-        {tab === 'tools' && (
-          <div className="overflow-y-auto space-y-3 pr-1 flex-1">
-            <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex justify-between items-center gap-3">
-              <div>
-                <strong className="text-sm text-white">🪓 Hacha ({stats.axeTierIndex + 1}/{AXE_TIERS.length})</strong>
-                {nextAxe ? (
-                  <>
-                    <p className="text-xs text-amber-300 font-bold mt-0.5">{nextAxe.name} (Daño: {nextAxe.damage})</p>
-                    <p className="text-[11px] text-neutral-400">{nextAxe.description}</p>
-                  </>
-                ) : (
-                  <p className="text-xs text-emerald-400 mt-1">¡Hacha Astral al máximo!</p>
-                )}
-              </div>
-              {nextAxe && (
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  {renderCost({ wood: nextAxe.woodCost, ...nextAxe.extraCost })}
-                  <button
-                    disabled={!checkCost({ wood: nextAxe.woodCost, ...nextAxe.extraCost })}
-                    onClick={() => onUpgradeAxe(nextAxe)}
-                    className="px-3.5 py-1.5 rounded-xl font-bold text-xs uppercase bg-emerald-600 hover:bg-emerald-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-                  >
-                    Mejorar
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex justify-between items-center gap-3">
-              <div>
-                <strong className="text-sm text-white">⛏️ Pico ({stats.pickaxeTierIndex + 1}/{PICKAXE_TIERS.length})</strong>
-                {nextPickaxe ? (
-                  <>
-                    <p className="text-xs text-sky-300 font-bold mt-0.5">{nextPickaxe.name} (Poder: {nextPickaxe.miningPower})</p>
-                    <p className="text-[11px] text-neutral-400">{nextPickaxe.description}</p>
-                  </>
-                ) : (
-                  <p className="text-xs text-emerald-400 mt-1">¡Pico Celestial al máximo!</p>
-                )}
-              </div>
-              {nextPickaxe && (
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  {renderCost(nextPickaxe.cost)}
-                  <button
-                    disabled={!checkCost(nextPickaxe.cost)}
-                    onClick={() => onUpgradePickaxe(nextPickaxe)}
-                    className="px-3.5 py-1.5 rounded-xl font-bold text-xs uppercase bg-sky-600 hover:bg-sky-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-                  >
-                    Mejorar
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex justify-between items-center gap-3">
-              <div>
-                <strong className="text-sm text-white">
-                  🎣 Caña ({stats.hasFishingRod ? stats.fishingRodTierIndex + 1 : 0}/{FISHING_ROD_TIERS.length})
-                </strong>
-                {nextRod ? (
-                  <>
-                    <p className="text-xs text-cyan-300 font-bold mt-0.5">{nextRod.name} (+{nextRod.fishBonus} peces)</p>
-                    <p className="text-[11px] text-neutral-400">{nextRod.description}</p>
-                  </>
-                ) : (
-                  <p className="text-xs text-emerald-400 mt-1">¡Caña Astral al máximo!</p>
-                )}
-              </div>
-              {nextRod && (
-                <div className="flex flex-col items-end gap-1.5 shrink-0">
-                  {renderCost(nextRod.cost)}
-                  <button
-                    disabled={!checkCost(nextRod.cost)}
-                    onClick={() => onUpgradeFishingRod(nextRod)}
-                    className="px-3.5 py-1.5 rounded-xl font-bold text-xs uppercase bg-cyan-600 hover:bg-cyan-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-                  >
-                    {stats.hasFishingRod ? 'Mejorar' : 'Forjar'}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Tab 3: Armors & Craftable Artifacts */}
-        {tab === 'gear' && (
-          <div className="overflow-y-auto space-y-2 pr-1 flex-1">
-            <div className="text-[11px] font-bold uppercase text-amber-300 px-1">Armaduras ({ARMORS_DATABASE.length})</div>
-            {ARMORS_DATABASE.map((armor) => {
-              const owned = stats.unlockedArmors?.includes(armor.id);
-              const equipped = stats.equippedArmorId === armor.id;
-              const canAfford = checkCost(armor.craftCost);
-              return (
-                <div
-                  key={armor.id}
-                  className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-neutral-900 border border-neutral-800"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-2xl">{armor.icon}</span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <strong className="text-xs sm:text-sm text-white">{armor.name}</strong>
-                        <span className="text-[10px] font-mono text-sky-300">-{Math.round(armor.defense * 100)}% daño · +{armor.bonusHp} HP</span>
-                        {equipped && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-600 font-bold">
-                            Equipada
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-neutral-400">{armor.description}</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    {!owned && renderCost(armor.craftCost)}
-                    <button
-                      disabled={!owned && !canAfford}
-                      onClick={() => onCraftArmor(armor)}
-                      className={`px-3 py-1.5 rounded-xl font-bold text-xs uppercase cursor-pointer ${
-                        equipped
-                          ? 'bg-emerald-700 text-white'
-                          : owned
-                            ? 'bg-sky-600 hover:bg-sky-500 text-white'
-                            : canAfford
-                              ? 'bg-amber-500 hover:bg-amber-400 text-neutral-950'
-                              : 'bg-neutral-800 text-neutral-500 cursor-not-allowed'
-                      }`}
-                    >
-                      {equipped ? 'Puesta' : owned ? 'Equipar' : 'Forjar'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-
-            <div className="text-[11px] font-bold uppercase text-fuchsia-300 px-1 pt-2">Reliquias Forjables</div>
-            {craftableArtifacts.map((art) => {
-              const canAfford = checkCost(art.craftCost);
-              const equipped = stats.equippedArtifactId === art.id;
-              return (
-                <div
-                  key={art.id}
-                  className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-neutral-900 border border-purple-900/60"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="text-2xl">{art.icon}</span>
-                    <div>
-                      <strong className="text-xs sm:text-sm text-white">{art.name}</strong>
-                      <p className="text-[11px] text-neutral-400">{art.description}</p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    {renderCost(art.craftCost)}
-                    <button
-                      disabled={!canAfford}
-                      onClick={() => onCraftArtifact(art)}
-                      className="px-3 py-1.5 rounded-xl font-bold text-xs uppercase bg-purple-600 hover:bg-purple-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-                    >
-                      {equipped ? 'Equipada' : 'Forjar'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Tab: Upgrade Owned Weapons & Armors (+0 -> +10) */}
-        {tab === 'upgrade' && (
-          <div className="overflow-y-auto space-y-2.5 pr-1 flex-1">
-            <div className="text-[11px] text-neutral-400 px-1">
-              Mejora tu equipo hasta <strong className="text-cyan-300">+{MAX_GEAR_UPGRADE_LEVEL}</strong> usando madera, piedra, oro, diamantes, estrellas y núcleos de jefes.
-            </div>
-
-            <div className="text-[11px] font-bold uppercase text-amber-300 px-1 pt-1">Armas Desbloqueadas</div>
-            {SWORDS_DATABASE.filter((s) => stats.unlockedWeapons?.includes(s.id)).map((sword) => {
-              const lv = stats.weaponUpgrades?.[sword.id] || 0;
-              const isMax = lv >= MAX_GEAR_UPGRADE_LEVEL;
-              const curBonus = calculateWeaponUpgradeBonus(lv);
-              const nextBonus = calculateWeaponUpgradeBonus(lv + 1);
-              const cost = getGearUpgradeCost(sword.tier, lv, 'weapon');
-              const affordable = !isMax && checkCost(cost);
-              const curDmg = Math.round(sword.damage * curBonus.damageMult);
-              const nextDmg = Math.round(sword.damage * nextBonus.damageMult);
-              const curCrit = Math.round((sword.critChance + curBonus.bonusCrit) * 100);
-              const nextCrit = Math.round((sword.critChance + nextBonus.bonusCrit) * 100);
-
-              return (
-                <div
-                  key={`up_w_${sword.id}`}
-                  className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-neutral-900 border border-neutral-800"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-lg border shrink-0 bg-neutral-950"
-                      style={{ borderColor: sword.bladeColor }}
-                    >
-                      {sword.isLegendary ? '🌟' : '🗡️'}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <strong className="text-xs sm:text-sm text-white">
-                          {sword.name}{' '}
-                          {lv > 0 && <span className="text-cyan-300 font-mono">+{lv}</span>}
-                        </strong>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-amber-300 font-mono">
-                          {lv}/{MAX_GEAR_UPGRADE_LEVEL}
-                        </span>
-                        {stats.equippedSwordId === sword.id && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-400 border border-emerald-600 font-bold">
-                            Equipada
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-neutral-300 mt-1">
-                        <span className="text-red-400">
-                          Daño: {curDmg}
-                          {!isMax && <span className="text-emerald-400"> → {nextDmg}</span>}
-                        </span>
-                        <span className="text-amber-300">
-                          Crít: {curCrit}%
-                          {!isMax && <span className="text-emerald-400"> → {nextCrit}%</span>}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
-                    {isMax ? (
-                      <span className="text-[10px] px-2.5 py-1 rounded-xl bg-cyan-950 border border-cyan-500 text-cyan-300 font-black">
-                        MÁX +{MAX_GEAR_UPGRADE_LEVEL}
-                      </span>
-                    ) : (
-                      <>
-                        {renderCost(cost)}
-                        <button
-                          data-tutorial-target={affordable ? 'craft-action-btn' : undefined}
-                          disabled={!affordable}
-                          onClick={() => onUpgradeGear('weapon', sword.id)}
-                          className="px-3 py-1.5 rounded-xl font-black text-xs uppercase bg-cyan-600 hover:bg-cyan-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-                        >
-                          Mejorar +{lv + 1}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-
-            <div className="text-[11px] font-bold uppercase text-sky-300 px-1 pt-2">Armaduras Desbloqueadas</div>
-            {(stats.unlockedArmors || []).length === 0 ? (
-              <div className="p-3 rounded-2xl bg-neutral-900/70 border border-neutral-800 text-xs text-neutral-400">
-                Forja primero una armadura en la pestaña &quot;Armaduras y Reliquias&quot; para poder subirla de nivel.
-              </div>
-            ) : (
-              ARMORS_DATABASE.filter((a) => stats.unlockedArmors?.includes(a.id)).map((armor, idx) => {
-                const lv = stats.armorUpgrades?.[armor.id] || 0;
-                const isMax = lv >= MAX_GEAR_UPGRADE_LEVEL;
-                const curBonus = calculateArmorUpgradeBonus(lv);
-                const nextBonus = calculateArmorUpgradeBonus(lv + 1);
-                const cost = getGearUpgradeCost(Math.max(2, idx * 2 + 2), lv, 'armor');
-                const affordable = !isMax && checkCost(cost);
-                const curDef = Math.round((armor.defense + curBonus.bonusDefense) * 100);
-                const nextDef = Math.round((armor.defense + nextBonus.bonusDefense) * 100);
-                const curHp = Math.round(armor.bonusHp * curBonus.hpMult);
-                const nextHp = Math.round(armor.bonusHp * nextBonus.hpMult);
-
-                return (
-                  <div
-                    key={`up_a_${armor.id}`}
-                    className="flex items-center justify-between gap-2 p-3 rounded-2xl bg-neutral-900 border border-neutral-800"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-2xl shrink-0">{armor.icon}</span>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <strong className="text-xs sm:text-sm text-white">
-                            {armor.name}{' '}
-                            {lv > 0 && <span className="text-cyan-300 font-mono">+{lv}</span>}
-                          </strong>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-800 text-sky-300 font-mono">
-                            {lv}/{MAX_GEAR_UPGRADE_LEVEL}
-                          </span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-neutral-300 mt-1">
-                          <span className="text-sky-300">
-                            Def: -{curDef}%
-                            {!isMax && <span className="text-emerald-400"> → -{nextDef}%</span>}
-                          </span>
-                          <span className="text-rose-300">
-                            HP: +{curHp}
-                            {!isMax && <span className="text-emerald-400"> → +{nextHp}</span>}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-1.5 shrink-0">
-                      {isMax ? (
-                        <span className="text-[10px] px-2.5 py-1 rounded-xl bg-cyan-950 border border-cyan-500 text-cyan-300 font-black">
-                          MÁX +{MAX_GEAR_UPGRADE_LEVEL}
-                        </span>
-                      ) : (
-                        <>
-                          {renderCost(cost)}
-                          <button
-                            disabled={!affordable}
-                            onClick={() => onUpgradeGear('armor', armor.id)}
-                            className="px-3 py-1.5 rounded-xl font-black text-xs uppercase bg-sky-600 hover:bg-sky-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-                          >
-                            Mejorar +{lv + 1}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {/* Tab 4: Alchemy */}
-        {tab === 'alchemy' && (
-          <div className="overflow-y-auto space-y-3 pr-1 flex-1">
-            <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex justify-between items-center">
-              <div>
-                <strong className="text-sm text-red-400">🧪❤️ Poción de Vida</strong>
-                <p className="text-xs text-neutral-300 mt-0.5">Restaura +45 HP instantáneamente.</p>
-                <span className="text-[10px] text-neutral-400 font-mono">Receta: 5 Piedras + 1 Esencia Mágica (o 2 Peces)</span>
-              </div>
-              <button
-                disabled={!(stats.stone >= 5 && stats.magicEssence >= 1) && !(stats.fish >= 2)}
-                onClick={() => onCraftPotion('hp')}
-                className="px-4 py-2 rounded-xl font-bold text-xs uppercase bg-red-600 hover:bg-red-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-              >
-                Preparar
-              </button>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 flex justify-between items-center">
-              <div>
-                <strong className="text-sm text-sky-400">🧪💙 Poción de Maná</strong>
-                <p className="text-xs text-neutral-300 mt-0.5">Restaura +35 MP para conjurar hechizos.</p>
-                <span className="text-[10px] text-neutral-400 font-mono">Receta: 10 Madera + 2 Esencia Mágica</span>
-              </div>
-              <button
-                disabled={stats.wood < 10 || stats.magicEssence < 2}
-                onClick={() => onCraftPotion('mp')}
-                className="px-4 py-2 rounded-xl font-bold text-xs uppercase bg-sky-600 hover:bg-sky-500 text-white disabled:bg-neutral-800 disabled:text-neutral-500 cursor-pointer"
-              >
-                Preparar
-              </button>
-            </div>
-          </div>
-        )}
+        </div>
       </div>
     </div>
   );

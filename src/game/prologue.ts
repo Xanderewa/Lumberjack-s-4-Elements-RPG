@@ -438,19 +438,19 @@ export interface LoadingAssetLayer {
 export const STARTUP_ASSET_LAYERS: LoadingAssetLayer[] = [
   { id: 'art', label: 'Arte del campamento y portales', threshold: 20, icon: '🖼️' },
   { id: 'skins', label: '10 Skins ilustradas de héroes', threshold: 42, icon: '🎭' },
-  { id: 'world', label: 'Texturas PBR y entorno 3D de Zar Du', threshold: 65, icon: '🌲' },
+  { id: 'world', label: 'Texturas PBR y entorno 3D de Zan Dur', threshold: 65, icon: '🌲' },
   { id: 'audio', label: 'Banda sonora y efectos dinámicos', threshold: 82, icon: '🎵' },
   { id: 'systems', label: 'Forja +10, tutorial y salas elementales', threshold: 98, icon: '⚒️' },
 ];
 
 export const STARTUP_LOADING_TIPS: string[] = [
-  'Consejo de supervivencia: Tala árboles y pica piedra cerca de Zar Du antes de alejarte al caer la noche.',
+  'Consejo de supervivencia: Tala árboles y pica piedra cerca de Zan Dur antes de alejarte al caer la noche.',
   'La Forja permite mejorar tus armas y armaduras hasta +10 usando diamantes, estrellas y núcleos de jefes.',
   'Cada portal elemental exige un nivel mínimo: Lava Nv.3, Fuego Nv.6, Hielo Nv.10 e Infernal Nv.15.',
   'Sigue la flecha dorada 3D y los avisos en pantalla durante el tutorial para dominar el juego paso a paso.',
   'Abre el menú de Guía [📘] en cualquier momento para repasar controles, recetas, jefes y las 10 skins.',
   'Usa el Escudo de Hielo [G] para resistir las tormentas de meteoros y ataques de área de los jefes.',
-  'Habla con el Archimago Aurelio [N] en la plaza de Zar Du para recibir orientación y tu bendición inicial.',
+  'Habla con el Archimago Aurelio [N] en la plaza de Zan Dur para recibir orientación y tu bendición inicial.',
   'Puedes activar o silenciar la música de fondo desde el botón [🎵] en la barra superior o en Pausa.',
 ];
 
@@ -469,7 +469,7 @@ export interface PortalLoadingTheme {
 export const PORTAL_LOADING_THEMES: Record<DungeonId, PortalLoadingTheme> = {
   overworld: {
     id: 'overworld',
-    title: 'Zar Du · Aldea Esmeralda',
+    title: 'Zan Dur · Aldea Esmeralda',
     subtitle: 'Regresando al bastión del continente Shy Wu Zar',
     bossName: 'Zona segura y forja',
     icon: '🏡',

@@ -10,6 +10,7 @@ import {
 
 interface MinimapProps {
   playerPos: { x: number; y: number };
+  playerFacing?: number;
   currentDungeon: DungeonId;
   waypoint: WaypointTarget | null;
   activeEvent?: WorldEventState | null;
@@ -20,6 +21,7 @@ const RADAR_RADIUS_KM = 4.5; // Visible span around player on minimap
 
 export const Minimap: React.FC<MinimapProps> = ({
   playerPos,
+  playerFacing = -Math.PI / 2,
   currentDungeon,
   waypoint,
   activeEvent,
@@ -214,14 +216,16 @@ export const Minimap: React.FC<MinimapProps> = ({
             </g>
           )}
 
-          {/* Player marker */}
-          <circle cx={half} cy={half} r={5.5} fill="rgba(34,197,94,0.28)" />
-          <polygon
-            points={`${half},${half - 4.5} ${half + 3.5},${half + 3.5} ${half},${half + 1.5} ${half - 3.5},${half + 3.5}`}
-            fill="#4ade80"
-            stroke="#052e16"
-            strokeWidth={0.9}
-          />
+          {/* GTA V-style live rotating GPS player marker */}
+          <g transform={`translate(${half}, ${half}) rotate(${Math.round((playerFacing * 180) / Math.PI + 90)})`}>
+            <circle cx={0} cy={0} r={6.5} fill="rgba(74,222,128,0.2)" />
+            <polygon
+              points="0,-5.8 4.2,4.2 0,1.6 -4.2,4.2"
+              fill="#fef08a"
+              stroke="#09090b"
+              strokeWidth={1.1}
+            />
+          </g>
         </svg>
 
         {/* Cardinal Compass Badges */}
@@ -247,7 +251,7 @@ export const Minimap: React.FC<MinimapProps> = ({
 
       {/* Footer caption */}
       <div className="w-full px-1.5 py-0.5 bg-stone-950 border-t border-amber-800/50 flex items-center justify-between text-[8px] font-serif leading-none">
-        <span className="text-amber-300/95 font-semibold group-hover:text-amber-200 truncate">Zar Du</span>
+        <span className="text-amber-300/95 font-semibold group-hover:text-amber-200 truncate">Zan Dur</span>
         <span className="text-stone-400 font-mono font-bold ml-1">[M]</span>
       </div>
     </button>

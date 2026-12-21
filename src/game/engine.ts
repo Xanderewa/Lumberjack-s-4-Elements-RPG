@@ -73,6 +73,15 @@ import {
   getActiveTutorialStep,
   updatePrologueProgress,
 } from './prologue';
+import {
+  drainArmorDurabilityInStats,
+  drainToolDurabilityInStats,
+  drainWeaponDurabilityInStats,
+  getSkillCooldownMult,
+  getSkillDef,
+  getSkillPowerMult,
+  isSkillUnlockedInStats,
+} from './progression';
 
 export interface GameEngineCallbacks {
   onStatsUpdate: (stats: PlayerStats, dungeonId: DungeonId, dayTime: number) => void;
@@ -175,10 +184,14 @@ export class GameEngine {
   private lastMusicTheme: string = '';
   private lastTrackUrl: string = '';
   public isModalOpen: boolean = false;
+  public isBuildMode: boolean = false;
+  public onBuildHover?: (worldPx: { x: number; y: number }) => void;
+  public onBuildTap?: (worldPx: { x: number; y: number }) => void;
 
   private boundKeyDown?: (e: KeyboardEvent) => void;
   private boundKeyUp?: (e: KeyboardEvent) => void;
   private boundPointerDown?: (e: PointerEvent) => void;
+  private boundPointerMove?: (e: PointerEvent) => void;
   private boundContextMenu?: (e: MouseEvent) => void;
   private boundBlur?: () => void;
   private boundVisibility?: () => void;
@@ -809,11 +822,25 @@ export class GameEngine {
 
     this.boundPointerDown = (e: PointerEvent) => {
       if (this.state !== 'playing' || this.isModalOpen) return;
+      if (this.isBuildMode && this.world.currentDungeonId === 'survival_base') {
+        if (e.button === 0) {
+          const hit = this.scene3d.screenToWorldPx(e.clientX, e.clientY);
+          if (hit && this.onBuildTap) this.onBuildTap(hit);
+        }
+        return;
+      }
       if (e.button === 0) {
         this.triggerAttack();
       } else if (e.button === 2) {
         this.triggerWhirlwind();
       }
+    };
+
+    this.boundPointerMove = (e: PointerEvent) => {
+      if (!this.isBuildMode || this.state !== 'playing' || this.isModalOpen) return;
+      if (this.world.currentDungeonId !== 'survival_base') return;
+      const hit = this.scene3d.screenToWorldPx(e.clientX, e.clientY);
+      if (hit && this.onBuildHover) this.onBuildHover(hit);
     };
 
     this.boundContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -827,6 +854,7 @@ export class GameEngine {
     window.addEventListener('blur', this.boundBlur);
     document.addEventListener('visibilitychange', this.boundVisibility);
     this.scene3d.domElement.addEventListener('pointerdown', this.boundPointerDown);
+    this.scene3d.domElement.addEventListener('pointermove', this.boundPointerMove);
     this.scene3d.domElement.addEventListener('contextmenu', this.boundContextMenu);
   }
 
@@ -873,8 +901,15 @@ export class GameEngine {
 
   public triggerWhirlwind() {
     if (this.state !== 'playing' || this.isModalOpen) return;
+    if (!isSkillUnlockedInStats(this.player.stats, 'whirlwind')) {
+      const def = getSkillDef('whirlwind');
+      this.notifySkillFailure(`🔒 ${def.name} · Árbol (Nv.${def.unlockCost.minLevel})`);
+      return;
+    }
     const success = this.player.startWhirlwind();
     if (success) {
+      const cdMult = getSkillCooldownMult(this.player.stats, 'whirlwind');
+      this.player.stats.whirlwindCooldown = Math.round(this.player.stats.whirlwindCooldown * cdMult);
       this.emitQuestEvent('whirlwind_used', 1);
       this.emitPrologueEvent({ type: 'use_skill' });
       this.checkMeleeHits(true);
@@ -889,13 +924,22 @@ export class GameEngine {
 
   public triggerMagic() {
     if (this.state !== 'playing' || this.isModalOpen) return;
+    if (!isSkillUnlockedInStats(this.player.stats, 'magic')) {
+      const def = getSkillDef('magic');
+      this.notifySkillFailure(`🔒 ${def.name} · Árbol (Nv.${def.unlockCost.minLevel})`);
+      return;
+    }
     const manaCost = this.player.getMagicManaCost();
+    const powerMult = getSkillPowerMult(this.player.stats, 'magic');
     const success = this.player.castMagic((p) => {
+      p.damage = Math.round(p.damage * powerMult);
       this.projectiles.push(p);
       this.particles.emitHitSparks(this.player.x, this.player.y, 10, p.color);
       this.scene3d.triggerSkillVfx('magic', this.player.x, this.player.y, p.color, 65);
     });
     if (success) {
+      const cdMult = getSkillCooldownMult(this.player.stats, 'magic');
+      this.player.stats.magicCooldown = Math.round(this.player.stats.magicCooldown * cdMult);
       this.emitQuestEvent('magic_cast', 1);
       this.emitPrologueEvent({ type: 'use_skill' });
       this.addCameraTrauma(0.22);
@@ -909,15 +953,24 @@ export class GameEngine {
 
   public triggerIceShield() {
     if (this.state !== 'playing' || this.isModalOpen) return;
+    if (!isSkillUnlockedInStats(this.player.stats, 'ice_shield')) {
+      const def = getSkillDef('ice_shield');
+      this.notifySkillFailure(`🔒 ${def.name} · Árbol (Nv.${def.unlockCost.minLevel})`);
+      return;
+    }
     const success = this.player.castIceShield();
     if (success) {
+      const pwrMult = getSkillPowerMult(this.player.stats, 'ice_shield');
+      const cdMult = getSkillCooldownMult(this.player.stats, 'ice_shield');
+      this.player.stats.iceShieldCooldown = Math.round(this.player.stats.iceShieldCooldown * cdMult);
+      this.player.stats.shield = Math.min(Math.round(this.player.stats.maxShield * pwrMult), Math.round(this.player.stats.shield * pwrMult));
       this.emitQuestEvent('ice_shield_used', 1);
       this.emitPrologueEvent({ type: 'use_skill' });
       this.particles.emitFrost(this.player.x, this.player.y, 24);
       this.scene3d.triggerSkillVfx('frost', this.player.x, this.player.y, '#38bdf8', 135);
       // Frost Nova AoE: damages & pushes back nearby enemies
       const novaRadius = 135;
-      const novaDmg = Math.max(14, Math.round(calculateMagicDamage(this.player.stats) * 0.65));
+      const novaDmg = Math.max(14, Math.round(calculateMagicDamage(this.player.stats) * 0.65 * pwrMult));
       for (const enemy of this.enemies) {
         if (enemy.isDead) continue;
         const d = getDistance(this.player.x, this.player.y, enemy.x, enemy.y);
@@ -942,6 +995,10 @@ export class GameEngine {
 
   public triggerDash() {
     if (this.state !== 'playing' || this.isModalOpen) return;
+    if (!isSkillUnlockedInStats(this.player.stats, 'dash')) {
+      this.notifySkillFailure('🔒 Evasión bloqueada');
+      return;
+    }
     let moveX = this.joystickX;
     let moveY = this.joystickY;
     if (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft')) moveX -= 1;
@@ -951,6 +1008,8 @@ export class GameEngine {
 
     const success = this.player.startDash(moveX, moveY);
     if (success) {
+      const cdMult = getSkillCooldownMult(this.player.stats, 'dash');
+      this.player.stats.dashCooldown = Math.round((this.player.stats.dashCooldown ?? 0) * cdMult);
       this.emitPrologueEvent({ type: 'use_skill' });
       this.particles.emitHitSparks(this.player.x, this.player.y, 12, '#34d399');
       this.scene3d.triggerSkillVfx('dash', this.player.x, this.player.y, '#34d399', 80);
@@ -966,6 +1025,11 @@ export class GameEngine {
 
   public triggerUltimate() {
     if (this.state !== 'playing' || this.isModalOpen) return;
+    if (!isSkillUnlockedInStats(this.player.stats, 'ultimate')) {
+      const def = getSkillDef('ultimate');
+      this.notifySkillFailure(`🔒 ${def.name} · Árbol (Nv.${def.unlockCost.minLevel})`);
+      return;
+    }
     const success = this.player.startUltimate();
     if (!success) {
       if (this.player.stats.mp < 35) {
@@ -976,11 +1040,15 @@ export class GameEngine {
       return;
     }
 
+    const ultCdMult = getSkillCooldownMult(this.player.stats, 'ultimate');
+    const ultPwrMult = getSkillPowerMult(this.player.stats, 'ultimate');
+    this.player.stats.ultimateCooldown = Math.round((this.player.stats.ultimateCooldown ?? 0) * ultCdMult);
+
     this.emitPrologueEvent({ type: 'use_skill' });
     this.emitQuestEvent('whirlwind_used', 1);
     const pClass = this.player.stats.playerClass;
     const baseHit = calculatePlayerDamage(this.player.stats.equippedSwordId, this.player.stats, true, true);
-    const ultDmg = Math.round(Math.max(baseHit.damage * 2.1, calculateMagicDamage(this.player.stats) * 1.9));
+    const ultDmg = Math.round(Math.max(baseHit.damage * 2.1, calculateMagicDamage(this.player.stats) * 1.9) * ultPwrMult);
 
     if (pClass === 'mage') {
       this.scene3d.triggerSkillVfx('ultimate', this.player.x, this.player.y, '#c084fc', 165);
@@ -1115,6 +1183,7 @@ export class GameEngine {
       if (dist <= 65 + vein.data.radius) {
         hitAny = true;
         const res = vein.takeHit(power, this.particles);
+        drainToolDurabilityInStats(this.player.stats, 'pickaxe', 1);
         sound.playOreMine();
         this.addFloatingText(`-${power}`, vein.x, vein.y - 20, '#cbd5e1');
         this.addCameraTrauma(0.18);
@@ -1208,6 +1277,7 @@ export class GameEngine {
         }
 
         const res = tree.takeHit(baseHit.damage, this.particles);
+        drainToolDurabilityInStats(this.player.stats, 'axe', 1);
         this.addFloatingText(`-${baseHit.damage}`, tree.x, tree.y - 30, baseHit.isCrit ? '#f97316' : '#fde047', baseHit.isCrit);
 
         if (res.felled) {
@@ -1265,6 +1335,7 @@ export class GameEngine {
         enemy.vy = Math.sin(kbAngle) * (isWhirlwind ? 290 : 200);
 
         const died = enemy.takeDamage(pDmg, this.particles);
+        drainWeaponDurabilityInStats(this.player.stats, this.player.stats.equippedSwordId, isWhirlwind ? 1.5 : 1);
         this.addFloatingText(
           isCrit ? `¡CRÍTICO! -${pDmg}` : `-${pDmg}`,
           enemy.x,
@@ -1646,6 +1717,7 @@ export class GameEngine {
     if (this.boundBlur) window.removeEventListener('blur', this.boundBlur);
     if (this.boundVisibility) document.removeEventListener('visibilitychange', this.boundVisibility);
     if (this.boundPointerDown) this.scene3d.domElement.removeEventListener('pointerdown', this.boundPointerDown);
+    if (this.boundPointerMove) this.scene3d.domElement.removeEventListener('pointermove', this.boundPointerMove);
     if (this.boundContextMenu) this.scene3d.domElement.removeEventListener('contextmenu', this.boundContextMenu);
     this.scene3d.dispose();
   }
@@ -1665,6 +1737,17 @@ export class GameEngine {
 
   public setBuildGhost(ghost: { kind: BaseStructureKind; x: number; y: number; valid: boolean; rotation?: number } | null) {
     (this.player as any).buildGhost = ghost;
+  }
+
+  public setBuildMode(active: boolean) {
+    this.isBuildMode = active;
+    if (!active) {
+      this.setBuildGhost(null);
+    }
+  }
+
+  public getPlayerFacingAngle(): number {
+    return this.player.facingAngle;
   }
 
   public getPlayerPlacementPoint(): { x: number; y: number; facingAngle: number } {
@@ -2576,6 +2659,9 @@ export class GameEngine {
         if (distToPlayer < this.player.radius + enemy.config.size && !inCamp) {
           if (this.player.hurtTimer <= 0) {
             this.player.takeDamage(enemy.config.damage);
+            if (this.player.stats.equippedArmorId) {
+              drainArmorDurabilityInStats(this.player.stats, this.player.stats.equippedArmorId, 1.5);
+            }
             this.addFloatingText(`-${enemy.config.damage}`, this.player.x, this.player.y - 20, '#ef4444');
             this.addCameraTrauma(0.25);
             const kbAngle = Math.atan2(this.player.y - enemy.y, this.player.x - enemy.x);

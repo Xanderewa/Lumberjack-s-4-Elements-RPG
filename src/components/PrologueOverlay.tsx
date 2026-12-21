@@ -168,50 +168,56 @@ export const PrologueTracker: React.FC<PrologueTrackerProps> = ({
   return (
     <div
       data-testid="prologue-tracker"
-      className="fixed left-[max(8px,env(safe-area-inset-left))] top-[74px] sm:top-[88px] z-20 pointer-events-auto select-none w-[206px] sm:w-[248px] max-h-[calc(100dvh-210px)] overflow-y-auto"
+      className={`fixed left-[max(8px,env(safe-area-inset-left))] top-[62px] sm:top-[70px] z-20 pointer-events-auto select-none ${
+        collapsed ? 'w-auto' : 'w-[202px] sm:w-[238px] max-h-[calc(100dvh-210px)] overflow-y-auto'
+      }`}
     >
-      <div className="bg-neutral-950/94 border border-emerald-500/85 rounded-2xl shadow-2xl overflow-hidden text-neutral-100">
-        {/* Header */}
-        <div className="flex items-center justify-between px-2.5 py-1.5 bg-emerald-950/80 border-b border-emerald-800/70">
+      <div className="bg-stone-950/92 border border-amber-700/70 rounded-md shadow-xl overflow-hidden text-stone-100">
+        {/* Header with clear [-] minimize toggle */}
+        <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#1e1812] border-b border-amber-900/50">
           <button
             onClick={() => setCollapsed((p) => !p)}
-            className="flex items-center gap-1.5 text-[10px] font-black uppercase text-emerald-300 cursor-pointer truncate"
+            className="flex items-center gap-1.5 text-[9px] font-bold uppercase text-amber-200 cursor-pointer truncate"
           >
             <span>📜</span>
             <span className="truncate">
-              Tutorial ({completedCount}/{PROLOGUE_STEPS.length})
+              {collapsed ? `Guía ${completedCount}/${PROLOGUE_STEPS.length}` : `Guía Imperial (${completedCount}/${PROLOGUE_STEPS.length})`}
             </span>
           </button>
           <div className="flex items-center gap-1 shrink-0">
-            {onOpenGuide && (
+            {!collapsed && onOpenGuide && (
               <button
                 onClick={onOpenGuide}
-                className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-900 border border-sky-700/70 text-sky-200 hover:text-white cursor-pointer"
-                title="Abrir Guía e Instrucciones"
-                aria-label="Abrir Guía e Instrucciones"
+                className="text-[9px] px-1 py-0.5 rounded bg-stone-900 border border-sky-700/70 text-sky-200 hover:text-white cursor-pointer"
+                title="Abrir Códice"
+                aria-label="Abrir Códice"
               >
                 📘
               </button>
             )}
-            <button
-              onClick={onOpenStory}
-              className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-900 border border-emerald-700/70 text-emerald-200 hover:text-white cursor-pointer"
-              title="Ver historia de Zar Du"
-              aria-label="Ver historia de Zar Du"
-            >
-              📖
-            </button>
+            {!collapsed && (
+              <button
+                onClick={onOpenStory}
+                className="text-[9px] px-1 py-0.5 rounded bg-stone-900 border border-amber-700/70 text-amber-200 hover:text-white cursor-pointer"
+                title="Ver crónica de Zan Dur"
+                aria-label="Ver crónica de Zan Dur"
+              >
+                📖
+              </button>
+            )}
             <button
               onClick={() => setCollapsed((p) => !p)}
-              className="text-[10px] px-1 text-neutral-300 hover:text-white cursor-pointer"
-              aria-label={collapsed ? 'Expandir tutorial' : 'Minimizar tutorial'}
+              className="w-5 h-4 rounded bg-stone-900 hover:bg-stone-800 border border-stone-600 text-[10px] font-mono font-bold text-amber-200 flex items-center justify-center cursor-pointer leading-none"
+              aria-label={collapsed ? 'Expandir guía' : 'Minimizar guía'}
+              title={collapsed ? 'Expandir' : 'Minimizar'}
             >
-              {collapsed ? '▾' : '▴'}
+              {collapsed ? '+' : '−'}
             </button>
           </div>
         </div>
 
-        {/* Active Step Card (always visible) */}
+        {/* Active Step Card (hidden cleanly when minimized) */}
+        {!collapsed && (
         <div className="p-2 space-y-1.5">
           <div
             onClick={() => collapsed && setCollapsed(false)}
@@ -312,6 +318,7 @@ export const PrologueTracker: React.FC<PrologueTrackerProps> = ({
             </>
           )}
         </div>
+        )}
       </div>
     </div>
   );

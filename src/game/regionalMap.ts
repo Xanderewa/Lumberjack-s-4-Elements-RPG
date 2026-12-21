@@ -51,7 +51,7 @@ export interface RegionalZone {
 export const REGIONAL_ZONES: RegionalZone[] = [
   {
     id: 'zar_du_base',
-    name: 'Base Zar Du (30×30)',
+    name: 'Base Zan Dur (30×30)',
     kind: 'base',
     riskTag: 'Segura',
     icon: '🏡',

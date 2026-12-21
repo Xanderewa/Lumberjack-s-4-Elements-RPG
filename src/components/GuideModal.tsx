@@ -72,7 +72,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
             <span className="text-xl sm:text-2xl">📘</span>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-black uppercase text-sky-300 leading-tight truncate">
-                Guía e Instrucciones de Zar Du
+                Guía e Instrucciones de Zan Dur
               </h2>
               <p className="hidden sm:block text-[11px] text-neutral-400">
                 Todo lo que necesitas desde tus primeros pasos hasta los jefes del Vacío Cósmico.
@@ -201,7 +201,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
               <div className="bg-neutral-900 border border-neutral-800 rounded-2xl p-3 space-y-1.5">
                 <h3 className="font-black text-amber-300 uppercase text-xs">⌨️ Teclado (PC)</h3>
-                <p><strong className="text-white">WASD / Flechas:</strong> Moverse por Zar Du</p>
+                <p><strong className="text-white">WASD / Flechas:</strong> Moverse por Zan Dur</p>
                 <p><strong className="text-white">Espacio:</strong> Atacar, talar, picar o pescar</p>
                 <p><strong className="text-white">1 / 2 / 3 / 4:</strong> Espada, Hacha, Pico y Caña</p>
                 <p><strong className="text-white">E:</strong> Giro de Hacha 360° (doble golpe)</p>
