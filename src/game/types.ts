@@ -526,7 +526,9 @@ export interface NearbyInteractable {
     | 'shop_stall'
     | 'rescue'
     | 'meteor'
-    | 'world_chest';
+    | 'world_chest'
+    | 'campfire'
+    | 'bed';
   label: string;
   sublabel?: string;
   icon: string;
@@ -705,6 +707,30 @@ export interface PlayerStats {
   dyeGold?: number;
   dyePurple?: number;
   supremeCodeUnlocked?: boolean;
+
+  // Phase 1 Survival Needs & Cooking Rations
+  hunger?: number; // 0..100
+  thirst?: number; // 0..100
+  temperature?: number; // -12..52 °C (comfortable ~16..30)
+  wellFedTimer?: number;
+  rawMeat?: number;
+  wildBerries?: number;
+  roastedFish?: number;
+  roastedMeat?: number;
+  imperialStew?: number;
+  waterCanteen?: number;
+  berryTea?: number;
+
+  // Phase 3 & 4 Bestiary, Runes, Guild Bounties & Achievements
+  bestiaryKills?: Record<string, number>;
+  bestiaryClaimed?: Record<string, number>;
+  equippedRuneId?: 'fire' | 'ice' | 'storm' | 'void' | null;
+  runeRanks?: Record<string, number>;
+  guildDayKey?: string;
+  guildProgress?: Record<string, number>;
+  guildClaimed?: Record<string, boolean>;
+  achievementsClaimed?: Record<string, boolean>;
+  dishesCooked?: number;
 }
 
 export interface OreVeinEntity {

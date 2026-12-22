@@ -1,5 +1,5 @@
 import { ItemRarity, MAX_DURABILITY, RARITY_META, getDurabilityMultiplier } from './progression';
-import { PlayerStats, SwordItem } from './types';
+import { InventorySlot, PlayerStats, SwordItem } from './types';
 
 // ---------------------------------------------------------------------------
 // 1. 5-PIECE VISIBLE ARMOR SYSTEM (25 unique pieces across 5 rarities)
@@ -398,19 +398,65 @@ export function craftArmorPieceInStats(
   return { ok: true, nextStats: next };
 }
 
+export function unlockEquipmentFromSlots(
+  stats: PlayerStats,
+  slots: (InventorySlot | null)[]
+): PlayerStats {
+  let unlockedArmorPieces = stats.unlockedArmorPieces || [];
+  let armorPieceDurability = stats.armorPieceDurability || {};
+  let changed = false;
+
+  for (const s of slots) {
+    if (!s) continue;
+    if (s.type === 'armor' && getArmorPieceById(s.itemId)) {
+      if (!unlockedArmorPieces.includes(s.itemId)) {
+        unlockedArmorPieces = [...unlockedArmorPieces, s.itemId];
+        changed = true;
+      }
+      if (armorPieceDurability[s.itemId] === undefined) {
+        armorPieceDurability = { ...armorPieceDurability, [s.itemId]: MAX_DURABILITY };
+        changed = true;
+      }
+    }
+  }
+
+  if (!changed) return stats;
+  return {
+    ...stats,
+    unlockedArmorPieces,
+    armorPieceDurability,
+  };
+}
+
 export function equipArmorPieceInStats(
   stats: PlayerStats,
-  pieceId: string
+  pieceId: string,
+  inventorySlots?: (InventorySlot | null)[]
 ): { ok: boolean; nextStats: PlayerStats } {
   const piece = getArmorPieceById(pieceId);
-  if (!piece || !(stats.unlockedArmorPieces || []).includes(pieceId)) {
+  if (!piece) return { ok: false, nextStats: stats };
+
+  let nextStats = stats;
+  const inUnlocked = (stats.unlockedArmorPieces || []).includes(pieceId);
+  const inBackpack = Boolean(inventorySlots?.some((s) => s && s.type === 'armor' && s.itemId === pieceId));
+  if (!inUnlocked && !inBackpack) {
     return { ok: false, nextStats: stats };
+  }
+  if (!inUnlocked && inBackpack) {
+    nextStats = {
+      ...nextStats,
+      unlockedArmorPieces: [...(nextStats.unlockedArmorPieces || []), pieceId],
+      armorPieceDurability: {
+        ...(nextStats.armorPieceDurability || {}),
+        [pieceId]: nextStats.armorPieceDurability?.[pieceId] ?? MAX_DURABILITY,
+      },
+    };
   }
   return {
     ok: true,
     nextStats: {
-      ...stats,
-      equippedArmorSet: { ...(stats.equippedArmorSet || {}), [piece.slot]: pieceId },
+      ...nextStats,
+      equippedArmorSet: { ...(nextStats.equippedArmorSet || {}), [piece.slot]: pieceId },
     },
   };
 }
@@ -422,6 +468,58 @@ export function unequipArmorPieceInStats(stats: PlayerStats, slot: ArmorSlot): P
     ...stats,
     equippedArmorSet: nextSet,
   };
+}
+
+export function unequipArmorPieceToBackpack(
+  stats: PlayerStats,
+  inventory: (InventorySlot | null)[],
+  slot: ArmorSlot,
+  capacity: number
+): { ok: boolean; stats: PlayerStats; inventory: (InventorySlot | null)[]; targetSlotIdx: number | null; pieceName?: string } {
+  const pieceId = stats.equippedArmorSet?.[slot];
+  if (!pieceId) {
+    return { ok: false, stats, inventory, targetSlotIdx: null };
+  }
+  const piece = getArmorPieceById(pieceId);
+  const nextStats = unequipArmorPieceInStats(
+    {
+      ...stats,
+      unlockedArmorPieces: (stats.unlockedArmorPieces || []).includes(pieceId)
+        ? stats.unlockedArmorPieces
+        : [...(stats.unlockedArmorPieces || []), pieceId],
+    },
+    slot
+  );
+
+  const nextInv: (InventorySlot | null)[] = Array.from(
+    { length: Math.max(capacity, inventory.length) },
+    (_, i) => inventory[i] ?? null
+  );
+
+  const existingIdx = nextInv.findIndex((s) => s && s.type === 'armor' && s.itemId === pieceId);
+  if (existingIdx >= 0) {
+    return { ok: true, stats: nextStats, inventory: nextInv, targetSlotIdx: existingIdx, pieceName: piece?.name };
+  }
+
+  let emptyIdx = nextInv.findIndex((s, i) => i >= 5 && i < capacity && s === null);
+  if (emptyIdx < 0) {
+    emptyIdx = nextInv.findIndex((s, i) => i < capacity && s === null);
+  }
+  if (emptyIdx >= 0 && piece) {
+    nextInv[emptyIdx] = {
+      id: `armor_${piece.id}_${Date.now()}_${emptyIdx}`,
+      itemId: piece.id,
+      type: 'armor',
+      count: 1,
+      maxStack: 1,
+      name: piece.name,
+      icon: ARMOR_SLOT_META[piece.slot].icon,
+      description: `Armadura de ${ARMOR_SLOT_META[piece.slot].label.toLowerCase()} (+${piece.defense} DEF)`,
+    };
+    return { ok: true, stats: nextStats, inventory: nextInv, targetSlotIdx: emptyIdx, pieceName: piece.name };
+  }
+
+  return { ok: true, stats: nextStats, inventory: nextInv, targetSlotIdx: null, pieceName: piece?.name };
 }
 
 // ---------------------------------------------------------------------------

@@ -3,14 +3,20 @@ import pbrMeadowGrassUrl from '../../assets/textures/pbr_meadow_grass.jpg';
 import pbrAncientCobbleUrl from '../../assets/textures/pbr_ancient_cobble.jpg';
 import pbrTimberBarkUrl from '../../assets/textures/pbr_timber_bark.jpg';
 import pbrVolcanicBasaltUrl from '../../assets/textures/pbr_volcanic_basalt.jpg';
-import pbrGlacialIceUrl from '../../assets/textures/pbr_glacial_ice.jpg';
 import pbrInfernalObsidianUrl from '../../assets/textures/pbr_infernal_obsidian.jpg';
+import pbrForestFoliageUrl from '../../assets/textures/pbr_forest_foliage.jpg';
+import pbrBaseWoodOakUrl from '../../assets/textures/pbr_base_wood_oak.jpg';
+import pbrMansionFloorUrl from '../../assets/textures/pbr_mansion_floor.jpg';
+import pbrSnowGroundUrl from '../../assets/textures/pbr_snow_ground.jpg';
+import pbrEarthTrailUrl from '../../assets/textures/pbr_earth_trail.jpg';
+import pbrRoofShingleUrl from '../../assets/textures/pbr_roof_shingle.jpg';
 
 export interface PBRTextureSet {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
   roughnessMap?: THREE.CanvasTexture;
   emissiveMap?: THREE.CanvasTexture;
+  onHydrateCallbacks?: Array<() => void>;
 }
 
 export interface TextureLibrary {
@@ -20,6 +26,8 @@ export interface TextureLibrary {
   cobblestone: PBRTextureSet;
   bark: PBRTextureSet;
   woodPlank: PBRTextureSet;
+  foliage: PBRTextureSet;
+  mansionFloor: PBRTextureSet;
   stoneWall: PBRTextureSet;
   plasterTimber: PBRTextureSet;
   roofShingle: PBRTextureSet;
@@ -184,6 +192,9 @@ function hydrateSetFromAiImage(
     set.map.needsUpdate = true;
     set.bumpMap.needsUpdate = true;
     if (set.roughnessMap) set.roughnessMap.needsUpdate = true;
+    if (set.onHydrateCallbacks) {
+      for (const cb of set.onHydrateCallbacks) cb();
+    }
   };
   img.src = url;
 }
@@ -279,11 +290,14 @@ function createDirtSet(maxAniso: number, repeatX = 2, repeatY = 10): PBRTextureS
   const rand = mulberry32(202);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
+  const [cRough, rCtx] = makeCanvas(size);
 
   ctx.fillStyle = '#8b6239';
   ctx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#d8d8d8';
+  rCtx.fillRect(0, 0, size, size);
 
   for (let i = 0; i < 160; i++) {
     const x = rand() * size;
@@ -312,10 +326,19 @@ function createDirtSet(maxAniso: number, repeatX = 2, repeatY = 10): PBRTextureS
     bCtx.fill();
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, repeatX, repeatY),
     bumpMap: finishTexture(cBump, false, maxAniso, repeatX, repeatY),
+    roughnessMap: finishTexture(cRough, false, maxAniso, repeatX, repeatY),
+    onHydrateCallbacks: [],
   };
+  hydrateSetFromAiImage(set, pbrEarthTrailUrl, {
+    tint: [1.04, 0.96, 0.9],
+    brightness: 1.05,
+    roughMin: 165,
+    roughMax: 245,
+  });
+  return set;
 }
 
 function createCobblestoneSet(maxAniso: number): PBRTextureSet {
@@ -491,11 +514,61 @@ function createWoodPlankSet(maxAniso: number): PBRTextureSet {
     map: finishTexture(cCol, true, maxAniso, 1, 1),
     bumpMap: finishTexture(cBump, false, maxAniso, 1, 1),
   };
-  hydrateSetFromAiImage(set, pbrTimberBarkUrl, {
-    tint: [1.08, 0.92, 0.74],
+  hydrateSetFromAiImage(set, pbrBaseWoodOakUrl, {
+    tint: [1.04, 0.96, 0.88],
     brightness: 1.05,
     plankSeamCount: 6,
   });
+  return set;
+}
+
+function createFoliageSet(maxAniso: number): PBRTextureSet {
+  const size = 256;
+  const rand = mulberry32(512);
+  const [cCol, ctx] = makeCanvas(size);
+  const [cBump, bCtx] = makeCanvas(size);
+  ctx.fillStyle = '#2d6a3e';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#787878';
+  bCtx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 6 + rand() * 14;
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(64, 145, 78, 0.65)' : 'rgba(22, 68, 36, 0.65)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    const bv = rand() > 0.45 ? 185 : 70;
+    bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+    bCtx.beginPath();
+    bCtx.arc(x, y, r * 0.85, 0, Math.PI * 2);
+    bCtx.fill();
+  }
+  const set: PBRTextureSet = {
+    map: finishTexture(cCol, true, maxAniso, 2, 2),
+    bumpMap: finishTexture(cBump, false, maxAniso, 2, 2),
+  };
+  hydrateSetFromAiImage(set, pbrForestFoliageUrl, {
+    tint: [1.05, 1.1, 1.02],
+    brightness: 1.12,
+  });
+  return set;
+}
+
+function createMansionFloorSet(maxAniso: number): PBRTextureSet {
+  const set = createOrganicDungeonFloorSet(
+    615,
+    [68, 50, 38],
+    [[88, 64, 48], [48, 34, 26], [104, 78, 58]],
+    'rgba(22, 14, 10, 0.55)',
+    null,
+    false,
+    maxAniso,
+    5,
+    pbrMansionFloorUrl,
+    { tint: [1.02, 0.96, 0.9], brightness: 1.0, roughMin: 95, roughMax: 185 }
+  );
   return set;
 }
 
@@ -752,11 +825,14 @@ function createRoofShingleSet(maxAniso: number): PBRTextureSet {
   const rand = mulberry32(619);
   const [cCol, ctx] = makeCanvas(size);
   const [cBump, bCtx] = makeCanvas(size);
+  const [cRough, rCtx] = makeCanvas(size);
 
   ctx.fillStyle = '#3b2217';
   ctx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#383838';
   bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = '#c8c8c8';
+  rCtx.fillRect(0, 0, size, size);
 
   const rows = 8;
   const cols = 6;
@@ -783,10 +859,18 @@ function createRoofShingleSet(maxAniso: number): PBRTextureSet {
     }
   }
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, 2, 2),
     bumpMap: finishTexture(cBump, false, maxAniso, 2, 2),
+    roughnessMap: finishTexture(cRough, false, maxAniso, 2, 2),
   };
+  hydrateSetFromAiImage(set, pbrRoofShingleUrl, {
+    tint: [1.02, 0.98, 0.94],
+    brightness: 1.08,
+    roughMin: 130,
+    roughMax: 220,
+  });
+  return set;
 }
 
 function createWaterTexture(maxAniso: number): THREE.CanvasTexture {
@@ -917,6 +1001,8 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     cobblestone: createCobblestoneSet(maxAniso),
     bark: createBarkSet(maxAniso),
     woodPlank: createWoodPlankSet(maxAniso),
+    foliage: createFoliageSet(maxAniso),
+    mansionFloor: createMansionFloorSet(maxAniso),
     stoneWall: createStoneWallSet(maxAniso),
     plasterTimber: createPlasterTimberSet(maxAniso),
     roofShingle: createRoofShingleSet(maxAniso),
@@ -958,15 +1044,15 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     ),
     iceFloor: createOrganicDungeonFloorSet(
       904,
-      [126, 194, 228],
-      [[170, 224, 248], [94, 158, 198], [210, 242, 255]],
-      'rgba(56,189,248,0.65)',
+      [158, 210, 238],
+      [[198, 234, 250], [116, 174, 210], [228, 246, 255]],
+      'rgba(56,189,248,0.52)',
       '#e0f2fe',
       true,
       maxAniso,
       6,
-      pbrGlacialIceUrl,
-      { tint: [0.95, 1.03, 1.12], brightness: 1.0, roughMin: 40, roughMax: 145, invertRoughness: false, preserveEmissiveOverlay: true }
+      pbrSnowGroundUrl,
+      { tint: [0.92, 1.0, 1.08], brightness: 1.04, roughMin: 60, roughMax: 165, invertRoughness: false, preserveEmissiveOverlay: true }
     ),
     infernalFloor: createOrganicDungeonFloorSet(
       905,
@@ -999,6 +1085,7 @@ export function createTextureLibrary(renderer: THREE.WebGLRenderer): TextureLibr
     dispose() {
       const sets = [
         this.grass, this.dirt, this.dirtEW, this.cobblestone, this.bark, this.woodPlank,
+        this.foliage, this.mansionFloor,
         this.stoneWall, this.plasterTimber, this.roofShingle, this.caveFloor, this.lavaFloor, this.fireFloor,
         this.iceFloor, this.infernalFloor, this.imaginationFloor,
       ];

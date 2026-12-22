@@ -21,7 +21,21 @@ import { INFERNAL_BIOME_LABELS, InfernalBiome } from '../game/infernalChunks';
 import { getWaypointGuidance } from '../game/shyWuZar';
 import { getCompanionById } from '../game/gacha';
 import { getRegionalZoneById } from '../game/regionalMap';
+import { getHeroSkinById } from '../game/skins';
+import { BESTIARY_ENTRIES } from '../game/bestiarySystem';
 import { Minimap } from './Minimap';
+
+function resolveBossPortrait(boss: BossStatusInfo): string | null {
+  const hay = `${boss.name} ${boss.title}`.toLowerCase();
+  if (hay.includes('magma') || hay.includes('gólem') || hay.includes('golem')) return '/assets/ai/boss_magma.jpg';
+  if (hay.includes('wyrm') || hay.includes('dragón') || hay.includes('dragon') || hay.includes('fuego')) return '/assets/ai/boss_wyrm.jpg';
+  if (hay.includes('hielo') || hay.includes('glacial') || hay.includes('ice') || hay.includes('escarcha')) return '/assets/ai/boss_ice.jpg';
+  if (hay.includes('quimera') || hay.includes('chimera') || hay.includes('prism')) return '/assets/ai/boss_chimera.jpg';
+  if (hay.includes('liche') || hay.includes('lich')) return '/assets/ai/boss_lich.jpg';
+  if (hay.includes('vacío') || hay.includes('vacio') || hay.includes('cósmic') || hay.includes('cosmic') || hay.includes('void')) return '/assets/ai/boss_void.jpg';
+  const found = BESTIARY_ENTRIES.find((e) => e.isBoss && hay.includes(e.name.toLowerCase()));
+  return found ? found.artUrl : '/assets/ai/boss_magma.jpg';
+}
 
 interface InfernalStatusInfo {
   biome: InfernalBiome;
@@ -83,6 +97,12 @@ interface HUDProps {
   onQuickRestoreMp?: () => void;
   backpackUsed?: number;
   backpackCap?: number;
+  onOpenCooking?: () => void;
+  onOpenBestiary?: () => void;
+  onOpenEnchant?: () => void;
+  onOpenGuild?: () => void;
+  weatherInfo?: { kind: string; icon: string; label: string; color: string } | null;
+  comboLabel?: string | null;
   waypoint?: WaypointTarget | null;
   playerPos: { x: number; y: number };
   playerFacing?: number;
@@ -150,16 +170,28 @@ export const HUD: React.FC<HUDProps> = ({
   waypoint,
   playerPos,
   playerFacing = -Math.PI / 2,
+  onOpenCooking,
+  onOpenBestiary,
+  onOpenEnchant,
+  onOpenGuild,
+  weatherInfo,
+  comboLabel,
 }) => {
   const [isHudMinimized, setIsHudMinimized] = useState(false);
   const [isMissionCollapsed, setIsMissionCollapsed] = useState(false);
+  const [profileImgError, setProfileImgError] = useState(false);
 
   const currentSword = SWORDS_DATABASE.find((s) => s.id === stats.equippedSwordId) || SWORDS_DATABASE[0];
   const equippedArmor = stats.equippedArmorId ? ARMORS_DATABASE.find((a) => a.id === stats.equippedArmorId) : null;
   const equippedCompanion = getCompanionById(stats.equippedCompanionId);
   const classProf = CLASS_PROFILES[stats.playerClass];
+  const activeSkin = getHeroSkinById(stats.appearance?.skinId || 'classic');
   const diffProfile = DIFFICULTY_PROFILES[stats.difficulty || 'normal'];
   const rank = getPlayerRankInfo(stats.level, quests);
+
+  React.useEffect(() => {
+    setProfileImgError(false);
+  }, [activeSkin.portraitUrl]);
 
   const guidance = waypoint
     ? getWaypointGuidance(playerPos.x, playerPos.y, waypoint.x, waypoint.y)
@@ -235,10 +267,20 @@ export const HUD: React.FC<HUDProps> = ({
             <button
               onClick={onOpenProfile}
               className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#1a130e] border-2 ${profileRing} shadow-[0_6px_18px_rgba(0,0,0,0.85)] flex flex-col items-center justify-center cursor-pointer hover:brightness-110 active:scale-95 transition-transform shrink-0`}
-              title="Perfil del Jugador (P)"
+              title={`Perfil del Jugador · ${activeSkin.name} (P)`}
               aria-label="Abrir Perfil del Jugador"
             >
-              <span className="text-base sm:text-lg leading-none">{classProf.icon}</span>
+              {!profileImgError ? (
+                <img
+                  src={activeSkin.portraitUrl}
+                  alt={activeSkin.name}
+                  draggable={false}
+                  onError={() => setProfileImgError(true)}
+                  className="w-full h-full object-cover object-top rounded-full select-none"
+                />
+              ) : (
+                <span className="text-base sm:text-lg leading-none">{classProf.icon}</span>
+              )}
               <span className="absolute -bottom-1 -left-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[#140f0b] border border-amber-500/80 text-[8px] font-black font-mono text-amber-200 flex items-center justify-center leading-none">
                 {stats.level}
               </span>
@@ -317,8 +359,56 @@ export const HUD: React.FC<HUDProps> = ({
                 </span>
               </div>
 
+              {/* Phase 1 Survival Needs: Hambre, Sed, Temperatura */}
+              <div className="flex items-center justify-between gap-1 pt-0.5 border-t border-stone-800/80 text-[7.5px] font-mono font-bold leading-none">
+                <button
+                  type="button"
+                  onClick={onOpenCooking}
+                  className={`flex items-center gap-0.5 cursor-pointer ${
+                    (stats.hunger ?? 100) <= 20 ? 'text-red-400 animate-pulse' : 'text-amber-300'
+                  }`}
+                  title="Hambre (toca para abrir Cocina)"
+                >
+                  <span>🍖</span>
+                  <span className="tabular-nums">{Math.round(stats.hunger ?? 100)}%</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenCooking}
+                  className={`flex items-center gap-0.5 cursor-pointer ${
+                    (stats.thirst ?? 100) <= 20 ? 'text-red-400 animate-pulse' : 'text-sky-300'
+                  }`}
+                  title="Sed (toca para beber/cocinar)"
+                >
+                  <span>💧</span>
+                  <span className="tabular-nums">{Math.round(stats.thirst ?? 100)}%</span>
+                </button>
+                <span
+                  className={`flex items-center gap-0.5 tabular-nums ${
+                    (stats.temperature ?? 22) <= 4
+                      ? 'text-cyan-300'
+                      : (stats.temperature ?? 22) >= 40
+                        ? 'text-red-400'
+                        : 'text-emerald-300'
+                  }`}
+                  title="Temperatura corporal"
+                >
+                  <span>🌡️</span>
+                  <span>{Math.round(stats.temperature ?? 22)}°</span>
+                </span>
+                {weatherInfo && (
+                  <span
+                    className="inline-flex items-center gap-0.5 font-bold"
+                    style={{ color: weatherInfo.color }}
+                    title={`Clima: ${weatherInfo.label}`}
+                  >
+                    <span>{weatherInfo.icon}</span>
+                  </span>
+                )}
+              </div>
+
               {/* Active Buffs / Debuffs */}
-              {(stats.poisonTimer > 0 || stats.curseTimer > 0 || stats.iceShieldTimer > 0 || stats.shield > 0) && (
+              {(stats.poisonTimer > 0 || stats.curseTimer > 0 || stats.iceShieldTimer > 0 || stats.shield > 0 || (stats.wellFedTimer || 0) > 0) && (
                 <div className="flex items-center gap-1 flex-wrap pt-0.5">
                   {stats.shield > 0 && (
                     <span className="bg-sky-950 border border-sky-500 text-sky-300 text-[8px] font-bold px-1 rounded">
@@ -433,15 +523,23 @@ export const HUD: React.FC<HUDProps> = ({
                 </button>
               )}
 
-              {equippedCompanion && (
+              {(equippedCompanion || stats.activePet) && (
                 <button
                   onClick={onOpenGacha}
-                  className="hidden sm:flex items-center gap-1 bg-purple-950/90 hover:bg-purple-900 border border-purple-500/80 rounded-lg px-2 py-0.5 text-[9px] font-bold text-purple-100 shadow cursor-pointer"
-                  title={`Guardián Activo: ${equippedCompanion.name} (C${stats.companionStars?.[equippedCompanion.id] || 0})`}
+                  className="hidden sm:flex items-center gap-1.5 bg-purple-950/90 hover:bg-purple-900 border border-amber-500/70 rounded-lg px-1.5 py-0.5 text-[9px] font-bold text-amber-100 shadow cursor-pointer"
+                  title={equippedCompanion ? `Guardián Activo: ${equippedCompanion.name}` : 'Compañero IA Activo'}
                 >
-                  <span>{equippedCompanion.icon}</span>
-                  <span className="truncate max-w-[90px]">{equippedCompanion.name}</span>
-                  <span className="font-mono text-amber-300">C{stats.companionStars?.[equippedCompanion.id] || 0}</span>
+                  <img
+                    src={stats.activePet === 'fairy' ? '/assets/ai/companion_fairy.jpg' : '/assets/ai/companion_wolf.jpg'}
+                    alt="Compañero"
+                    className="w-5 h-5 rounded object-cover border border-cyan-400/70 shrink-0"
+                  />
+                  <span className="truncate max-w-[90px]">
+                    {equippedCompanion ? equippedCompanion.name : stats.activePet === 'fairy' ? 'Hada IA' : 'Lobo IA'}
+                  </span>
+                  {equippedCompanion && (
+                    <span className="font-mono text-amber-300">C{stats.companionStars?.[equippedCompanion.id] || 0}</span>
+                  )}
                 </button>
               )}
             </div>
@@ -454,23 +552,23 @@ export const HUD: React.FC<HUDProps> = ({
             {!isHudMinimized && (
               <>
                 {/* Compact Bronze Resource Pill */}
-                <div className="flex items-center gap-2 sm:gap-3 bg-[#17110d]/95 border border-[#8b683e] rounded-lg px-2.5 sm:px-3.5 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.85)] text-[10px] sm:text-xs font-mono font-bold whitespace-nowrap max-w-full overflow-hidden">
+                <div className="flex items-center gap-2 lg:gap-3 bg-[#17110d]/95 border border-[#8b683e] rounded-lg px-2 lg:px-3.5 py-1 shadow-[0_8px_22px_rgba(0,0,0,0.85)] text-[10px] sm:text-xs font-mono font-bold whitespace-nowrap max-w-full overflow-hidden">
                   <span className="text-yellow-300 tabular-nums" title="Oro">
                     🪙 {stats.gold}
                   </span>
                   <span className="text-slate-200 tabular-nums" title="Lingotes de Hierro">
                     🔩 {stats.iron}
                   </span>
-                  <span className="text-amber-300 tabular-nums" title="Madera">
+                  <span className="hidden lg:inline text-amber-300 tabular-nums" title="Madera">
                     🪵 {stats.wood}
                   </span>
-                  <span className="text-emerald-300 tabular-nums" title="Gemas">
+                  <span className="hidden lg:inline text-emerald-300 tabular-nums" title="Gemas">
                     💎 {totalGems}
                   </span>
-                  <span className="hidden md:inline text-cyan-300 tabular-nums" title="Diamantes">
+                  <span className="hidden xl:inline text-cyan-300 tabular-nums" title="Diamantes">
                     💠 {stats.diamonds || 0}
                   </span>
-                  <span className="hidden lg:inline text-amber-200 tabular-nums" title="Estrellas Astrales">
+                  <span className="hidden xl:inline text-amber-200 tabular-nums" title="Estrellas Astrales">
                     ⭐ {stats.stars || 0}
                   </span>
                   <span className="hidden xl:inline text-purple-300 tabular-nums" title="Cristal Elemental">
@@ -495,7 +593,7 @@ export const HUD: React.FC<HUDProps> = ({
                     </span>
                   )}
 
-                  <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#16110d]/92 border border-[#543e27] text-[9.5px] font-bold whitespace-nowrap">
+                  <span className="hidden lg:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#16110d]/92 border border-[#543e27] text-[9.5px] font-bold whitespace-nowrap">
                     <span>{dungeonInfo.icon}</span>
                     <span className={dungeonInfo.color}>{dungeonInfo.name}</span>
                     {currentDungeon === 'overworld' && (
@@ -529,7 +627,7 @@ export const HUD: React.FC<HUDProps> = ({
             {activeBoss && (
               <div
                 data-testid="boss-hp-bar"
-                className="w-full max-w-[240px] sm:max-w-xs lg:max-w-md bg-stone-950/95 border-2 rounded-lg px-2.5 py-1 shadow-2xl"
+                className="w-full max-w-[260px] sm:max-w-xs lg:max-w-md bg-stone-950/95 border-2 rounded-lg px-2 py-1 shadow-2xl flex items-center gap-2"
                 style={{
                   borderColor:
                     (activeBoss.difficulty || stats.difficulty) === 'extreme' ? '#DC2626' : '#b45309',
@@ -539,20 +637,32 @@ export const HUD: React.FC<HUDProps> = ({
                       : '0 8px 24px rgba(0,0,0,0.85)',
                 }}
               >
-                <div className="flex justify-between items-center text-[10px] font-black gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-red-400 uppercase truncate">💀 {activeBoss.name}</span>
-                    {activeBoss.level && (
-                      <span className="px-1 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[9px] shrink-0">
-                        Nv.{activeBoss.level}
-                      </span>
-                    )}
+                {(() => {
+                  const bossArt = resolveBossPortrait(activeBoss);
+                  return bossArt ? (
+                    <img
+                      src={bossArt}
+                      alt={activeBoss.name}
+                      draggable={false}
+                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-md object-cover border border-amber-500/70 shrink-0 select-none"
+                    />
+                  ) : null;
+                })()}
+                <div className="flex-1 min-w-0">
+                  <div className="flex justify-between items-center text-[10px] font-black gap-1.5">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="text-red-400 uppercase truncate">{activeBoss.name}</span>
+                      {activeBoss.level && (
+                        <span className="px-1 rounded bg-stone-900 border border-stone-700 text-amber-300 font-mono text-[9px] shrink-0">
+                          Nv.{activeBoss.level}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-yellow-300 font-mono tabular-nums shrink-0">
+                      F{activeBoss.phase} · {Math.max(0, Math.round(activeBoss.hp))}/{Math.round(activeBoss.maxHp)}
+                    </span>
                   </div>
-                  <span className="text-yellow-300 font-mono tabular-nums shrink-0">
-                    F{activeBoss.phase} · {Math.max(0, Math.round(activeBoss.hp))}/{Math.round(activeBoss.maxHp)}
-                  </span>
-                </div>
-                <div className="w-full h-2 bg-stone-900 rounded-full overflow-hidden border border-red-900/60 mt-0.5">
+                  <div className="w-full h-2 bg-stone-900 rounded-full overflow-hidden border border-red-900/60 mt-0.5">
                   <div
                     className="h-full rounded-full transition-all duration-150"
                     style={{
@@ -563,6 +673,7 @@ export const HUD: React.FC<HUDProps> = ({
                           : 'linear-gradient(90deg, #dc2626 0%, #f97316 55%, #facc15 100%)',
                     }}
                   />
+                  </div>
                 </div>
               </div>
             )}
@@ -587,7 +698,7 @@ export const HUD: React.FC<HUDProps> = ({
                   aria-label="Modo Construcción de Base"
                 >
                   <span>🔨</span>
-                  <span className="hidden sm:inline">Construir</span>
+                  <span className="hidden lg:inline">Construir</span>
                 </button>
               )}
 
@@ -602,6 +713,31 @@ export const HUD: React.FC<HUDProps> = ({
                   <span className="hidden md:inline">Mapa</span>
                 </button>
               )}
+
+              {onOpenCooking && (
+                <button
+                  onClick={onOpenCooking}
+                  className="w-8 h-8 rounded-lg bg-[#2a190d]/95 hover:bg-[#3d2312] border border-orange-500/70 flex items-center justify-center text-orange-200 cursor-pointer text-xs shadow"
+                  title="Cocina y Hoguera (O)"
+                  aria-label="Abrir Cocina y Hoguera"
+                >
+                  🍲
+                </button>
+              )}
+
+              <button
+                data-testid="camera-toggle-btn"
+                onClick={(e) => {
+                  onToggleCamera();
+                  e.currentTarget.blur();
+                }}
+                className="px-1.5 sm:px-2 h-8 rounded-lg bg-[#18120d]/95 hover:bg-stone-800 border border-sky-600/75 flex items-center justify-center gap-1 text-sky-300 cursor-pointer text-[10px] font-bold shadow shrink-0"
+                title="Cambiar vista 3D (V)"
+                aria-label="Cambiar vista 3D"
+              >
+                <span>🎥</span>
+                <span className="hidden lg:inline">{cameraPreset === 'close' ? 'Cerca' : 'Iso'}</span>
+              </button>
 
               <button
                 onClick={onOpenSettings}
@@ -661,6 +797,39 @@ export const HUD: React.FC<HUDProps> = ({
                   >
                     <span>🌋</span>
                     <span className="hidden lg:inline">Lava</span>
+                  </button>
+                )}
+                {onOpenBestiary && (
+                  <button
+                    onClick={onOpenBestiary}
+                    data-testid="open-bestiary-btn"
+                    className="w-6 h-6 rounded bg-[#18120d]/92 hover:bg-[#2a1e15] border border-amber-700/75 flex items-center justify-center text-amber-200 cursor-pointer text-[11px] shadow"
+                    title="Bestiario Imperial (Y)"
+                    aria-label="Abrir Bestiario"
+                  >
+                    📖
+                  </button>
+                )}
+                {onOpenEnchant && (
+                  <button
+                    onClick={onOpenEnchant}
+                    data-testid="open-enchant-btn"
+                    className="w-6 h-6 rounded bg-[#18120d]/92 hover:bg-[#2a1e15] border border-violet-600/75 flex items-center justify-center text-violet-200 cursor-pointer text-[11px] shadow"
+                    title="Altar de Runas (L)"
+                    aria-label="Abrir Altar de Runas"
+                  >
+                    🔮
+                  </button>
+                )}
+                {onOpenGuild && (
+                  <button
+                    onClick={onOpenGuild}
+                    data-testid="open-guild-btn"
+                    className="w-6 h-6 rounded bg-[#18120d]/92 hover:bg-[#2a1e15] border border-emerald-600/75 flex items-center justify-center text-emerald-200 cursor-pointer text-[11px] shadow"
+                    title="Gremio Imperial, Contratos y Logros (Z)"
+                    aria-label="Abrir Gremio Imperial"
+                  >
+                    🏛️
                   </button>
                 )}
                 {onOpenGacha && (
@@ -746,7 +915,7 @@ export const HUD: React.FC<HUDProps> = ({
 
         {/* Bottom Center LDoE Dock: Quick Menus + Tool Hotbar (+ fallback Bolsa/Forja/2 Quick Pots when touch controls off) */}
         {!isBuildOverlayActive && (
-          <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1 bg-[#16100c]/95 border border-[#8b683e] rounded-xl px-1.5 py-1 shadow-[0_10px_28px_rgba(0,0,0,0.9)]">
+          <div className="pointer-events-auto flex items-center gap-0.5 sm:gap-1 bg-[#16100c]/95 border border-[#8b683e] rounded-xl px-1.5 py-1 shadow-[0_10px_28px_rgba(0,0,0,0.9)] max-lg:-translate-x-10">
             {!showTouchControls && (
               <>
                 <button
@@ -862,18 +1031,12 @@ export const HUD: React.FC<HUDProps> = ({
               <span>🎣</span>
               <span className="hidden xl:inline">Pesca</span>
             </button>
-            <button
-              onClick={(e) => {
-                onToggleCamera();
-                e.currentTarget.blur();
-              }}
-              className="px-1.5 sm:px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer flex items-center gap-1 bg-[#120d0a] hover:bg-stone-800 text-sky-300 border border-stone-700"
-              title="Cambiar vista 3D (V)"
-              aria-label="Cambiar vista 3D"
-            >
-              <span>🎥</span>
-              <span className="hidden xl:inline">{cameraPreset === 'close' ? 'Cerca' : 'Iso'}</span>
-            </button>
+
+            {comboLabel && (
+              <span className="px-2 py-0.5 rounded bg-amber-950/90 border border-amber-400/80 text-[10px] font-black text-amber-200 whitespace-nowrap animate-pulse">
+                {comboLabel}
+              </span>
+            )}
 
             {!showTouchControls && (onQuickHeal || onQuickRestoreMp) && (
               <>
@@ -884,7 +1047,7 @@ export const HUD: React.FC<HUDProps> = ({
                       onQuickHeal();
                       e.currentTarget.blur();
                     }}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer flex items-center gap-1 border ${
+                    className={`px-1.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer flex items-center gap-1 border ${
                       hpPercent < 80 && (quickHealCount > 0 || stats.fish > 0)
                         ? 'bg-rose-950 hover:bg-rose-900 text-rose-100 border-rose-500'
                         : 'bg-[#211314] hover:bg-rose-950 text-rose-300 border-rose-900/70'
@@ -892,7 +1055,11 @@ export const HUD: React.FC<HUDProps> = ({
                     title="Curación rápida [H]: usa Poción de Vida o Pescado"
                     aria-label="Curación rápida Vida"
                   >
-                    <span>{quickHealCount > 0 ? '🧪' : '🐟'}</span>
+                    <img
+                      src={quickHealCount > 0 ? '/assets/ai/potion_hp.jpg' : '/assets/ai/roasted_fish.jpg'}
+                      alt="Curar HP"
+                      className="w-4 h-4 rounded object-cover border border-rose-500/70 shrink-0"
+                    />
                     <span className="font-mono text-[10px] tabular-nums">
                       ×{quickHealCount > 0 ? quickHealCount : stats.fish}
                     </span>
@@ -905,7 +1072,7 @@ export const HUD: React.FC<HUDProps> = ({
                       onQuickRestoreMp();
                       e.currentTarget.blur();
                     }}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer flex items-center gap-1 border ${
+                    className={`px-1.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer flex items-center gap-1 border ${
                       mpPercent < 70 && quickMpCount > 0
                         ? 'bg-sky-950 hover:bg-sky-900 text-sky-100 border-sky-400'
                         : 'bg-[#111924] hover:bg-sky-950 text-sky-300 border-sky-900/70'
@@ -913,7 +1080,11 @@ export const HUD: React.FC<HUDProps> = ({
                     title="Restaurar Maná/Energía rápido [K]"
                     aria-label="Curación rápida Maná"
                   >
-                    <span>💧</span>
+                    <img
+                      src="/assets/ai/potion_mp.jpg"
+                      alt="Restaurar MP"
+                      className="w-4 h-4 rounded object-cover border border-sky-500/70 shrink-0"
+                    />
                     <span className="font-mono text-[10px] tabular-nums">×{quickMpCount}</span>
                     <span className="hidden lg:inline text-[9px] text-sky-300/80">[K]</span>
                   </button>

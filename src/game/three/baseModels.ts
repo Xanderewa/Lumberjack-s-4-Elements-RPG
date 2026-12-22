@@ -9,6 +9,9 @@ import { BaseStructure, BaseStructureKind, BaseStructureTier } from '../types';
 import { BASE_GRID_SIZE, getStructureTierMeta } from '../survivalBase';
 import pbrTimberBarkUrl from '../../assets/textures/pbr_timber_bark.jpg';
 import pbrAncientCobbleUrl from '../../assets/textures/pbr_ancient_cobble.jpg';
+import pbrBaseWoodOakUrl from '../../assets/textures/pbr_base_wood_oak.jpg';
+import pbrIronPlateUrl from '../../assets/textures/pbr_iron_plate.jpg';
+import pbrChestOrnateUrl from '../../assets/textures/pbr_chest_ornate.jpg';
 
 export interface BaseStructureMeshHandle {
   group: THREE.Group;
@@ -16,6 +19,7 @@ export interface BaseStructureMeshHandle {
   tier: BaseStructureTier;
   flameMesh?: THREE.Object3D;
   emberLight?: THREE.PointLight;
+  doorPivot?: THREE.Group;
 }
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -27,6 +31,8 @@ function createProceduralTierTextures(url: string): { map: THREE.CanvasTexture; 
   if (cached) return cached;
 
   const isStone = url.includes('stone');
+  const isIron = url.includes('iron_plate');
+  const isChest = url.includes('chest_ornate');
   const isOak = url.includes('oak') || url.includes('_t2');
   const size = 512;
   const c = document.createElement('canvas');
@@ -122,7 +128,7 @@ function createProceduralTierTextures(url: string): { map: THREE.CanvasTexture; 
     }
     bCtx.putImageData(bData, 0, 0);
 
-    if (!isStone) {
+    if (!isStone && !isIron && !isChest) {
       const plankH = 128;
       ctx.fillStyle = 'rgba(18, 9, 4, 0.72)';
       bCtx.fillStyle = '#181818';
@@ -138,7 +144,15 @@ function createProceduralTierTextures(url: string): { map: THREE.CanvasTexture; 
     map.needsUpdate = true;
     bump.needsUpdate = true;
   };
-  img.src = isStone ? pbrAncientCobbleUrl : pbrTimberBarkUrl;
+  img.src = isIron
+    ? pbrIronPlateUrl
+    : isChest
+      ? pbrChestOrnateUrl
+      : isStone
+        ? pbrAncientCobbleUrl
+        : isOak
+          ? pbrBaseWoodOakUrl
+          : pbrTimberBarkUrl;
 
   return pair;
 }
@@ -188,8 +202,8 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
   const mainMat = getCachedMat(
     `base_main_t${structure.tier}_pbr`,
     tierMeta.color,
-    structure.tier === 3 ? 0.68 : 0.8,
-    structure.tier === 3 ? 0.14 : 0.05,
+    structure.tier === 3 ? 0.62 : 0.74,
+    structure.tier === 3 ? 0.18 : 0.08,
     undefined,
     0,
     tierMeta.textureUrl
@@ -197,10 +211,10 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
   const trimMat = getCachedMat(
     `base_trim_t${structure.tier}`,
     tierMeta.trimColor,
-    structure.tier === 3 ? 0.56 : 0.84,
-    structure.tier === 3 ? 0.24 : 0.06
+    structure.tier === 3 ? 0.52 : 0.78,
+    structure.tier === 3 ? 0.28 : 0.08
   );
-  const ironMat = getCachedMat('base_iron', '#4b5563', 0.35, 0.78);
+  const ironMat = getCachedMat('base_iron_pbr', '#4b5563', 0.32, 0.85, undefined, 0, 'iron_plate');
   const goldMat = getCachedMat('base_gold_accent', '#f59e0b', 0.28, 0.75, '#78350f', 0.22);
   const stoneMat = getCachedMat('base_stone_body', '#64748b', 0.8, 0.08, undefined, 0, '/textures/packs/tex_base_stone_t3.jpg');
   const darkStoneMat = getCachedMat('base_stone_dark', '#334155', 0.85, 0.1);
@@ -212,6 +226,7 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
   const S = BASE_GRID_SIZE;
   let flameMesh: THREE.Object3D | undefined;
   let emberLight: THREE.PointLight | undefined;
+  let doorPivot: THREE.Group | undefined;
 
   if (structure.kind === 'floor') {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(S - 0.5, 5, S - 0.5), mainMat);
@@ -308,15 +323,27 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     lintel.castShadow = true;
     group.add(lintel);
 
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(S - 22, h - 10, 5), mainMat);
-    leaf.position.set(-4, (h - 10) / 2, 5);
-    leaf.rotation.y = 0.38;
+    // Hinged pivot at left jamb so door smoothly swings open/closed on proximity
+    const pivot = new THREE.Group();
+    pivot.position.set(-(S / 2 - 10), (h - 10) / 2, 0);
+    const leafW = S - 20;
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, h - 10, 5.5), mainMat);
+    leaf.position.set(leafW / 2, 0, 0);
     leaf.castShadow = true;
-    group.add(leaf);
-
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(2.5, 8, 8), structure.tier === 3 ? goldMat : ironMat);
-    knob.position.set(4, 18, 2);
-    group.add(knob);
+    leaf.receiveShadow = true;
+    pivot.add(leaf);
+    // Iron reinforcement band + brass handle
+    const band = new THREE.Mesh(new THREE.BoxGeometry(leafW - 2, 3.2, 6.4), ironMat);
+    band.position.set(leafW / 2, 2, 0);
+    pivot.add(band);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(2.1, 8, 8), goldMat);
+    knob.position.set(leafW - 5, -2, 3.8);
+    pivot.add(knob);
+    const knobBack = new THREE.Mesh(new THREE.SphereGeometry(2.1, 8, 8), goldMat);
+    knobBack.position.set(leafW - 5, -2, -3.8);
+    pivot.add(knobBack);
+    group.add(pivot);
+    doorPivot = pivot;
   } else if (structure.kind === 'defense_spike') {
     const plinth = new THREE.Mesh(new THREE.BoxGeometry(S - 8, 8, 16), structure.tier === 3 ? stoneMat : trimMat);
     plinth.position.y = 4;
@@ -566,7 +593,7 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
       }
     } else if (structure.kind === 'royal_chest') {
       // Ornate imperial lacquer chest with gold dragon relief & jade tassels (40 slots)
-      const lacquerMat = dyedMat || getCachedMat('royal_chest_lacquer', '#7f1d1d', 0.42, 0.14);
+      const lacquerMat = dyedMat || getCachedMat('royal_chest_ornate_pbr', '#7f1d1d', 0.42, 0.25, undefined, 0, 'chest_ornate');
       const plinth = new THREE.Mesh(new THREE.BoxGeometry(38, 4.2, 26), lacquerMat);
       plinth.position.y = 2.1;
       group.add(plinth);
@@ -804,5 +831,6 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     tier: structure.tier,
     flameMesh,
     emberLight,
+    doorPivot,
   };
 }

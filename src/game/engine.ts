@@ -20,7 +20,13 @@ import {
   BaseStructureKind,
 } from './types';
 import { checkWorldZoneReset, computeEnergyRegen, MAX_ENERGY, RegionalZone, WORLD_ZONE_RESET_MS } from './regionalMap';
-import { BASE_STRUCTURE_DEFS, BASE_WORLD_WIDTH, normalizeBaseStructuresToPlot } from './survivalBase';
+import {
+  BASE_STRUCTURE_DEFS,
+  BASE_WORLD_WIDTH,
+  isDoorOpenForPosition,
+  normalizeBaseStructuresToPlot,
+  resolveBaseStructureCollisions,
+} from './survivalBase';
 import { generateRegionalWorld, RegionalEnemySpawn } from './regionalWorld';
 import {
   OPEN_CHEST_DURATION_SEC,
@@ -28,6 +34,44 @@ import {
   rollWorldChestLoot,
   inferChestTier,
 } from './lootSystem';
+import {
+  COOKING_RECIPES,
+  CookingRecipe,
+  FoodDishId,
+  canCookRecipe,
+  computeBedRest,
+  consumeFoodDish as consumeFoodDishPure,
+  tickSurvivalNeeds,
+} from './survivalNeeds';
+import {
+  BossTelegraph,
+  ComboState,
+  ElementalStatus,
+  advanceComboStep,
+  decideCompanionAction,
+  isPointInsideTelegraph,
+  resolveElementalReaction,
+  stepBossTelegraphs,
+} from './combatSystem';
+import {
+  WeatherState,
+  createWeatherState,
+  stepWeather,
+} from './weatherSystem';
+import {
+  claimBestiaryTierReward,
+  matchBestiaryEntryId,
+} from './bestiarySystem';
+import {
+  RuneId,
+  getActiveRuneBonuses,
+  upgradeRuneInStats,
+} from './runeSystem';
+import {
+  claimAchievementReward,
+  claimBountyReward,
+  ensureGuildDailyReset,
+} from './guildSystem';
 import { Player, Enemy, Tree, Chest, OreVein } from './entities';
 import { WorldManager, WORLD_SIZE, TILE_SIZE, DungeonRoom } from './world';
 import { ParticlePool } from './particles';
@@ -138,6 +182,9 @@ export interface GameEngineCallbacks {
   onOpenRepair?: () => void;
   onChestOpenProgress?: (state: { chestId: number; progress: number; remainingSec: number } | null) => void;
   onOpenLootChest?: (payload: { chestKey: string; title: string; slots: (InventorySlot | null)[]; gold: number }) => void;
+  onOpenCooking?: (mode: 'campfire' | 'bed') => void;
+  onComboUpdate?: (label: string | null) => void;
+  onWeatherChange?: (info: { kind: string; icon: string; label: string; color: string }) => void;
 }
 
 export class GameEngine {
@@ -161,6 +208,7 @@ export class GameEngine {
   private isPortalTransitioning: boolean = false;
   private portalWarnCooldown: number = 0;
   private discoveredLandmarkIds = new Set<string>();
+  private openBaseDoorIds = new Set<string>();
 
   // Active Boss Info
   public activeBoss: Enemy | null = null;
@@ -206,6 +254,16 @@ export class GameEngine {
   private openingChest: Chest | null = null;
   private openingChestTimer: number = 0;
   private worldChestLootMap = new Map<string, (InventorySlot | null)[]>();
+  private comboState: ComboState = { step: 0, lastHitAtMs: 0 };
+  private comboClearTimer: number = 0;
+  public bossTelegraphs: BossTelegraph[] = [];
+  private nextTelegraphId: number = 1;
+  private bossTelegraphTimer: number = 3.2;
+  private petAttackCooldown: number = 0;
+  private survivalSpeedMult: number = 1.0;
+  private survivalAttackMult: number = 1.0;
+  public weatherState: WeatherState = createWeatherState('clear', 55);
+  private lastWeatherKind: string = 'clear';
   public isModalOpen: boolean = false;
   public isBuildMode: boolean = false;
   public onBuildHover?: (worldPx: { x: number; y: number }) => void;
@@ -231,10 +289,17 @@ export class GameEngine {
 
     this.world = new WorldManager(this.openedChestIds);
     // Spawn slightly south of the central campfire facing the forge vista
-    this.player = new Player(12.5 * TILE_SIZE, 13.7 * TILE_SIZE, save.stats);
+    const normalizedStats = ensureGuildDailyReset(save.stats);
+    this.player = new Player(12.5 * TILE_SIZE, 13.7 * TILE_SIZE, normalizedStats);
     this.player.facingAngle = -Math.PI / 2;
     this.particles = new ParticlePool(650);
     this.scene3d = new Scene3D(container);
+    this.callbacks.onWeatherChange?.({
+      kind: this.weatherState.kind,
+      icon: this.weatherState.icon,
+      label: this.weatherState.label,
+      color: this.weatherState.color,
+    });
 
     this.setupInputs();
     this.resize();
@@ -569,30 +634,36 @@ export class GameEngine {
           s.kind !== 'large_chest' &&
           s.kind !== 'royal_chest' &&
           s.kind !== 'storage_shelf' &&
-          s.kind !== 'workbench'
+          s.kind !== 'workbench' &&
+          s.kind !== 'campfire' &&
+          s.kind !== 'bed'
         ) {
           continue;
         }
         const d = getDistance(this.player.x, this.player.y, s.x, s.y);
         if (d <= 78 && (!bestStation || d < bestStation.dist)) {
           const item: NearbyInteractable =
-            s.kind === 'furnace'
-              ? { kind: 'furnace', id: s.id, label: 'Abrir Horno de Fundición', icon: '🔥', color: '#fb923c' }
-              : s.kind === 'carpentry_bench'
-                ? { kind: 'carpentry_bench', id: s.id, label: 'Abrir Mesa de Carpintería', icon: '🪚', color: '#d97706' }
-                : s.kind === 'recycler'
-                  ? { kind: 'recycler', id: s.id, label: 'Abrir Reciclador', icon: '⚙️', color: '#94a3b8' }
-                  : s.kind === 'repair_bench'
-                    ? { kind: 'repair_bench', id: s.id, label: 'Abrir Mesa de Compostura', icon: '🛠️', color: '#38bdf8' }
-                    : s.kind === 'storage_chest'
-                      ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Pequeño (20)', icon: '📦', color: '#fbbf24' }
-                      : s.kind === 'large_chest'
-                        ? { kind: 'large_chest', id: s.id, label: 'Abrir Cofre Grande (30)', icon: '🧰', color: '#cbd5e1' }
-                        : s.kind === 'royal_chest'
-                          ? { kind: 'royal_chest', id: s.id, label: 'Abrir Cofre Real (40)', icon: '👑', color: '#f59e0b' }
-                          : s.kind === 'storage_shelf'
-                            ? { kind: 'storage_shelf', id: s.id, label: 'Abrir Estante Alto (50)', icon: '🗄️', color: '#fbbf24' }
-                            : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
+            s.kind === 'campfire'
+              ? { kind: 'campfire', id: s.id, label: 'Cocinar en Hoguera', icon: '🍲', color: '#f97316' }
+              : s.kind === 'bed'
+                ? { kind: 'bed', id: s.id, label: 'Descansar en Cama', icon: '🛏️', color: '#a78bfa' }
+                : s.kind === 'furnace'
+                  ? { kind: 'furnace', id: s.id, label: 'Abrir Horno de Fundición', icon: '🔥', color: '#fb923c' }
+                  : s.kind === 'carpentry_bench'
+                    ? { kind: 'carpentry_bench', id: s.id, label: 'Abrir Mesa de Carpintería', icon: '🪚', color: '#d97706' }
+                    : s.kind === 'recycler'
+                      ? { kind: 'recycler', id: s.id, label: 'Abrir Reciclador', icon: '⚙️', color: '#94a3b8' }
+                      : s.kind === 'repair_bench'
+                        ? { kind: 'repair_bench', id: s.id, label: 'Abrir Mesa de Compostura', icon: '🛠️', color: '#38bdf8' }
+                        : s.kind === 'storage_chest'
+                          ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Pequeño (20)', icon: '📦', color: '#fbbf24' }
+                          : s.kind === 'large_chest'
+                            ? { kind: 'large_chest', id: s.id, label: 'Abrir Cofre Grande (30)', icon: '🧰', color: '#cbd5e1' }
+                            : s.kind === 'royal_chest'
+                              ? { kind: 'royal_chest', id: s.id, label: 'Abrir Cofre Real (40)', icon: '👑', color: '#f59e0b' }
+                              : s.kind === 'storage_shelf'
+                                ? { kind: 'storage_shelf', id: s.id, label: 'Abrir Estante Alto (50)', icon: '🗄️', color: '#fbbf24' }
+                                : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
           bestStation = { item, dist: d };
         }
       }
@@ -849,6 +920,12 @@ export class GameEngine {
       sound.playUiClick();
       if (this.callbacks.onOpenRepair) this.callbacks.onOpenRepair();
       else this.callbacks.onOpenCrafting();
+    } else if (item.kind === 'campfire') {
+      sound.playUiClick();
+      this.callbacks.onOpenCooking?.('campfire');
+    } else if (item.kind === 'bed') {
+      sound.playUiClick();
+      this.callbacks.onOpenCooking?.('bed');
     } else if (item.kind === 'base_gate') {
       this.enterDungeonFromMap('overworld', 1);
     } else if (item.kind === 'regional_exit') {
@@ -1377,7 +1454,12 @@ export class GameEngine {
       this.particles.emitWaterSplash(pond.x, pond.y, 12);
       sound.playPickup();
       const rod = FISHING_ROD_TIERS[Math.min(this.player.stats.fishingRodTierIndex || 0, FISHING_ROD_TIERS.length - 1)];
-      const fishReward = (1 + Math.floor(Math.random() * 2)) + (rod?.fishBonus || 0);
+      let fishReward = (1 + Math.floor(Math.random() * 2)) + (rod?.fishBonus || 0);
+      const weatherBonus = this.weatherState.fishingLuckMult > 1.05 && Math.random() < (this.weatherState.fishingLuckMult - 1);
+      if (weatherBonus) {
+        fishReward += 1;
+        this.addFloatingText(`${this.weatherState.icon} ¡Suerte climática! +1 pez`, this.player.x, this.player.y - 48, '#7dd3fc');
+      }
       this.player.stats.fishCaught += fishReward;
       this.emitQuestEvent('fish_caught', fishReward);
       this.spawnPickup(this.player.x, this.player.y - 20, 'fish_drop', fishReward);
@@ -1407,6 +1489,7 @@ export class GameEngine {
 
         if (res.mined) {
           this.player.stats.rocksMined++;
+          this.incrementGuildProgress('daily_gather', 1);
           this.emitQuestEvent('ore_mined', 1);
           this.emitPrologueEvent({ type: 'gather', amount: 1 });
           const drops = getOreDrops(vein.data.type, this.player.stats.playerClass);
@@ -1498,6 +1581,7 @@ export class GameEngine {
         if (res.felled) {
           this.player.stats.treesFelled++;
           this.player.stats.treesFelledSinceLastBoss++;
+          this.incrementGuildProgress('daily_gather', 1);
           this.emitQuestEvent('tree_felled', 1);
           this.emitPrologueEvent({ type: 'gather', amount: 1 });
 
@@ -1514,11 +1598,21 @@ export class GameEngine {
           if (Math.random() < 0.2) {
             this.spawnPickup(tree.x - 12, tree.y, 'health_potion', 40);
           }
+          if (Math.random() < 0.45) {
+            this.player.stats.wildBerries = (this.player.stats.wildBerries || 0) + 1;
+            this.addFloatingText('+1 Baya Silvestre 🫐', tree.x, tree.y - 44, '#c084fc');
+          }
         }
       }
     }
 
-    // 2. Check hitting enemies
+    // 2. Check hitting enemies (with 3-hit tactical combo & elemental reactions)
+    let hitEnemy = false;
+    const nowComboMs = Date.now();
+    const combo = isWhirlwind ? null : advanceComboStep(this.comboState, nowComboMs);
+    const swordElement = this.getActiveWeaponElement();
+    const runeBonus = getActiveRuneBonuses(this.player.stats);
+
     for (let i = 0; i < this.enemies.length; i++) {
       const enemy = this.enemies[i];
       if (enemy.isDead) continue;
@@ -1533,51 +1627,78 @@ export class GameEngine {
           if (diff > 1.3 && Math.abs(diff - Math.PI * 2) > 1.3) continue;
         }
 
+        hitEnemy = true;
+        const isBossTarget = Boolean(enemy.config.isBoss || enemy.config.isMiniBoss);
         const hit = calculatePlayerDamage(
           this.player.stats.equippedSwordId,
           this.player.stats,
           isWhirlwind,
-          Boolean(enemy.config.isBoss || enemy.config.isMiniBoss)
+          isBossTarget
         );
-        const pDmg = hit.damage;
-        const isCrit = hit.isCrit;
+        const comboMult = combo ? combo.damageMult : 1.0;
+        const runeDmgMult = runeBonus.atqMult * (isBossTarget ? runeBonus.bossDmgMult : 1.0);
+        const pDmg = Math.max(1, Math.round(hit.damage * comboMult * this.survivalAttackMult * runeDmgMult));
+        const isCrit = hit.isCrit || Boolean(combo?.isFinisher);
 
-        this.hitstopTimer = 0.05;
+        this.hitstopTimer = combo ? combo.hitstopSec : 0.05;
         this.addCameraTrauma(isCrit ? 0.35 : 0.2);
 
+        const kbMult = combo ? combo.knockbackMult : 1.0;
         const kbAngle = Math.atan2(enemy.y - this.player.y, enemy.x - this.player.x);
-        enemy.vx = Math.cos(kbAngle) * (isWhirlwind ? 290 : 200);
-        enemy.vy = Math.sin(kbAngle) * (isWhirlwind ? 290 : 200);
+        enemy.vx = Math.cos(kbAngle) * (isWhirlwind ? 290 : 200) * kbMult;
+        enemy.vy = Math.sin(kbAngle) * (isWhirlwind ? 290 : 200) * kbMult;
 
         const died = enemy.takeDamage(pDmg, this.particles);
         drainWeaponDurabilityInStats(this.player.stats, this.player.stats.equippedSwordId, isWhirlwind ? 1.5 : 1);
         this.addFloatingText(
-          isCrit ? `¡CRÍTICO! -${pDmg}` : `-${pDmg}`,
+          combo?.isFinisher
+            ? `¡REMATE ×3! -${pDmg}`
+            : isCrit
+              ? `¡CRÍTICO! -${pDmg}`
+              : `-${pDmg}`,
           enemy.x,
           enemy.y - 20,
-          isCrit ? '#fbbf24' : '#ffffff',
+          combo?.isFinisher ? '#f97316' : isCrit ? '#fbbf24' : '#ffffff',
           isCrit
         );
 
-        // Legendary weapon lifesteal & elemental passives
+        // Legendary weapon lifesteal & elemental passives + reactions
         if (hit.lifeStealHeal > 0) {
           this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + hit.lifeStealHeal);
           this.addFloatingText(`+${hit.lifeStealHeal} HP`, this.player.x, this.player.y - 18, '#4ade80');
         }
+        if (runeBonus.lifestealPct > 0) {
+          const runeHeal = Math.max(1, Math.round(pDmg * runeBonus.lifestealPct));
+          this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + runeHeal);
+        }
         if (hit.passiveEffect === 'magma_burst') {
           this.particles.emitFire(enemy.x, enemy.y, 10);
+          this.applyElementToEnemy(enemy, 'burn', pDmg);
         } else if (hit.passiveEffect === 'frost_slow') {
           this.particles.emitFrost(enemy.x, enemy.y, 8);
+          this.applyElementToEnemy(enemy, 'freeze', pDmg);
         } else if (hit.passiveEffect === 'prism_echo') {
           const echoDmg = Math.max(4, Math.round(pDmg * 0.25));
           enemy.takeDamage(echoDmg, this.particles);
           this.addFloatingText(`✦ -${echoDmg}`, enemy.x + 12, enemy.y - 32, '#f472b6');
+          this.applyElementToEnemy(enemy, 'shock', pDmg);
+        } else if (swordElement) {
+          this.applyElementToEnemy(enemy, swordElement, pDmg);
+        }
+        if (runeBonus.element && runeBonus.element !== swordElement) {
+          this.applyElementToEnemy(enemy, runeBonus.element, pDmg);
         }
 
         if (died) {
           this.handleEnemyKilled(enemy);
         }
       }
+    }
+
+    if (hitEnemy && combo) {
+      this.comboState = combo.nextState;
+      this.comboClearTimer = 1.2;
+      this.callbacks.onComboUpdate?.(combo.label);
     }
 
     // 3. Check smashing breakable raider compound walls/doors in regional_zone
@@ -1693,6 +1814,14 @@ export class GameEngine {
 
   private handleEnemyKilled(enemy: Enemy) {
     this.player.stats.enemiesDefeated++;
+    this.incrementGuildProgress('daily_kills', 1);
+    const bestiaryId = matchBestiaryEntryId(enemy.config.type);
+    if (bestiaryId) {
+      this.player.stats.bestiaryKills = {
+        ...(this.player.stats.bestiaryKills || {}),
+        [bestiaryId]: (this.player.stats.bestiaryKills?.[bestiaryId] || 0) + 1,
+      };
+    }
     this.emitQuestEvent('enemy_killed', 1);
     this.emitPrologueEvent({ type: 'combat', amount: 1 });
 
@@ -1817,6 +1946,24 @@ export class GameEngine {
       this.grantResources(bundle, false);
     }
 
+    // Survival ingredients (rawMeat & wildBerries)
+    const eType = enemy.config.type;
+    if (
+      eType === 'wolf' ||
+      eType === 'spider' ||
+      eType === 'bear' ||
+      eType === 'boar' ||
+      eType === 'deer' ||
+      eType === 'rabbit' ||
+      isBoss ||
+      Math.random() < 0.28
+    ) {
+      this.player.stats.rawMeat = (this.player.stats.rawMeat || 0) + (isBoss ? 2 : 1);
+    }
+    if ((eType === 'goblin' || eType === 'slime' || eType === 'treant') && Math.random() < 0.25) {
+      this.player.stats.wildBerries = (this.player.stats.wildBerries || 0) + 1;
+    }
+
     // Grant rolled potion/item slots directly into backpack when space permits
     for (const extra of rolled.extraItems) {
       this.addItemToInventory(extra);
@@ -1847,6 +1994,162 @@ export class GameEngine {
       this.spawnPickup(enemy.x, enemy.y + 10, 'mana_potion', 30);
     } else if (rand < 0.30) {
       this.spawnPickup(enemy.x + 8, enemy.y - 8, 'bark_shield', 25);
+    }
+  }
+
+  public cookRecipe(recipe: CookingRecipe): { ok: boolean; msg: string } {
+    if (!canCookRecipe(this.player.stats, recipe)) {
+      return { ok: false, msg: 'Faltan ingredientes para cocinar este plato.' };
+    }
+    if (recipe.cost.fish) this.player.stats.fish = Math.max(0, (this.player.stats.fish || 0) - recipe.cost.fish);
+    if (recipe.cost.rawMeat) this.player.stats.rawMeat = Math.max(0, (this.player.stats.rawMeat || 0) - recipe.cost.rawMeat);
+    if (recipe.cost.wildBerries) this.player.stats.wildBerries = Math.max(0, (this.player.stats.wildBerries || 0) - recipe.cost.wildBerries);
+    if (recipe.cost.wood) this.player.stats.wood = Math.max(0, (this.player.stats.wood || 0) - recipe.cost.wood);
+    if (recipe.cost.coal) this.player.stats.coal = Math.max(0, (this.player.stats.coal || 0) - recipe.cost.coal);
+
+    const fieldMap: Record<FoodDishId, 'roastedFish' | 'roastedMeat' | 'imperialStew' | 'waterCanteen' | 'berryTea'> = {
+      roasted_fish: 'roastedFish',
+      roasted_meat: 'roastedMeat',
+      imperial_stew: 'imperialStew',
+      water_canteen: 'waterCanteen',
+      berry_tea: 'berryTea',
+    };
+    const key = fieldMap[recipe.id];
+    this.player.stats[key] = (this.player.stats[key] || 0) + 1;
+    this.player.stats.dishesCooked = (this.player.stats.dishesCooked || 0) + 1;
+    this.incrementGuildProgress('daily_cook', 1);
+    sound.playPickup();
+    this.particles.emitFire(this.player.x, this.player.y, 10);
+    this.addFloatingText(`${recipe.icon} ¡+1 ${recipe.name}!`, this.player.x, this.player.y - 38, '#fbbf24', true);
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+    return { ok: true, msg: `Cocinaste ${recipe.name}` };
+  }
+
+  public consumeFoodDish(dishId: FoodDishId): { ok: boolean; msg: string } {
+    const res = consumeFoodDishPure(this.player.stats, dishId);
+    if (!res.consumed) {
+      return { ok: false, msg: 'No tienes unidades preparadas.' };
+    }
+    this.player.stats = res.stats;
+    sound.playPickup();
+    this.particles.emitHeal(this.player.x, this.player.y);
+    this.addFloatingText(`🍲 ${res.label}`, this.player.x, this.player.y - 36, '#4ade80');
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+    return { ok: true, msg: `Consumiste ${res.label}` };
+  }
+
+  public restInBed(): void {
+    const res = computeBedRest(this.player.stats, this.world.dayTime);
+    this.player.stats = res.stats;
+    this.world.dayTime = res.nextDayTime;
+    sound.playPickup();
+    this.particles.emitHeal(this.player.x, this.player.y);
+    this.addFloatingText('🌅 Descansaste hasta el amanecer (+HP/MP)', this.player.x, this.player.y - 42, '#fde68a', true);
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public setActivePet(pet: 'wolf' | 'fairy' | null): void {
+    this.player.stats.activePet = pet;
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  private incrementGuildProgress(id: 'daily_kills' | 'daily_gather' | 'daily_cook', amount: number): void {
+    this.player.stats = ensureGuildDailyReset(this.player.stats);
+    this.player.stats.guildProgress = {
+      ...(this.player.stats.guildProgress || {}),
+      [id]: (this.player.stats.guildProgress?.[id] || 0) + amount,
+    };
+  }
+
+  public claimBestiaryReward(entryId: string): void {
+    const res = claimBestiaryTierReward(this.player.stats, entryId);
+    if (!res.claimed) return;
+    this.player.stats = res.stats;
+    sound.playPickup();
+    this.addFloatingText(`📖 +${res.gold}🪙 +${res.diamonds}💎`, this.player.x, this.player.y - 44, '#fde047', true);
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public upgradeRune(runeId: RuneId): void {
+    const res = upgradeRuneInStats(this.player.stats, runeId);
+    if (!res.ok) return;
+    this.player.stats = res.stats;
+    sound.playPickup();
+    this.particles.emitLevelUp(this.player.x, this.player.y);
+    this.addFloatingText(`🔮 ¡Runa Rango ${res.newRank}!`, this.player.x, this.player.y - 44, '#c084fc', true);
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public equipRune(runeId: RuneId | null): void {
+    this.player.stats = { ...this.player.stats, equippedRuneId: runeId };
+    sound.playUiClick();
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public claimGuildBounty(bountyId: 'daily_kills' | 'daily_gather' | 'daily_cook'): void {
+    const res = claimBountyReward(this.player.stats, bountyId);
+    if (!res.claimed) return;
+    this.player.stats = res.stats;
+    if (res.xp > 0) this.addXp(res.xp);
+    sound.playPickup();
+    this.addFloatingText('🏛️ ¡Contrato reclamado!', this.player.x, this.player.y - 44, '#4ade80', true);
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  public claimGuildAchievement(achId: string): void {
+    const res = claimAchievementReward(this.player.stats, achId);
+    if (!res.claimed) return;
+    this.player.stats = res.stats;
+    sound.playPickup();
+    this.addFloatingText('🏆 ¡Logro imperial reclamado!', this.player.x, this.player.y - 44, '#fbbf24', true);
+    this.callbacks.onStatsUpdate({ ...this.player.stats }, this.world.currentDungeonId, this.world.dayTime);
+    this.saveCurrentGame();
+  }
+
+  private applyIncomingDamage(rawDmg: number): number {
+    const defMult = getActiveRuneBonuses(this.player.stats).defMult;
+    const reduced = Math.max(1, Math.round(rawDmg / Math.max(1, defMult)));
+    this.player.takeDamage(reduced);
+    return reduced;
+  }
+
+  private getActiveWeaponElement(): ElementalStatus | null {
+    const id = (this.player.stats.equippedSwordId || '').toLowerCase();
+    if (id.includes('fire') || id.includes('lava') || id.includes('magma') || id.includes('ember') || id.includes('flame')) return 'burn';
+    if (id.includes('ice') || id.includes('frost') || id.includes('glacial')) return 'freeze';
+    if (id.includes('infernal') || id.includes('poison') || id.includes('venom') || id.includes('toxic')) return 'poison';
+    if (id.includes('imagination') || id.includes('prism') || id.includes('void') || id.includes('storm') || id.includes('cosmic')) return 'shock';
+    return null;
+  }
+
+  private applyElementToEnemy(enemy: Enemy, element: ElementalStatus, baseDamage: number): void {
+    if (enemy.isDead) return;
+    const res = resolveElementalReaction(enemy.elementalStatuses || {}, element, 4.0);
+    enemy.elementalStatuses = res.nextStatuses;
+    if (!res.reaction) return;
+
+    const r = res.reaction;
+    const burstDmg = Math.max(8, Math.round(baseDamage * r.damageMult));
+    this.scene3d.triggerSkillVfx('magic', enemy.x, enemy.y, r.color, r.aoeRadius);
+    this.addCameraTrauma(0.28);
+    this.addFloatingText(`${r.icon} ${r.label} -${burstDmg}`, enemy.x, enemy.y - 42, r.color, true);
+    enemy.stunTimer = Math.max(enemy.stunTimer || 0, r.stunSec);
+
+    for (const other of this.enemies) {
+      if (other.isDead) continue;
+      if (getDistance(enemy.x, enemy.y, other.x, other.y) <= r.aoeRadius + other.config.size) {
+        const died = other.takeDamage(other === enemy ? burstDmg : Math.round(burstDmg * 0.65), this.particles);
+        other.stunTimer = Math.max(other.stunTimer || 0, r.stunSec * 0.7);
+        if (died) this.handleEnemyKilled(other);
+      }
     }
   }
 
@@ -2398,7 +2701,70 @@ export class GameEngine {
     if (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown')) moveY += 1;
 
     const isSlippery = this.world.currentDungeonRoom?.isSlippery ?? false;
+    const prevPx = this.player.x;
+    const prevPy = this.player.y;
     this.player.update(dt, moveX, moveY, isSlippery);
+    // Apply survival temperature/hunger/well-fed speed modifier gently
+    if (Math.abs(this.survivalSpeedMult - 1.0) > 0.01 && (this.player.stats.dashTimer ?? 0) <= 0) {
+      this.player.x = prevPx + (this.player.x - prevPx) * this.survivalSpeedMult;
+      this.player.y = prevPy + (this.player.y - prevPy) * this.survivalSpeedMult;
+    }
+    if (this.comboClearTimer > 0) {
+      this.comboClearTimer -= dt;
+      if (this.comboClearTimer <= 0) {
+        this.comboState = { step: 0, lastHitAtMs: 0 };
+        this.callbacks.onComboUpdate?.(null);
+      }
+    }
+    if (this.weatherState.lightningFlash > 0) {
+      this.weatherState = {
+        ...this.weatherState,
+        lightningFlash: Math.max(0, this.weatherState.lightningFlash - dt * 2.8),
+      };
+    }
+
+    // Active AI Companion Pet combat & healing support
+    if (!this.player.stats.activePet && this.player.stats.equippedCompanionId) {
+      this.player.stats.activePet = 'wolf';
+    }
+    if (this.player.stats.activePet) {
+      this.petAttackCooldown = Math.max(0, this.petAttackCooldown - dt);
+      const petType = this.player.stats.activePet;
+      const decision = decideCompanionAction({
+        petX: this.player.petX,
+        petY: this.player.petY,
+        playerX: this.player.x,
+        playerY: this.player.y,
+        enemies: this.enemies.map((e) => ({ x: e.x, y: e.y, hp: e.isDead ? 0 : e.hp })),
+        attackRange: petType === 'fairy' ? 140 : 48,
+        aggroRange: 250,
+        cooldownReady: this.petAttackCooldown <= 0,
+      });
+      const moveLerp = Math.min(1, dt * (decision.targetEnemyIndex >= 0 ? 5.2 : 3.4));
+      this.player.petX += (decision.moveX - this.player.petX) * moveLerp;
+      this.player.petY += (decision.moveY - this.player.petY) * moveLerp;
+
+      if (decision.shouldAttack && decision.targetEnemyIndex >= 0) {
+        const target = this.enemies[decision.targetEnemyIndex];
+        if (target && !target.isDead) {
+          this.petAttackCooldown = petType === 'fairy' ? 2.6 : 1.75;
+          if (petType === 'fairy') {
+            const healAmt = Math.max(6, Math.round(this.player.stats.maxHp * 0.04));
+            if (this.player.stats.hp < this.player.stats.maxHp) {
+              this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + healAmt);
+              this.particles.emitHeal(this.player.x, this.player.y);
+              this.addFloatingText(`🧚 +${healAmt}`, this.player.x, this.player.y - 34, '#c084fc');
+            }
+          } else {
+            const petDmg = Math.max(8, Math.round(10 + this.player.stats.level * 1.8));
+            const died = target.takeDamage(petDmg, this.particles);
+            this.particles.emitHitSparks(target.x, target.y, 6, '#fbbf24');
+            this.addFloatingText(`🐺 -${petDmg}`, target.x, target.y - 28, '#fbbf24');
+            if (died) this.handleEnemyKilled(target);
+          }
+        }
+      }
+    }
 
     // Flush buffered attack immediately on ready frame for zero-latency combat!
     if (this.player.attackBufferTimer > 0 && this.player.attackCooldownTimer <= 0) {
@@ -2502,18 +2868,36 @@ export class GameEngine {
           this.player.y = tree.y + (dy / d) * 24;
         }
       }
-      for (const s of this.player.stats.baseStructures || []) {
-        if (!BASE_STRUCTURE_DEFS[s.kind].blocksMovement) continue;
-        const dx = this.player.x - s.x;
-        const dy = this.player.y - s.y;
-        const minD = s.kind === 'wall' || s.kind === 'window' ? 24 : 28;
-        if (Math.abs(dx) < minD && Math.abs(dy) < minD) {
-          const ox = minD - Math.abs(dx);
-          const oy = minD - Math.abs(dy);
-          if (ox < oy) this.player.x += dx >= 0 ? ox : -ox;
-          else this.player.y += dy >= 0 ? oy : -oy;
+      const structs = this.player.stats.baseStructures || [];
+      let activeDoorIds: Set<string> | null = null;
+      for (const s of structs) {
+        if (s.kind !== 'door') continue;
+        if (!activeDoorIds) activeDoorIds = new Set<string>();
+        activeDoorIds.add(s.id);
+        const wasOpen = this.openBaseDoorIds.has(s.id);
+        const shouldOpen = isDoorOpenForPosition(s, this.player.x, this.player.y, wasOpen);
+        if (shouldOpen !== wasOpen) {
+          if (shouldOpen) this.openBaseDoorIds.add(s.id);
+          else this.openBaseDoorIds.delete(s.id);
+          sound.playUiClick();
         }
       }
+      if (activeDoorIds) {
+        for (const id of this.openBaseDoorIds) {
+          if (!activeDoorIds.has(id)) this.openBaseDoorIds.delete(id);
+        }
+      } else if (this.openBaseDoorIds.size > 0) {
+        this.openBaseDoorIds.clear();
+      }
+      const resolved = resolveBaseStructureCollisions(
+        this.player.x,
+        this.player.y,
+        Math.max(12, this.player.radius),
+        structs,
+        this.openBaseDoorIds
+      );
+      this.player.x = resolved.x;
+      this.player.y = resolved.y;
     } else if (this.world.currentDungeonId === 'regional_zone') {
       for (const tree of this.world.trees) {
         if (tree.isFelled) continue;
@@ -2571,6 +2955,43 @@ export class GameEngine {
         this.callbacks.onQuestCompleteToast?.('⏳ ¡Las zonas peligrosas, cofres y jefes han sido reiniciados!');
         this.addFloatingText('⏳ ¡Zonas peligrosas reiniciadas!', this.player.x, this.player.y - 52, '#38bdf8', true);
         this.saveCurrentGame();
+      }
+
+      const nearFire = (this.player.stats.baseStructures || []).some(
+        (s) => (s.kind === 'campfire' || s.kind === 'torch' || s.kind === 'furnace') && getDistance(this.player.x, this.player.y, s.x, s.y) < 130
+      );
+      this.weatherState = stepWeather(this.weatherState, this.world.currentDungeonId, 1.5);
+      if (this.weatherState.kind !== this.lastWeatherKind) {
+        this.lastWeatherKind = this.weatherState.kind;
+        this.callbacks.onWeatherChange?.({
+          kind: this.weatherState.kind,
+          icon: this.weatherState.icon,
+          label: this.weatherState.label,
+          color: this.weatherState.color,
+        });
+      }
+
+      const survRes = tickSurvivalNeeds({
+        hunger: this.player.stats.hunger ?? 100,
+        thirst: this.player.stats.thirst ?? 100,
+        temperature: clamp((this.player.stats.temperature ?? 22) + this.weatherState.tempDelta * 0.08, -12, 52),
+        wellFedTimer: this.player.stats.wellFedTimer ?? 0,
+        dungeonId: this.world.currentDungeonId,
+        dayTime: this.world.dayTime,
+        nearFire,
+        dtSec: 1.5,
+        isAnarchic: this.player.stats.difficulty === 'extreme',
+      });
+      this.player.stats.hunger = survRes.hunger;
+      this.player.stats.thirst = survRes.thirst;
+      this.player.stats.temperature = survRes.temperature;
+      this.player.stats.wellFedTimer = survRes.wellFedTimer;
+      this.survivalSpeedMult = survRes.speedMult;
+      this.survivalAttackMult = survRes.attackMult;
+      if (survRes.hpDelta > 0) {
+        this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + survRes.hpDelta);
+      } else if (survRes.hpDelta < 0 && this.player.stats.hp > 1) {
+        this.player.stats.hp = Math.max(1, this.player.stats.hp + survRes.hpDelta);
       }
 
       if ((this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'survival_base') && this.player.stats.hp < this.player.stats.maxHp) {
@@ -2943,11 +3364,12 @@ export class GameEngine {
         const distToPlayer = getDistance(this.player.x, this.player.y, enemy.x, enemy.y);
         if (distToPlayer < this.player.radius + enemy.config.size && !inCamp) {
           if (this.player.hurtTimer <= 0) {
-            this.player.takeDamage(enemy.config.damage);
+            const nightBoost = this.world.isNight && (this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'regional_zone') ? 1.2 : 1.0;
+            const enemyDmg = this.applyIncomingDamage(Math.max(1, Math.round(enemy.config.damage * nightBoost)));
             if (this.player.stats.equippedArmorId) {
               drainArmorDurabilityInStats(this.player.stats, this.player.stats.equippedArmorId, 1.5);
             }
-            this.addFloatingText(`-${enemy.config.damage}`, this.player.x, this.player.y - 20, '#ef4444');
+            this.addFloatingText(`-${enemyDmg}`, this.player.x, this.player.y - 20, '#ef4444');
             this.addCameraTrauma(0.25);
             const kbAngle = Math.atan2(this.player.y - enemy.y, this.player.x - enemy.x);
             this.player.vx = Math.cos(kbAngle) * 200;
@@ -2987,6 +3409,49 @@ export class GameEngine {
 
       if (enemy.isDead && enemy.deathTimer > 0.45) {
         this.enemies.splice(i, 1);
+      }
+    }
+
+    // 3D Boss Ground Telegraphs (expanding circles/rings dodgeable via Dash [Q])
+    if (this.activeBoss && !this.activeBoss.isDead) {
+      const distBoss = getDistance(this.player.x, this.player.y, this.activeBoss.x, this.activeBoss.y);
+      this.bossTelegraphTimer -= dt;
+      if (this.bossTelegraphTimer <= 0 && distBoss < 460 && this.bossTelegraphs.length < 4) {
+        const isRing = Math.random() < 0.45;
+        this.bossTelegraphTimer = this.activeBoss.phase >= 2 ? 2.8 : 4.1;
+        const tgDamage = Math.max(18, Math.round(this.activeBoss.config.damage * 1.45));
+        this.bossTelegraphs.push({
+          id: this.nextTelegraphId++,
+          kind: isRing ? 'ring' : 'circle',
+          x: isRing ? this.activeBoss.x : this.player.x,
+          y: isRing ? this.activeBoss.y : this.player.y,
+          radius: isRing ? 145 : 78,
+          innerRadius: isRing ? 58 : undefined,
+          elapsed: 0,
+          duration: 1.45,
+          damage: tgDamage,
+          color: isRing ? '#f97316' : '#ef4444',
+          label: isRing ? '¡Onda del Jefe!' : '¡Impacto!',
+        });
+      }
+    } else if (this.bossTelegraphs.length > 0 && this.enemies.every((e) => e.isDead || (!e.config.isBoss && !e.config.isMiniBoss))) {
+      this.bossTelegraphs = [];
+    }
+
+    if (this.bossTelegraphs.length > 0) {
+      const stepped = stepBossTelegraphs(this.bossTelegraphs, dt);
+      this.bossTelegraphs = stepped.remaining;
+      for (const tg of stepped.triggered) {
+        this.scene3d.triggerSkillVfx('magic', tg.x, tg.y, tg.color, tg.radius);
+        this.addCameraTrauma(0.32);
+        const inside = isPointInsideTelegraph(this.player.x, this.player.y, tg);
+        const dodging = (this.player.stats.dashTimer ?? 0) > 0;
+        if (inside && !dodging) {
+          const dealt = this.applyIncomingDamage(tg.damage);
+          this.addFloatingText(`${tg.label} -${dealt}`, this.player.x, this.player.y - 28, '#ef4444', true);
+        } else if (inside && dodging) {
+          this.addFloatingText('¡ESQUIVADO!', this.player.x, this.player.y - 32, '#38bdf8', true);
+        }
       }
     }
 
@@ -3047,10 +3512,13 @@ export class GameEngine {
             this.scene3d.triggerSkillVfx('magic', enemy.x, enemy.y, impactColor, Math.max(58, splashR));
             if (p.isIce || p.isChill) {
               this.particles.emitFrost(enemy.x, enemy.y, 14);
+              this.applyElementToEnemy(enemy, 'freeze', p.damage);
             } else if (p.isFire) {
               this.particles.emitFire(enemy.x, enemy.y, 14);
+              this.applyElementToEnemy(enemy, 'burn', p.damage);
             } else {
               this.particles.emitHitSparks(enemy.x, enemy.y, 14, impactColor);
+              this.applyElementToEnemy(enemy, 'shock', p.damage);
             }
             const died = enemy.takeDamage(p.damage, this.particles);
             if (p.isChill) {
@@ -3080,8 +3548,8 @@ export class GameEngine {
       } else {
         // Enemy projectile hitting player
         if (getDistance(p.x, p.y, this.player.x, this.player.y) < this.player.radius + p.radius) {
-          this.player.takeDamage(p.damage);
-          this.addFloatingText(`-${p.damage}`, this.player.x, this.player.y - 20, p.color);
+          const dealt = this.applyIncomingDamage(p.damage);
+          this.addFloatingText(`-${dealt}`, this.player.x, this.player.y - 20, p.color);
           this.addCameraTrauma(0.2);
 
           // Web projectile slows player
@@ -3675,7 +4143,10 @@ export class GameEngine {
       this.floatingTexts,
       this.cameraTrauma,
       this.activeWorldEvent,
-      this.getTutorialWorldTarget()
+      this.getTutorialWorldTarget(),
+      this.bossTelegraphs,
+      this.weatherState,
+      this.openBaseDoorIds
     );
   }
 }

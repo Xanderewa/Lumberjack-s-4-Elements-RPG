@@ -51,6 +51,10 @@ import { TutorialSpotlight } from './components/TutorialSpotlight';
 import { BaseBuilderBar } from './components/BaseBuilderBar';
 import { RegionalMapModal } from './components/RegionalMapModal';
 import { StorageChestModal } from './components/StorageChestModal';
+import { CookingModal } from './components/CookingModal';
+import { BestiaryModal } from './components/BestiaryModal';
+import { EnchantModal } from './components/EnchantModal';
+import { GuildModal } from './components/GuildModal';
 import { sound } from './game/sound';
 import {
   BASE_STRUCTURE_DEFS,
@@ -144,6 +148,8 @@ import {
   getArmorPieceById,
   getArmorPieceDurability,
   unequipArmorPieceInStats,
+  unequipArmorPieceToBackpack,
+  unlockEquipmentFromSlots,
 } from './game/equipmentData';
 import {
   DYE_OPTIONS,
@@ -326,6 +332,13 @@ export default function App() {
   const [isGachaOpen, setIsGachaOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
   const [isStorageOpen, setIsStorageOpen] = useState(false);
+  const [isCookingOpen, setIsCookingOpen] = useState(false);
+  const [cookingMode, setCookingMode] = useState<'campfire' | 'bed'>('campfire');
+  const [isBestiaryOpen, setIsBestiaryOpen] = useState(false);
+  const [isEnchantOpen, setIsEnchantOpen] = useState(false);
+  const [isGuildOpen, setIsGuildOpen] = useState(false);
+  const [weatherInfo, setWeatherInfo] = useState<{ kind: string; icon: string; label: string; color: string } | null>(null);
+  const [comboLabel, setComboLabel] = useState<string | null>(null);
   const [activeChestId, setActiveChestId] = useState<string>('base_st_chest');
   const [activeChestKind, setActiveChestKind] = useState<BaseStructureKind>('storage_chest');
   const [chestOpenProgress, setChestOpenProgress] = useState<{
@@ -452,6 +465,10 @@ export default function App() {
     isGachaOpen ||
     isGuideOpen ||
     isStorageOpen ||
+    isCookingOpen ||
+    isBestiaryOpen ||
+    isEnchantOpen ||
+    isGuildOpen ||
     lootChest !== null ||
     isPrologueStoryOpen ||
     isEditingControls ||
@@ -471,6 +488,10 @@ export default function App() {
     setIsGachaOpen(false);
     setIsGuideOpen(false);
     setIsStorageOpen(false);
+    setIsCookingOpen(false);
+    setIsBestiaryOpen(false);
+    setIsEnchantOpen(false);
+    setIsGuildOpen(false);
     setLootChest(null);
     setIsPrologueStoryOpen(false);
     setIsEditingControls(false);
@@ -939,7 +960,7 @@ export default function App() {
     }
     sound.playEquip();
     const withChest = updateChestSlotsInStats(baseStats, chestId, res.source, kind);
-    const synced = syncStatsResourcesFromInventory(withChest, res.target);
+    const synced = unlockEquipmentFromSlots(syncStatsResourcesFromInventory(withChest, res.target), res.target);
     applyStatsSync(synced, res.target);
   }, [stats, inventory, activeChestId, resolveTargetChestKind, applyStatsSync, showToast]);
 
@@ -957,7 +978,7 @@ export default function App() {
       return;
     }
     const withChest = updateChestSlotsInStats(baseStats, chestId, res.chestSlots, kind);
-    const synced = syncStatsResourcesFromInventory(withChest, res.backpackSlots);
+    const synced = unlockEquipmentFromSlots(syncStatsResourcesFromInventory(withChest, res.backpackSlots), res.backpackSlots);
     applyStatsSync(synced, res.backpackSlots);
     showToast(
       res.leftoverStacks > 0
@@ -1034,7 +1055,7 @@ export default function App() {
     sound.playEquip();
     engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, res.source);
     setLootChest((prev) => (prev ? { ...prev, slots: res.source } : null));
-    const synced = syncStatsResourcesFromInventory(baseStats, res.target);
+    const synced = unlockEquipmentFromSlots(syncStatsResourcesFromInventory(baseStats, res.target), res.target);
     applyStatsSync(synced, res.target);
   }, [lootChest, stats, inventory, applyStatsSync, showToast]);
 
@@ -1053,7 +1074,7 @@ export default function App() {
     sound.playEquip();
     engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, res.chestSlots);
     setLootChest((prev) => (prev ? { ...prev, slots: res.chestSlots } : null));
-    const synced = syncStatsResourcesFromInventory(baseStats, res.backpackSlots);
+    const synced = unlockEquipmentFromSlots(syncStatsResourcesFromInventory(baseStats, res.backpackSlots), res.backpackSlots);
     applyStatsSync(synced, res.backpackSlots);
     showToast(
       res.leftoverStacks > 0
@@ -1642,6 +1663,16 @@ export default function App() {
         onPrologueUpdate: (nextPrologue) => {
           setStats((prev) => ({ ...prev, prologue: { ...nextPrologue } }));
         },
+        onOpenCooking: (mode) => {
+          setCookingMode(mode);
+          setIsCookingOpen(true);
+        },
+        onComboUpdate: (label) => {
+          setComboLabel(label);
+        },
+        onWeatherChange: (info) => {
+          setWeatherInfo(info);
+        },
       },
       save
     );
@@ -1669,11 +1700,26 @@ export default function App() {
         e.stopPropagation();
         e.preventDefault();
         closeAllModals();
+        return;
+      }
+      if (e.code === 'KeyO' && !anyModalOpen && gameState === 'playing') {
+        sound.playUiClick();
+        setCookingMode('campfire');
+        setIsCookingOpen(true);
+      } else if (e.code === 'KeyY' && !anyModalOpen && gameState === 'playing') {
+        sound.playUiClick();
+        setIsBestiaryOpen(true);
+      } else if (e.code === 'KeyL' && !anyModalOpen && gameState === 'playing') {
+        sound.playUiClick();
+        setIsEnchantOpen(true);
+      } else if (e.code === 'KeyZ' && !anyModalOpen && gameState === 'playing') {
+        sound.playUiClick();
+        setIsGuildOpen(true);
       }
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [anyModalOpen, closeAllModals]);
+  }, [anyModalOpen, closeAllModals, gameState]);
 
   // Game Control Handlers
   const handleStart = useCallback((chosenClass?: PlayerClass, chosenDiff?: DifficultyMode) => {
@@ -2382,20 +2428,30 @@ export default function App() {
 
   const handleEquipArmorPiece = useCallback((pieceId: string) => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
-    const res = equipArmorPieceInStats(baseStats, pieceId);
-    if (!res.ok) return;
+    const currInv = engineRef.current ? engineRef.current.inventory : inventory;
+    const res = equipArmorPieceInStats(baseStats, pieceId, currInv);
+    if (!res.ok) {
+      sound.playEnergyError();
+      showToast('No se pudo equipar esta pieza de armadura.');
+      return;
+    }
     const piece = getArmorPieceById(pieceId);
     sound.playEquip();
     applyStatsSync(res.nextStats);
-    showToast(`Equipada: ${piece?.name || pieceId}`);
-  }, [stats, applyStatsSync, showToast]);
+    showToast(`🛡️ Equipada: ${piece?.name || pieceId}`);
+  }, [stats, inventory, applyStatsSync, showToast]);
 
-  const handleUnequipArmorPiece = useCallback((slot: ArmorSlot) => {
+  const handleUnequipArmorPiece = useCallback((slot: ArmorSlot): number | null => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
-    const nextStats = unequipArmorPieceInStats(baseStats, slot);
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const res = unequipArmorPieceToBackpack(baseStats, currInv, slot, backpackCap);
+    if (!res.ok) return null;
     sound.playUiClick();
-    applyStatsSync(nextStats);
-  }, [stats, applyStatsSync]);
+    applyStatsSync(res.stats, res.inventory);
+    showToast(`🎒 ${res.pieceName || 'Armadura'} guardada en tu mochila`);
+    return res.targetSlotIdx;
+  }, [stats, inventory, applyStatsSync, showToast]);
 
   const handleCraftPotionRecipe = useCallback((pot: PotionRecipe) => {
     if (!engineRef.current) return;
@@ -2885,6 +2941,25 @@ export default function App() {
             onOpenInventory={openInventoryModal}
             onOpenCrafting={openCraftingModal}
             onOpenRecipes={openRecipesModal}
+            onOpenCooking={() => {
+              sound.playUiClick();
+              setCookingMode('campfire');
+              setIsCookingOpen(true);
+            }}
+            onOpenBestiary={() => {
+              sound.playUiClick();
+              setIsBestiaryOpen(true);
+            }}
+            onOpenEnchant={() => {
+              sound.playUiClick();
+              setIsEnchantOpen(true);
+            }}
+            onOpenGuild={() => {
+              sound.playUiClick();
+              setIsGuildOpen(true);
+            }}
+            weatherInfo={weatherInfo}
+            comboLabel={comboLabel}
             onOpenSkills={() => {
               sound.playUiClick();
               setIsCharacterOpen(true);
@@ -3029,6 +3104,37 @@ export default function App() {
             setIsBuildMode(false);
           }}
         />
+      )}
+
+      {/* 4-second interactive "Abrir cofre" progress bar */}
+      {gameState === 'playing' && chestOpenProgress && !anyModalOpen && (
+        <div
+          data-testid="chest-open-progress"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[65] w-[260px] max-w-[88vw] rounded-xl border border-[#b68947] bg-[#1a130e]/95 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.75)]"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#f7e7c1]">
+            <span className="flex items-center gap-1.5">
+              <span>🧰</span>
+              <span>Abriendo cofre...</span>
+            </span>
+            <span className="font-mono text-[#fbbf24]">
+              {chestOpenProgress.remainingSec.toFixed(1)}s
+            </span>
+          </div>
+          <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full border border-[#7c5c33] bg-[#0e0a07]">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] transition-[width] duration-75"
+              style={{ width: `${Math.min(100, Math.round(chestOpenProgress.progress * 100))}%` }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => engineRef.current?.cancelOpeningChest()}
+            className="mt-1.5 w-full rounded border border-[#5f492e] bg-[#2a1f16] py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#d6be93] hover:bg-[#3a2a1e]"
+          >
+            Cancelar
+          </button>
+        </div>
       )}
 
       {/* 4-second interactive "Abrir cofre" progress bar */}
@@ -3216,6 +3322,40 @@ export default function App() {
         />
       )}
 
+      {/* World / Dungeon Chest Dual-Panel Loot Modal */}
+      {lootChest && (
+        <StorageChestModal
+          isOpen={true}
+          lootMode={true}
+          lootTitle={`${lootChest.title}${lootChest.gold > 0 ? ` · +${lootChest.gold} Oro` : ''}`}
+          externalSlots={lootChest.slots}
+          onClose={() => setLootChest(null)}
+          stats={stats}
+          inventory={inventory}
+          chestStructure={{
+            id: lootChest.chestKey,
+            kind: 'storage_chest',
+            tier: 1,
+            gx: 0,
+            gy: 0,
+            x: 0,
+            y: 0,
+            rotation: 0,
+            hp: 100,
+            maxHp: 100,
+          }}
+          onDepositItem={handleDepositLootChestItem}
+          onWithdrawItem={handleWithdrawLootChestItem}
+          onTakeAll={handleTakeAllLootChest}
+          onDepositAll={handleDepositAllLootChest}
+          onSortChest={handleSortLootChest}
+          onUseInventoryItem={handleUseItem}
+          onSplitInventoryItem={handleSplitInventoryItem}
+          onDropInventoryItem={handleDropItem}
+          onApplyChestDye={() => {}}
+        />
+      )}
+
       {/* Crafting / Forge Modal (Strict Pocket vs Base Station Isolation) */}
       <CraftingModal
         stationMode={stationMode}
@@ -3340,6 +3480,51 @@ export default function App() {
         }}
         onRestartTutorial={handleRestartTutorial}
         onSkipTutorial={handleSkipTutorial}
+      />
+
+      {/* Cooking, Survival & Rest Modal */}
+      <CookingModal
+        isOpen={isCookingOpen}
+        stats={stats}
+        mode={cookingMode}
+        dayTime={dayTime}
+        onClose={() => setIsCookingOpen(false)}
+        onCookRecipe={(recipe) => {
+          engineRef.current?.cookRecipe(recipe);
+        }}
+        onConsumeDish={(dishId) => {
+          engineRef.current?.consumeFoodDish(dishId);
+        }}
+        onRestInBed={() => {
+          engineRef.current?.restInBed();
+        }}
+      />
+
+      {/* Phase 3: Imperial Bestiary Codex */}
+      <BestiaryModal
+        isOpen={isBestiaryOpen}
+        stats={stats}
+        onClose={() => setIsBestiaryOpen(false)}
+        onClaimReward={(entryId) => engineRef.current?.claimBestiaryReward(entryId)}
+      />
+
+      {/* Phase 4: Elemental Rune & Enchanting Altar */}
+      <EnchantModal
+        isOpen={isEnchantOpen}
+        stats={stats}
+        onClose={() => setIsEnchantOpen(false)}
+        onUpgradeRune={(runeId) => engineRef.current?.upgradeRune(runeId)}
+        onEquipRune={(runeId) => engineRef.current?.equipRune(runeId)}
+      />
+
+      {/* Phase 4: Imperial Guild (Bounties, Achievements & AI Companions) */}
+      <GuildModal
+        isOpen={isGuildOpen}
+        stats={stats}
+        onClose={() => setIsGuildOpen(false)}
+        onClaimBounty={(bountyId) => engineRef.current?.claimGuildBounty(bountyId)}
+        onClaimAchievement={(achId) => engineRef.current?.claimGuildAchievement(achId)}
+        onSelectPet={(pet) => engineRef.current?.setActivePet(pet)}
       />
 
       {/* Non-blocking Tutorial Spotlight (ONLY active during tutorial) */}

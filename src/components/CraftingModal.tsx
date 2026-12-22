@@ -780,36 +780,52 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           boxShadow: 'inset 0 0 0 1px rgba(217, 179, 108, 0.25), 0 28px 90px rgba(0,0,0,0.92)',
         }}
       >
-        {/* Top Bronze Header matching mockup */}
+        {/* Top Bronze Header matching mockup with AI Forge chiaroscuro ambiance */}
         <div
-          className="px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 border-b border-[#6e4c2a]"
+          className="relative overflow-hidden px-3 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 border-b border-[#6e4c2a]"
           style={{ background: 'linear-gradient(90deg, #2c1f16 0%, #422918 50%, #241912 100%)' }}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-md bg-stone-950 border border-[#a87c4f] flex items-center justify-center shrink-0 shadow-inner text-lg">
-              {stationMode === 'pocket' ? (
-                <svg viewBox="0 0 36 36" className="w-6 h-6 sm:w-7 sm:h-7">
-                  <path d="M5 24 L31 24 L29 29 L7 29 Z" fill="#7c5332" stroke="#d4b072" strokeWidth="1" />
-                  <path d="M6 16 L24 16 L31 12 L27 20 L22 20 L21 24 L11 24 L10 20 L5 19 Z" fill="#94a3b8" stroke="#e2e8f0" strokeWidth="0.9" />
-                  <rect x="13" y="6" width="9" height="5" rx="1" fill="#d97706" transform="rotate(-18 17 8)" />
-                  <line x1="17" y1="10" x2="10" y2="17" stroke="#b07b4f" strokeWidth="2.2" />
-                </svg>
+          <img
+            src={
+              stationMode === 'storage' || tab === 'storage'
+                ? '/assets/ai/chest_imperial.jpg'
+                : tab === 'alchemy'
+                  ? '/assets/ai/enchant_banner.jpg'
+                  : tab === 'recipes' || stationMode === 'carpentry'
+                    ? '/assets/ai/guild_banner.jpg'
+                    : '/art/furnace_base_art.jpg'
+            }
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover opacity-22 pointer-events-none select-none"
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: 'linear-gradient(90deg, rgba(24,16,11,0.92) 0%, rgba(36,24,16,0.72) 52%, rgba(20,14,10,0.92) 100%)' }}
+          />
+
+          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-md overflow-hidden bg-stone-950 border border-[#a87c4f] flex items-center justify-center shrink-0 shadow-inner text-lg">
+              {stationMode === 'storage' || tab === 'storage' ? (
+                <img src="/assets/ai/chest_imperial.jpg" alt="Almacén" className="w-full h-full object-cover" />
+              ) : tab === 'alchemy' ? (
+                <img src="/assets/ai/potion_hp.jpg" alt="Alquimia" className="w-full h-full object-cover" />
               ) : (
-                <span>{STATION_META[stationMode].icon}</span>
+                <img src="/art/furnace_base_art.jpg" alt="Forja" className="w-full h-full object-cover" />
               )}
             </div>
             <div className="min-w-0">
               <h2 className="font-serif text-sm sm:text-lg font-bold tracking-[0.09em] text-amber-100 uppercase leading-tight truncate">
                 {STATION_META[stationMode].title}
               </h2>
-              <p className="text-[10px] text-amber-200/70 truncate hidden sm:block">
+              <p className="text-[10px] text-amber-200/75 truncate hidden sm:block">
                 {STATION_META[stationMode].subtitle}
               </p>
             </div>
           </div>
 
           {/* Compact Resource Bar */}
-          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded bg-stone-950/90 border border-[#5d4128] text-[10px] font-mono">
+          <div className="relative z-10 hidden md:flex items-center gap-2 px-2.5 py-1 rounded bg-stone-950/90 border border-[#5d4128] text-[10px] font-mono">
             <span className="text-yellow-300 font-bold">🪙 {stats.gold}</span>
             <span className="text-slate-200">🔩 {stats.iron}</span>
             <span className="text-neutral-300">⚫ {coalCount}</span>
@@ -822,7 +838,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Cerrar Mesa"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-stone-950 border border-[#a87c4f] text-amber-100 hover:bg-stone-800 text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
+            className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-stone-950 border border-[#a87c4f] text-amber-100 hover:bg-stone-800 text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
           >
             ✕
           </button>

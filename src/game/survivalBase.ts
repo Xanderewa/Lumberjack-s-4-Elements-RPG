@@ -661,3 +661,96 @@ export function normalizeBaseStructuresToPlot(structures?: BaseStructure[]): Bas
   });
   return shifted;
 }
+
+export const DOOR_OPEN_RADIUS = 78;
+export const DOOR_CLOSE_RADIUS = 92;
+
+export function isDoorOpenForPosition(
+  door: Pick<BaseStructure, 'x' | 'y'>,
+  px: number,
+  py: number,
+  wasOpen = false
+): boolean {
+  const dist = Math.hypot(px - door.x, py - door.y);
+  return wasOpen ? dist <= DOOR_CLOSE_RADIUS : dist <= DOOR_OPEN_RADIUS;
+}
+
+export function getStructureCollisionHalfExtents(
+  s: Pick<BaseStructure, 'kind' | 'rotation'>
+): { halfW: number; halfH: number } {
+  const rotated = Math.abs(Math.sin(s.rotation || 0)) > 0.5;
+  if (s.kind === 'wall' || s.kind === 'window' || s.kind === 'door') {
+    // 48px wide tile, 14px thick wall matching 3D geometry
+    return rotated ? { halfW: 9, halfH: 25 } : { halfW: 25, halfH: 9 };
+  }
+  if (s.kind === 'defense_spike') {
+    return { halfW: 18, halfH: 18 };
+  }
+  return { halfW: 16, halfH: 16 };
+}
+
+function pushOutOfBox(
+  px: number,
+  py: number,
+  bx: number,
+  by: number,
+  halfW: number,
+  halfH: number
+): { x: number; y: number } {
+  const dx = px - bx;
+  const dy = py - by;
+  if (Math.abs(dx) < halfW && Math.abs(dy) < halfH) {
+    const ox = halfW - Math.abs(dx);
+    const oy = halfH - Math.abs(dy);
+    if (ox < oy) return { x: px + (dx >= 0 ? ox : -ox), y: py };
+    return { x: px, y: py + (dy >= 0 ? oy : -oy) };
+  }
+  return { x: px, y: py };
+}
+
+export function resolveBaseStructureCollisions(
+  x: number,
+  y: number,
+  entityRadius: number,
+  structures: BaseStructure[],
+  openDoorIds: Set<string> = new Set()
+): { x: number; y: number } {
+  let px = x;
+  let py = y;
+  const r = Math.max(8, entityRadius);
+
+  // Two passes prevent corner tunneling between perpendicular walls
+  for (let pass = 0; pass < 2; pass++) {
+    for (const s of structures) {
+      if (s.kind === 'door') {
+        const rotated = Math.abs(Math.sin(s.rotation || 0)) > 0.5;
+        if (!openDoorIds.has(s.id)) {
+          const ext = getStructureCollisionHalfExtents(s);
+          const next = pushOutOfBox(px, py, s.x, s.y, ext.halfW + r, ext.halfH + r);
+          px = next.x;
+          py = next.y;
+        } else {
+          // Even while open, solid side door jambs prevent clipping through edges
+          const jambOffset = 20;
+          for (const side of [-1, 1]) {
+            const jx = rotated ? s.x : s.x + side * jambOffset;
+            const jy = rotated ? s.y + side * jambOffset : s.y;
+            const next = pushOutOfBox(px, py, jx, jy, 5 + r * 0.55, 5 + r * 0.55);
+            px = next.x;
+            py = next.y;
+          }
+        }
+        continue;
+      }
+
+      if (!BASE_STRUCTURE_DEFS[s.kind]?.blocksMovement) continue;
+      const ext = getStructureCollisionHalfExtents(s);
+      const next = pushOutOfBox(px, py, s.x, s.y, ext.halfW + r, ext.halfH + r);
+      px = next.x;
+      py = next.y;
+    }
+  }
+
+  return { x: px, y: py };
+}
+

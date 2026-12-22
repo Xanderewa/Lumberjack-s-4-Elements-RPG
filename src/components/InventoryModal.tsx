@@ -49,7 +49,7 @@ interface InventoryModalProps {
   onEquipSword: (swordId: string) => void;
   onEquipArtifact: (artifactId: any) => void;
   onEquipArmorPiece?: (pieceId: string) => void;
-  onUnequipArmorPiece?: (slot: ArmorSlot) => void;
+  onUnequipArmorPiece?: (slot: ArmorSlot) => number | null | void;
   onAllocateStat?: (statType: 'fuerza' | 'vida' | 'agilidad') => void;
   onUnlockSkill?: (skillId: SkillId) => void;
   onUpgradeSkill?: (skillId: SkillId) => void;
@@ -77,6 +77,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   onDropItem,
 }) => {
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [selectedEquippedSlot, setSelectedEquippedSlot] = useState<ArmorSlot | null>(null);
   const [filter, setFilter] = useState<BagFilter>('all');
   const [showSkillsDrawer, setShowSkillsDrawer] = useState(false);
   const { inspectedItem, bindInspect, dismissInspect, consumeHeldClick } = useHoldToInspect();
@@ -126,6 +127,13 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
   };
 
   const handlePrimaryUse = () => {
+    if (selectedEquippedSlot && selectedIdx === null) {
+      const targetIdx = onUnequipArmorPiece?.(selectedEquippedSlot);
+      setSelectedEquippedSlot(null);
+      setFilter('all');
+      if (typeof targetIdx === 'number') setSelectedIdx(targetIdx);
+      return;
+    }
     if (selectedIdx === null || !selectedItem) return;
     if (selectedItem.type === 'sword') {
       onEquipSword(selectedItem.itemId);
@@ -133,21 +141,34 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
     } else if (selectedItem.type === 'artifact') {
       onEquipArtifact(selectedItem.itemId);
       sound.playEquip();
-    } else if (selectedItem.type === 'armor' && onEquipArmorPiece) {
-      onEquipArmorPiece(selectedItem.itemId);
-      sound.playEquip();
+    } else if (selectedItem.type === 'armor') {
+      const eqSlot = (Object.entries(stats.equippedArmorSet || {}).find(([, id]) => id === selectedItem.itemId)?.[0] as ArmorSlot | undefined);
+      if (eqSlot && onUnequipArmorPiece) {
+        const targetIdx = onUnequipArmorPiece(eqSlot);
+        if (typeof targetIdx === 'number') setSelectedIdx(targetIdx);
+      } else if (onEquipArmorPiece) {
+        onEquipArmorPiece(selectedItem.itemId);
+        sound.playEquip();
+      }
     } else if (selectedItem.type === 'potion' || selectedItem.itemId === 'mat_fish') {
       onUseItem(selectedIdx);
     }
   };
 
-  const canUseSelected = Boolean(
+  const selectedArmorEquipped = Boolean(
     selectedItem &&
-      (selectedItem.type === 'sword' ||
-        selectedItem.type === 'artifact' ||
-        selectedItem.type === 'armor' ||
-        selectedItem.type === 'potion' ||
-        selectedItem.itemId === 'mat_fish')
+      selectedItem.type === 'armor' &&
+      Object.values(stats.equippedArmorSet || {}).includes(selectedItem.itemId)
+  );
+  const selectedEquippedPiece = selectedEquippedSlot ? equippedArmorPieces[selectedEquippedSlot] : null;
+  const canUseSelected = Boolean(
+    selectedEquippedPiece ||
+      (selectedItem &&
+        (selectedItem.type === 'sword' ||
+          selectedItem.type === 'artifact' ||
+          selectedItem.type === 'armor' ||
+          selectedItem.type === 'potion' ||
+          selectedItem.itemId === 'mat_fish'))
   );
 
   const renderSlotButton = (idx: number, isPocket = false) => {
@@ -170,6 +191,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
         onClick={() => {
           if (consumeHeldClick()) return;
           sound.playUiClick();
+          setSelectedEquippedSlot(null);
           setSelectedIdx(idx);
         }}
         {...bindInspect(() => (slot ? buildInspectFromSlot(slot, stats) : null))}
@@ -319,23 +341,47 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                     );
                   })()}
                 </div>
+              ) : selectedEquippedPiece ? (
+                <div className="flex items-center justify-between gap-1 w-full">
+                  <span className="text-[9.5px] font-bold text-amber-100 truncate">
+                    {selectedEquippedPiece.name} <span className="text-emerald-300 font-mono">(Equipada)</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playUiClick();
+                      setSelectedEquippedSlot(null);
+                      setFilter('all');
+                    }}
+                    className="text-[7.5px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-900/70 border border-amber-500/60 text-amber-100 shrink-0 cursor-pointer"
+                  >
+                    🎒 Mochila
+                  </button>
+                </div>
               ) : (
                 <span className="text-[8.5px] text-stone-500 truncate">Toca: elegir · Mantén pulsado: info</span>
               )}
             </div>
 
-            {/* Bottom Actions: USAR | DIVIDIR | DESCARTAR */}
+            {/* Bottom Actions: EQUIPAR/DESEQUIPAR/USAR | DIVIDIR | DESCARTAR */}
             <div className="grid grid-cols-12 gap-1 shrink-0">
               <button
                 type="button"
                 data-tutorial-target="equip-sword-btn"
+                data-testid="inv-primary-action-btn"
                 disabled={!canUseSelected}
                 onClick={handlePrimaryUse}
-                className="col-span-5 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:bg-stone-800 disabled:text-stone-500 border border-emerald-500/60 disabled:border-stone-700 text-white text-[9.5px] font-black uppercase cursor-pointer"
+                className={`col-span-5 py-1 rounded border text-white text-[9.5px] font-black uppercase cursor-pointer disabled:bg-stone-800 disabled:text-stone-500 disabled:border-stone-700 ${
+                  selectedEquippedPiece || selectedArmorEquipped
+                    ? 'bg-amber-700 hover:bg-amber-600 border-amber-400/70'
+                    : 'bg-emerald-700 hover:bg-emerald-600 border-emerald-500/60'
+                }`}
               >
-                {selectedItem?.type === 'sword' || selectedItem?.type === 'armor' || selectedItem?.type === 'artifact'
-                  ? 'EQUIPAR'
-                  : 'USAR'}
+                {selectedEquippedPiece || selectedArmorEquipped
+                  ? 'DESEQUIPAR'
+                  : selectedItem?.type === 'sword' || selectedItem?.type === 'armor' || selectedItem?.type === 'artifact'
+                    ? 'EQUIPAR'
+                    : 'USAR'}
               </button>
               <button
                 type="button"
@@ -602,11 +648,16 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                 <button
                   key={slot}
                   type="button"
+                  data-testid={`equipped-armor-${slot}`}
                   onClick={() => {
                     if (consumeHeldClick()) return;
-                    if (piece && onUnequipArmorPiece) {
-                      sound.playUiClick();
-                      onUnequipArmorPiece(slot);
+                    sound.playUiClick();
+                    if (piece) {
+                      setSelectedIdx(null);
+                      setSelectedEquippedSlot((prev) => (prev === slot ? null : slot));
+                    } else {
+                      setSelectedEquippedSlot(null);
+                      setFilter('gear');
                     }
                   }}
                   {...bindInspect(() =>
@@ -621,9 +672,13 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({
                           stats: [],
                         }
                   )}
-                  style={{ borderColor: piece ? rMeta.borderColor : '#3a2b1e' }}
-                  className={`flex-1 min-h-[42px] rounded-md border-[1.5px] bg-[#120d0a] px-1 py-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                    piece ? 'hover:bg-[#231912] cursor-pointer' : 'opacity-70 cursor-default'
+                  style={{ borderColor: selectedEquippedSlot === slot ? '#fde047' : piece ? rMeta.borderColor : '#3a2b1e' }}
+                  className={`flex-1 min-h-[42px] rounded-md border-[1.5px] bg-[#120d0a] px-1 py-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                    selectedEquippedSlot === slot
+                      ? 'ring-2 ring-amber-300/80 bg-[#281d14]'
+                      : piece
+                        ? 'hover:bg-[#231912]'
+                        : 'opacity-70 hover:opacity-100'
                   }`}
                 >
                   <span className="text-[7px] font-serif font-bold uppercase text-amber-200/90 leading-none">

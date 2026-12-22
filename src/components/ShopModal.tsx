@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PlayerStats } from '../game/types';
 import { HERO_SKINS } from '../game/skins';
 import { sound } from '../game/sound';
+import { ItemArtIcon } from './ItemArtIcon';
 
 interface ShopModalProps {
   isOpen: boolean;
@@ -61,15 +62,29 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/82 select-none">
       <div className="relative w-full max-w-2xl bg-neutral-950 border-2 border-yellow-600/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 shadow-2xl flex flex-col gap-2.5 sm:gap-3 text-neutral-100 max-h-[95dvh] overflow-hidden">
-        {/* Header */}
-        <div className="flex justify-between items-center border-b border-neutral-800 pb-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xl sm:text-2xl">🏪</span>
+        {/* Header with Chiaroscuro AI Key Art Scrim */}
+        <div className="relative overflow-hidden rounded-xl border border-yellow-700/40 px-3 py-2 flex justify-between items-center shrink-0 bg-neutral-900">
+          <img
+            src="/art/title_key_art.jpg"
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-cover opacity-25 pointer-events-none select-none"
+          />
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: 'linear-gradient(90deg, rgba(12,10,8,0.92) 0%, rgba(18,14,10,0.72) 65%, rgba(12,10,8,0.92) 100%)' }}
+          />
+          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+            <img
+              src="/assets/ai/chest_imperial.jpg"
+              alt="Puesto de Duncan"
+              className="w-9 h-9 rounded-lg object-cover border border-yellow-500/70 shrink-0 shadow"
+            />
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-black uppercase text-yellow-400 truncate">
                 Puesto de Duncan
               </h2>
-              <p className="hidden sm:block text-[11px] text-neutral-400">
+              <p className="hidden sm:block text-[11px] text-neutral-300">
                 Suministros, las 10 skins ilustradas IA, mascotas y códigos de regalo.
               </p>
             </div>
@@ -77,7 +92,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Cerrar Tienda"
-            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-neutral-900 border border-neutral-700 flex items-center justify-center text-neutral-400 hover:text-white cursor-pointer shrink-0"
+            className="relative z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-neutral-950/90 border border-neutral-600 flex items-center justify-center text-neutral-300 hover:text-white cursor-pointer shrink-0"
           >
             ✕
           </button>
@@ -152,7 +167,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           <div className="overflow-y-auto space-y-2 pr-1 flex-1">
             <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-900/80 border border-neutral-800 gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-2xl">🧪❤️</span>
+                <ItemArtIcon kind="potion" rarity="comun" liquidColor="#dc2626" glowColor="#f87171" size={40} />
                 <div>
                   <strong className="text-xs text-white">Pociones de Vida (x3)</strong>
                   <p className="text-[11px] text-neutral-400">Restaura 45 HP al instante.</p>
@@ -169,7 +184,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
             <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-900/80 border border-neutral-800 gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-2xl">🧪💙</span>
+                <ItemArtIcon kind="potion" rarity="raro" liquidColor="#2563eb" glowColor="#60a5fa" size={40} />
                 <div>
                   <strong className="text-xs text-white">Pociones de Maná (x3)</strong>
                   <p className="text-[11px] text-neutral-400">Restaura 35 MP para hechizos.</p>
@@ -186,7 +201,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
             <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-900/80 border border-neutral-800 gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-2xl">🔩</span>
+                <ItemArtIcon kind="mat_iron_ingot" rarity="raro" size={40} />
                 <div>
                   <strong className="text-xs text-white">Lingotes de Hierro (x10)</strong>
                   <p className="text-[11px] text-neutral-400">Material de forja para armas y picos.</p>
@@ -294,7 +309,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           <div className="overflow-y-auto space-y-2.5 pr-1 flex-1">
             <div className="flex items-center justify-between p-3.5 rounded-2xl bg-neutral-900/80 border border-neutral-800 gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-3xl">🐺</span>
+                <img
+                  src="/assets/ai/companion_wolf.jpg"
+                  alt="Lobo Guardián"
+                  className="w-12 h-12 rounded-xl object-cover border border-amber-500/70 shrink-0"
+                />
                 <div>
                   <strong className="text-xs text-white">Lobo Guardián</strong>
                   <p className="text-[11px] text-neutral-400">Recoge automáticamente oro y madera cercanos.</p>
@@ -311,7 +330,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
             <div className="flex items-center justify-between p-3.5 rounded-2xl bg-neutral-900/80 border border-neutral-800 gap-2">
               <div className="flex items-center gap-3">
-                <span className="text-3xl">🧚</span>
+                <img
+                  src="/assets/ai/companion_fairy.jpg"
+                  alt="Hada Mágica"
+                  className="w-12 h-12 rounded-xl object-cover border border-cyan-400/70 shrink-0"
+                />
                 <div>
                   <strong className="text-xs text-white">Hada Mágica de Luz</strong>
                   <p className="text-[11px] text-neutral-400">Atrae gemas a gran distancia e ilumina tu camino.</p>

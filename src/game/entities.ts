@@ -508,6 +508,8 @@ export class Enemy {
   public config: EnemyConfig;
   public hp: number;
   public isDead: boolean = false;
+  public elementalStatuses: Partial<Record<'burn' | 'freeze' | 'shock' | 'poison', number>> = {};
+  public stunTimer: number = 0;
   public deathTimer: number = 0;
   public hurtTimer: number = 0;
   public telegraphTimer: number = 0;
@@ -541,6 +543,26 @@ export class Enemy {
     if (this.hurtTimer > 0) this.hurtTimer -= dt;
     if (this.attackCooldown > 0) this.attackCooldown -= dt;
     if (this.telegraphTimer > 0) this.telegraphTimer -= dt;
+
+    // Tick elemental status durations
+    const statusKeys = Object.keys(this.elementalStatuses) as Array<'burn' | 'freeze' | 'shock' | 'poison'>;
+    for (const key of statusKeys) {
+      const rem = this.elementalStatuses[key];
+      if (rem !== undefined) {
+        const next = rem - dt;
+        if (next <= 0) delete this.elementalStatuses[key];
+        else this.elementalStatuses[key] = next;
+      }
+    }
+
+    if (this.stunTimer > 0) {
+      this.stunTimer = Math.max(0, this.stunTimer - dt);
+      this.vx *= 0.82;
+      this.vy *= 0.82;
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      return;
+    }
 
     this.hopTimer += dt * 4;
 

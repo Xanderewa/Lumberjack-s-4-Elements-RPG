@@ -48,37 +48,45 @@ export function createMaterialLibrary(
 
   const pineFoliage = track(
     new THREE.MeshStandardMaterial({
-      color: 0x1e6e3a,
+      color: 0x76b888,
+      map: textures.foliage.map,
+      bumpMap: textures.foliage.bumpMap,
+      bumpScale: 0.08,
       roughness: 0.78,
       metalness: 0.03,
-      flatShading: true,
     })
   );
 
   const oakFoliage = track(
     new THREE.MeshStandardMaterial({
-      color: 0x318c3c,
-      roughness: 0.75,
+      color: 0xa6d98a,
+      map: textures.foliage.map,
+      bumpMap: textures.foliage.bumpMap,
+      bumpScale: 0.08,
+      roughness: 0.74,
       metalness: 0.03,
-      flatShading: true,
     })
   );
 
   const ancientFoliage = track(
     new THREE.MeshStandardMaterial({
-      color: 0x185232,
+      color: 0x5ca484,
+      map: textures.foliage.map,
+      bumpMap: textures.foliage.bumpMap,
+      bumpScale: 0.09,
       roughness: 0.7,
       metalness: 0.06,
-      flatShading: true,
     })
   );
 
   const foliageDark = track(
     new THREE.MeshStandardMaterial({
-      color: 0x133e23,
+      color: 0x457554,
+      map: textures.foliage.map,
+      bumpMap: textures.foliage.bumpMap,
+      bumpScale: 0.08,
       roughness: 0.86,
       metalness: 0.0,
-      flatShading: true,
     })
   );
 
@@ -128,8 +136,8 @@ export function createMaterialLibrary(
       color: 0xffffff,
       map: textures.plasterTimber.map,
       bumpMap: textures.plasterTimber.bumpMap,
-      bumpScale: 0.06,
-      roughness: 0.86,
+      bumpScale: 0.08,
+      roughness: 0.84,
       metalness: 0.02,
     })
   );
@@ -139,9 +147,10 @@ export function createMaterialLibrary(
       color: 0xffffff,
       map: textures.roofShingle.map,
       bumpMap: textures.roofShingle.bumpMap,
-      bumpScale: 0.07,
-      roughness: 0.78,
-      metalness: 0.05,
+      roughnessMap: textures.roofShingle.roughnessMap,
+      bumpScale: 0.11,
+      roughness: 0.82,
+      metalness: 0.06,
     })
   );
 

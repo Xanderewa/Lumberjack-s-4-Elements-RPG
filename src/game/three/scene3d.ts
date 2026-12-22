@@ -36,6 +36,8 @@ import { buildBaseStructureMesh, BaseStructureMeshHandle, disposeBaseStructureCa
 import { assetPackManager, getPackIdForDungeon } from '../assetPacks';
 import { BASE_PLOT_SIZE, BASE_WORLD_WIDTH } from '../survivalBase';
 import { RegionalBreakableWall, RegionalWorldBlueprint } from '../regionalWorld';
+import { BossTelegraph } from '../combatSystem';
+import { WeatherState } from '../weatherSystem';
 
 export const isSoftwareGl = (() => {
   try {
@@ -185,6 +187,17 @@ export class Scene3D {
   private heroRig: HeroRig;
   private petVisual: THREE.Group | null = null;
   private activePetType: 'wolf' | 'fairy' | null = null;
+  private baseTorchLights: THREE.PointLight[] = [];
+  private telegraphPool: Array<{
+    group: THREE.Group;
+    outer: THREE.Mesh;
+    fill: THREE.Mesh;
+    outerMat: THREE.MeshBasicMaterial;
+    fillMat: THREE.MeshBasicMaterial;
+  }> = [];
+  private weatherPoints: THREE.Points | null = null;
+  private weatherPositions: Float32Array | null = null;
+  private weatherCount = 220;
 
   // Zero-GC Instanced 3D particles & atmospheric drifting motes
   private particleInst: THREE.InstancedMesh;
@@ -301,6 +314,66 @@ export class Scene3D {
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestoredBound, false);
 
     this.scene.add(this.envGroup, this.propsGroup, this.dynamicGroup, this.skillVfxGroup);
+
+    // Bounded pool of 4 flickering warm torch/campfire PointLights for survival_base
+    for (let i = 0; i < 4; i++) {
+      const l = new THREE.PointLight(0xffa94d, 0, 14, 1.5);
+      l.visible = false;
+      this.scene.add(l);
+      this.baseTorchLights.push(l);
+    }
+
+    // Reusable 3D Boss Telegraph ground ring pool (zero per-frame allocations)
+    const ringOuterGeo = new THREE.RingGeometry(0.91, 1.0, 40);
+    ringOuterGeo.rotateX(-Math.PI / 2);
+    const fillDiskGeo = new THREE.CircleGeometry(1.0, 36);
+    fillDiskGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 6; i++) {
+      const group = new THREE.Group();
+      group.visible = false;
+      const outerMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const fillMat = new THREE.MeshBasicMaterial({
+        color: 0xef4444,
+        transparent: true,
+        opacity: 0.25,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const outer = new THREE.Mesh(ringOuterGeo, outerMat);
+      const fill = new THREE.Mesh(fillDiskGeo, fillMat);
+      fill.position.y = -0.01;
+      group.add(fill, outer);
+      this.skillVfxGroup.add(group);
+      this.telegraphPool.push({ group, outer, fill, outerMat, fillMat });
+    }
+
+    // Reusable 3D Dynamic Weather Particle Field (rain / snow / volcanic ember ash)
+    const wPos = new Float32Array(this.weatherCount * 3);
+    for (let i = 0; i < this.weatherCount; i++) {
+      wPos[i * 3] = (Math.random() - 0.5) * 32;
+      wPos[i * 3 + 1] = Math.random() * 14;
+      wPos[i * 3 + 2] = (Math.random() - 0.5) * 32;
+    }
+    const wGeo = new THREE.BufferGeometry();
+    wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+    const wMat = new THREE.PointsMaterial({
+      color: 0xbae6fd,
+      size: 0.22,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.weatherPoints = new THREE.Points(wGeo, wMat);
+    this.weatherPoints.visible = false;
+    this.weatherPoints.frustumCulled = false;
+    this.weatherPositions = wPos;
+    this.scene.add(this.weatherPoints);
 
     // Initial Hero rig
     this.heroRig = buildHeroRig(
@@ -475,7 +548,8 @@ export class Scene3D {
   private getPackedFloorMaterial(textureUrl: string, fallbackHex: number, repeat = 12): THREE.MeshStandardMaterial {
     const pickSet = () => {
       if (textureUrl.includes('cliff') || textureUrl.includes('slate')) return this.textures.caveFloor;
-      if (textureUrl.includes('mansion') || textureUrl.includes('cobble') || textureUrl.includes('stone')) {
+      if (textureUrl.includes('mansion')) return this.textures.mansionFloor;
+      if (textureUrl.includes('cobble') || textureUrl.includes('stone')) {
         return this.textures.cobblestone;
       }
       if (textureUrl.includes('twilight') || textureUrl.includes('astral')) return this.textures.imaginationFloor;
@@ -527,7 +601,7 @@ export class Scene3D {
       : textureUrl.includes('cliff')
         ? 0x9aa9bc
         : textureUrl.includes('mansion')
-          ? 0xb3aca6
+          ? 0xffffff
           : textureUrl.includes('twilight')
             ? 0xd8b4fe
             : textureUrl.includes('meadow')
@@ -674,7 +748,9 @@ export class Scene3D {
   public syncBaseStructures(
     structures: BaseStructure[],
     halfPx: number,
-    buildGhost: { kind: BaseStructureKind; x: number; y: number; valid: boolean; rotation?: number } | null
+    buildGhost: { kind: BaseStructureKind; x: number; y: number; valid: boolean; rotation?: number } | null,
+    openDoorIds?: Set<string>,
+    dt = 0.016
   ) {
     if (!this.baseStructuresGroup.parent) {
       this.scene.add(this.baseStructuresGroup);
@@ -696,14 +772,19 @@ export class Scene3D {
       }
     }
 
-    // Animar fuego de hogueras y brillo del horno
-    for (const handle of this.baseStructureHandles.values()) {
+    // Animar fuego de hogueras, brillo del horno y giro automático de puertas
+    const doorLerp = Math.min(1, Math.max(0.05, dt * 8));
+    for (const [id, handle] of this.baseStructureHandles.entries()) {
       if (handle.flameMesh) {
         const flick = 0.92 + Math.sin(this.timeAccum * 11 + handle.group.position.x) * 0.14;
         handle.flameMesh.scale.set(flick, 0.95 + Math.cos(this.timeAccum * 14) * 0.18, flick);
       }
       if (handle.emberLight) {
         handle.emberLight.intensity = 1.2 + Math.sin(this.timeAccum * 10 + handle.group.position.z) * 0.3;
+      }
+      if (handle.doorPivot) {
+        const targetRot = openDoorIds?.has(id) ? Math.PI * 0.54 : 0;
+        handle.doorPivot.rotation.y += (targetRot - handle.doorPivot.rotation.y) * doorLerp;
       }
     }
 
@@ -881,14 +962,18 @@ export class Scene3D {
     padBump.wrapT = THREE.RepeatWrapping;
     padBump.repeat.set(padRep, padRep);
     padBump.needsUpdate = true;
+    this.textures.dirt.onHydrateCallbacks?.push(() => {
+      padMap.needsUpdate = true;
+      padBump.needsUpdate = true;
+    });
     this.loadedTexCache.set('base_pad_dirt_map', padMap);
     this.loadedTexCache.set('base_pad_dirt_bump', padBump);
     const padMat = new THREE.MeshStandardMaterial({
-      color: 0xd8c3a5,
+      color: 0xffffff,
       map: padMap,
       bumpMap: padBump,
-      bumpScale: 0.08,
-      roughness: 0.94,
+      bumpScale: 0.11,
+      roughness: 0.92,
       metalness: 0.0,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -2162,7 +2247,10 @@ export class Scene3D {
     floatingTexts: FloatingText[],
     cameraTrauma: number,
     activeEvent: WorldEventState | null = null,
-    tutorialTarget: { x: number; y: number } | null = null
+    tutorialTarget: { x: number; y: number } | null = null,
+    bossTelegraphs: BossTelegraph[] = [],
+    weather?: WeatherState,
+    openBaseDoorIds?: Set<string>
   ) {
     if (this.contextLost) return;
     this.timeAccum += dt;
@@ -2184,7 +2272,13 @@ export class Scene3D {
       this.syncWorldEventVisual(activeEvent, halfPx);
     } else if (world.currentDungeonId === 'survival_base') {
       this.syncWorldEventVisual(null, halfPx);
-      this.syncBaseStructures(player.stats.baseStructures || [], halfPx, (player as any).buildGhost || null);
+      this.syncBaseStructures(
+        player.stats.baseStructures || [],
+        halfPx,
+        (player as any).buildGhost || null,
+        openBaseDoorIds,
+        dt
+      );
     } else if (world.currentDungeonId === 'regional_zone') {
       this.syncWorldEventVisual(null, halfPx);
       this.syncRaiderWalls(world.activeRaiderWalls, halfPx);
@@ -2194,6 +2288,72 @@ export class Scene3D {
 
     // 1. Update Sky, Fog & Day/Night / Subterranean Lighting
     this.updateLighting(world, player, halfPx);
+
+    // 1b. Render 3D Boss Attack Telegraphs (expanding dodge rings/circles on ground)
+    for (let i = 0; i < this.telegraphPool.length; i++) {
+      const slot = this.telegraphPool[i];
+      const tg = bossTelegraphs[i];
+      if (!tg) {
+        slot.group.visible = false;
+        continue;
+      }
+      slot.group.visible = true;
+      const [tx, tz] = toWorld3D(tg.x, tg.y, halfPx);
+      const r3d = Math.max(0.6, tg.radius * PX_TO_3D);
+      const progress = Math.max(0.05, Math.min(1, tg.elapsed / Math.max(0.05, tg.duration)));
+      slot.group.position.set(tx, 0.08, tz);
+      slot.outer.scale.set(r3d, 1, r3d);
+      slot.fill.scale.set(r3d * progress, 1, r3d * progress);
+      slot.outerMat.color.set(tg.color || '#ef4444');
+      slot.fillMat.color.set(tg.color || '#ef4444');
+      slot.outerMat.opacity = 0.55 + Math.sin(this.timeAccum * 18) * 0.25 + progress * 0.2;
+      slot.fillMat.opacity = tg.kind === 'ring' ? 0.18 + progress * 0.28 : 0.16 + progress * 0.34;
+    }
+
+    // 1c. Animate 3D Dynamic Weather Particles (rain / storm / snow / volcanic ember ash)
+    if (this.weatherPoints && this.weatherPositions) {
+      if (!weather || weather.kind === 'clear') {
+        this.weatherPoints.visible = false;
+      } else {
+        this.weatherPoints.visible = true;
+        const [wx0, wz0] = toWorld3D(player.x, player.y, halfPx);
+        this.weatherPoints.position.set(wx0, 0, wz0);
+        const mat = this.weatherPoints.material as THREE.PointsMaterial;
+        const isRain = weather.kind === 'rain' || weather.kind === 'storm';
+        const isSnow = weather.kind === 'snow';
+        if (isRain) {
+          mat.color.set(weather.kind === 'storm' ? '#a5b4fc' : '#7dd3fc');
+          mat.size = 0.22;
+          mat.opacity = 0.65;
+        } else if (isSnow) {
+          mat.color.set('#e0f2fe');
+          mat.size = 0.28;
+          mat.opacity = 0.85;
+        } else {
+          mat.color.set('#fb923c');
+          mat.size = 0.26;
+          mat.opacity = 0.8;
+        }
+        const pos = this.weatherPositions;
+        const speedY = isRain ? -15.5 : isSnow ? -2.6 : 2.1;
+        const driftX = isRain ? -3.2 : isSnow ? Math.sin(this.timeAccum * 1.4) * 1.4 : Math.sin(this.timeAccum * 2.2) * 1.6;
+        for (let i = 0; i < this.weatherCount; i++) {
+          const idx = i * 3;
+          pos[idx] += driftX * dt;
+          pos[idx + 1] += speedY * dt;
+          if (pos[idx + 1] < 0) pos[idx + 1] = 14;
+          else if (pos[idx + 1] > 14) pos[idx + 1] = 0;
+          if (pos[idx] < -16) pos[idx] += 32;
+          else if (pos[idx] > 16) pos[idx] -= 32;
+        }
+        (this.weatherPoints.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+
+        if (weather.lightningFlash > 0.05) {
+          this.hemiLight.intensity += weather.lightningFlash * 1.1;
+          this.sunLight.intensity += weather.lightningFlash * 0.9;
+        }
+      }
+    }
 
     // 2. Animate environment landmarks
     this.textures.water.offset.x += dt * 0.08;
@@ -2644,6 +2804,14 @@ export class Scene3D {
     const [plx, plz] = toWorld3D(player.x, player.y, halfPx);
     this.playerTorch.position.set(plx, 2.5, plz);
 
+    // Ensure survival_base torch lights are disabled outside base
+    if (world.currentDungeonId !== 'survival_base') {
+      for (const l of this.baseTorchLights) {
+        l.visible = false;
+        l.intensity = 0;
+      }
+    }
+
     if (world.currentDungeonId === 'overworld') {
       const t = world.dayTime;
       let sunIntensity = 1.75;
@@ -2704,20 +2872,77 @@ export class Scene3D {
       this.sunLight.target.position.set(plx, 0, plz);
       this.sunLight.target.updateMatrixWorld();
     } else if (world.currentDungeonId === 'survival_base') {
+      const t = world.dayTime;
       const fogScale = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality].fogDensityScale;
-      const bg = new THREE.Color('#8ecae6');
-      (this.scene.background as THREE.Color).copy(bg);
-      (this.scene.fog as THREE.FogExp2).color.copy(bg);
-      (this.scene.fog as THREE.FogExp2).density = 0.011 * fogScale;
-      this.sunLight.color.set('#fff3d1');
-      this.sunLight.intensity = 1.82;
-      this.hemiLight.color.set('#c2e6ff');
-      this.hemiLight.groundColor.set('#354728');
-      this.hemiLight.intensity = 0.72;
-      this.playerTorch.intensity = 0;
+      let sunIntensity = 1.82;
+      let hemiIntensity = 0.72;
+      let fogDensity = 0.011;
+      let firePower = 0;
+
+      if (t >= 0.45 && t < 0.6) {
+        const k = (t - 0.45) / 0.15;
+        _skyCurr.lerpColors(_skyDay, _skySunset, k);
+        this.sunLight.color.lerpColors(_sunDay, _sunSunset, k);
+        sunIntensity = THREE.MathUtils.lerp(1.82, 1.18, k);
+        hemiIntensity = THREE.MathUtils.lerp(0.72, 0.48, k);
+        fogDensity = THREE.MathUtils.lerp(0.011, 0.014, k);
+        firePower = k * 0.8;
+      } else if (t >= 0.6 && t < 0.9) {
+        const k = Math.min(1, (t - 0.6) / 0.12);
+        _skyCurr.lerpColors(_skySunset, _skyNight, k);
+        this.sunLight.color.lerpColors(_sunSunset, _sunNight, k);
+        sunIntensity = THREE.MathUtils.lerp(1.18, 0.54, k);
+        hemiIntensity = THREE.MathUtils.lerp(0.48, 0.32, k);
+        fogDensity = 0.017;
+        firePower = 1.0;
+      } else if (t >= 0.9) {
+        const k = (t - 0.9) / 0.1;
+        _skyCurr.lerpColors(_skyNight, _skyDay, k);
+        this.sunLight.color.lerpColors(_sunNight, _sunDay, k);
+        sunIntensity = THREE.MathUtils.lerp(0.54, 1.82, k);
+        hemiIntensity = THREE.MathUtils.lerp(0.32, 0.72, k);
+        fogDensity = THREE.MathUtils.lerp(0.017, 0.011, k);
+        firePower = 1.0 - k;
+      } else {
+        _skyCurr.copy(_skyDay);
+        this.sunLight.color.set('#fff3d1');
+      }
+
+      (this.scene.background as THREE.Color).copy(_skyCurr);
+      (this.scene.fog as THREE.FogExp2).color.copy(_skyCurr);
+      (this.scene.fog as THREE.FogExp2).density = fogDensity * fogScale;
+      this.sunLight.intensity = sunIntensity;
+      this.hemiLight.intensity = hemiIntensity;
+      this.playerTorch.color.set('#ffb86c');
+      this.playerTorch.intensity = firePower > 0.25 ? 8.5 * firePower : 0;
+      this.playerTorch.distance = 20;
       this.sunLight.position.set(plx + 18, 28, plz + 14);
       this.sunLight.target.position.set(plx, 0, plz);
       this.sunLight.target.updateMatrixWorld();
+
+      // Update bounded 4-light torch/campfire pool using nearest placed light sources
+      const lightSources = (player.stats.baseStructures || [])
+        .filter((s) => s.kind === 'campfire' || s.kind === 'torch' || s.kind === 'furnace')
+        .map((s) => ({ s, d: Math.hypot(s.x - player.x, s.y - player.y) }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, this.baseTorchLights.length);
+
+      for (let i = 0; i < this.baseTorchLights.length; i++) {
+        const pt = this.baseTorchLights[i];
+        const entry = lightSources[i];
+        if (!entry || firePower < 0.08) {
+          pt.visible = false;
+          pt.intensity = 0;
+          continue;
+        }
+        const [lx, lz] = toWorld3D(entry.s.x, entry.s.y, halfPx);
+        const flicker = 0.88 + Math.sin(this.timeAccum * 11 + i * 2.1) * 0.12 + Math.cos(this.timeAccum * 17 + i) * 0.06;
+        pt.visible = true;
+        pt.position.set(lx, entry.s.kind === 'torch' ? 2.15 : 1.15, lz);
+        pt.color.set(entry.s.kind === 'furnace' ? '#ff8b3d' : '#ffae42');
+        pt.distance = entry.s.kind === 'campfire' ? 16 : 12;
+        pt.intensity = (entry.s.kind === 'campfire' ? 14 : 9.5) * firePower * flicker;
+      }
     } else if (world.currentDungeonId === 'regional_zone' && world.currentRegionalBlueprint) {
       const bp = world.currentRegionalBlueprint;
       const fogScale = GRAPHICS_QUALITY_PRESETS[this.graphicsQuality].fogDensityScale;
@@ -2897,6 +3122,27 @@ export class Scene3D {
       (vfx.mesh.material as THREE.Material).dispose();
     }
     this.activeSkillVfx = [];
+    for (const l of this.baseTorchLights) {
+      this.scene.remove(l);
+    }
+    this.baseTorchLights = [];
+    if (this.telegraphPool.length > 0) {
+      this.telegraphPool[0].outer.geometry.dispose();
+      this.telegraphPool[0].fill.geometry.dispose();
+      for (const slot of this.telegraphPool) {
+        slot.outerMat.dispose();
+        slot.fillMat.dispose();
+        this.skillVfxGroup.remove(slot.group);
+      }
+      this.telegraphPool = [];
+    }
+    if (this.weatherPoints) {
+      this.weatherPoints.geometry.dispose();
+      (this.weatherPoints.material as THREE.Material).dispose();
+      this.scene.remove(this.weatherPoints);
+      this.weatherPoints = null;
+      this.weatherPositions = null;
+    }
     for (const tex of this.loadedTexCache.values()) {
       tex.dispose();
     }

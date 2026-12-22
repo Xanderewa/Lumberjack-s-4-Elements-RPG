@@ -18,7 +18,7 @@ interface GuideModalProps {
   onSkipTutorial: () => void;
 }
 
-type GuideTab = 'tutorial' | 'controls' | 'forge' | 'portals' | 'skins';
+type GuideTab = 'tutorial' | 'controls' | 'reactions' | 'forge' | 'portals' | 'skins';
 
 const GUIDE_PORTAL_ORDER: DungeonId[] = [
   'subterranean',
@@ -94,6 +94,7 @@ export const GuideModal: React.FC<GuideModalProps> = ({
             [
               ['tutorial', '📜 Tutorial'],
               ['controls', '🎮 Controles'],
+              ['reactions', '⚡ Reacciones & Cocina'],
               ['forge', '⚒️ Forja y +Nv'],
               ['portals', '🌋 Portales y Jefes'],
               ['skins', '🎭 10 Skins'],
@@ -221,6 +222,63 @@ export const GuideModal: React.FC<GuideModalProps> = ({
                 <p><strong className="text-white">Botón Ajustes (⚙️):</strong> Mueve los controles, cambia FPS y calidad 3D</p>
                 <p><strong className="text-white">Botón Música (🎵):</strong> Activa o silencia la banda sonora</p>
                 <p><strong className="text-white">Minimapa:</strong> Tócalo para abrir Shy Wu Zar y fijar rumbo</p>
+              </div>
+            </div>
+          )}
+
+          {tab === 'reactions' && (
+            <div className="space-y-2.5 text-[11px]" data-testid="guide-reactions-tab">
+              <div className="relative rounded-2xl overflow-hidden border border-amber-500/60 bg-neutral-950">
+                <img
+                  src="/assets/ai/reactions_banner.jpg"
+                  alt="Reacciones Elementales de Zan Dur"
+                  className="w-full h-32 sm:h-40 object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent flex flex-col justify-end p-2.5 sm:p-3">
+                  <strong className="text-xs sm:text-sm font-black uppercase text-amber-300">
+                    ⚡ Combos Tácticos y Reacciones Elementales
+                  </strong>
+                  <span className="text-[10px] text-neutral-200">
+                    Encadena 3 golpes rápidos (1.0× → 1.18× → ¡REMATE ×3 1.68×!) y combina elementos para desatar explosiones en área.
+                  </span>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="rounded-xl bg-[#1b1410] border border-sky-400/50 p-2.5">
+                  <strong className="text-sky-200 block text-xs">💨 ¡VAPOR! (Fuego + Hielo)</strong>
+                  <span className="text-[10px] text-neutral-300">Daño ×1.75 en área (88px) y aturdimiento de 0.6s.</span>
+                </div>
+                <div className="rounded-xl bg-[#1b1410] border border-orange-400/50 p-2.5">
+                  <strong className="text-orange-300 block text-xs">💥 ¡EXPLOSIÓN! (Fuego + Veneno)</strong>
+                  <span className="text-[10px] text-neutral-300">Daño ×2.10 explosivo (105px) y aturdimiento de 1.0s.</span>
+                </div>
+                <div className="rounded-xl bg-[#1b1410] border border-cyan-400/50 p-2.5">
+                  <strong className="text-cyan-200 block text-xs">❄️ ¡QUEBRADURA! (Hielo + Choque)</strong>
+                  <span className="text-[10px] text-neutral-300">Daño ×1.90 cortante (72px) y aturdimiento de 1.2s.</span>
+                </div>
+                <div className="rounded-xl bg-[#1b1410] border border-lime-400/50 p-2.5">
+                  <strong className="text-lime-300 block text-xs">☣️ ¡CORROSIÓN! (Veneno + Choque)</strong>
+                  <span className="text-[10px] text-neutral-300">Daño ×1.70 tóxico (78px) y aturdimiento de 0.5s.</span>
+                </div>
+              </div>
+              <div className="rounded-xl bg-amber-950/35 border border-amber-600/50 p-2.5 text-[10px] text-neutral-200 leading-snug">
+                <strong className="text-amber-300">🍲 Supervivencia Real (Hambre, Sed y Temperatura):</strong>{' '}
+                Mantén tu barra de hambre (🍖) y sed (💧) arriba cocinando en una <strong>Hoguera</strong> o pulsando <strong>[O]</strong>. Usa <strong>[Q]</strong> para esquivar los anillos rojos 3D de los jefes y descansa en una <strong>Cama</strong> para avanzar hasta el amanecer con HP/MP completos.
+              </div>
+              <div className="relative rounded-2xl overflow-hidden border border-violet-500/60 bg-neutral-950">
+                <img
+                  src="/assets/ai/enchant_banner.jpg"
+                  alt="Altar de Runas y Gremio"
+                  className="w-full h-24 sm:h-28 object-cover"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/88 via-black/35 to-transparent flex flex-col justify-end p-2.5">
+                  <strong className="text-[11px] font-black uppercase text-violet-300">
+                    🔮 Runas [L] · 📖 Bestiario [Y] · 🏛️ Gremio [Z]
+                  </strong>
+                  <span className="text-[9.5px] text-neutral-200">
+                    Inscribe runas elementales (Fuego, Hielo, Tormenta, Vacío), reclama recompensas del Bestiario y completa contratos diarios bajo lluvia, tormenta o ventisca.
+                  </span>
+                </div>
               </div>
             </div>
           )}

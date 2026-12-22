@@ -105,6 +105,96 @@ const RARITY_PALETTE: Record<
   },
 };
 
+interface AiArtVisual {
+  src: string;
+  filter?: string;
+}
+
+function resolveAiArtVisual(kind: ArtKind, liquidColor: string): AiArtVisual | null {
+  switch (kind) {
+    case 'helmet':
+      return { src: '/assets/ai/armor_helmet.jpg' };
+    case 'chest':
+      return { src: '/assets/ai/armor_chest.jpg' };
+    case 'gloves':
+      return { src: '/assets/ai/armor_gloves.jpg' };
+    case 'legs':
+      return { src: '/assets/ai/armor_legs.jpg' };
+    case 'boots':
+      return { src: '/assets/ai/armor_boots.jpg' };
+    case 'sword':
+    case 'daggers':
+    case 'spear':
+    case 'hammer':
+      return { src: '/assets/ai/weapon_sword_epic.jpg' };
+    case 'axe':
+      return { src: '/assets/ai/tool_axe.jpg' };
+    case 'pickaxe':
+      return { src: '/assets/ai/tool_pickaxe.jpg' };
+    case 'fishing_rod':
+      return { src: '/assets/ai/tool_rod.jpg' };
+    case 'storage_chest':
+    case 'large_chest':
+      return { src: '/assets/ai/chest_imperial.jpg' };
+    case 'royal_chest':
+      return { src: '/assets/ai/chest_imperial.jpg', filter: 'saturate(1.3) brightness(1.08)' };
+    case 'furnace':
+      return { src: '/art/furnace_base_art.jpg' };
+    case 'mat_wood':
+      return { src: '/assets/ai/mat_wood_logs.jpg' };
+    case 'mat_planks':
+      return { src: '/assets/ai/mat_wood_logs.jpg', filter: 'sepia(0.32) saturate(1.25) brightness(1.14)' };
+    case 'mat_stone':
+      return { src: '/assets/ai/mat_stone_ore.jpg' };
+    case 'mat_coal':
+      return { src: '/assets/ai/mat_stone_ore.jpg', filter: 'brightness(0.42) contrast(1.45)' };
+    case 'mat_iron_ore':
+      return { src: '/assets/ai/mat_stone_ore.jpg', filter: 'saturate(0.35) brightness(1.15) contrast(1.15)' };
+    case 'mat_gold_ore':
+      return { src: '/assets/ai/mat_stone_ore.jpg', filter: 'sepia(0.85) saturate(2.1) hue-rotate(-8deg) brightness(1.1)' };
+    case 'mat_iron_ingot':
+      return { src: '/assets/ai/mat_iron_ingot.jpg' };
+    case 'mat_scrap':
+      return { src: '/assets/ai/mat_iron_ingot.jpg', filter: 'sepia(0.45) brightness(0.82) contrast(1.22)' };
+    case 'mat_ruby':
+      return { src: '/assets/ai/rune_fire.jpg' };
+    case 'mat_sapphire':
+      return { src: '/assets/ai/rune_ice.jpg' };
+    case 'mat_emerald':
+      return { src: '/assets/ai/rune_storm.jpg' };
+    case 'mat_diamond':
+      return { src: '/assets/ai/rune_storm.jpg', filter: 'hue-rotate(38deg) brightness(1.16)' };
+    case 'mat_star':
+    case 'mat_magic_essence':
+    case 'mat_dream_essence':
+    case 'artifact':
+      return { src: '/assets/ai/rune_void.jpg' };
+    case 'mat_fish':
+      return { src: '/assets/ai/roasted_fish.jpg' };
+    case 'mat_boss':
+      return { src: '/assets/ai/boss_magma.jpg' };
+    case 'potion': {
+      const lc = liquidColor.toLowerCase();
+      if (
+        lc.includes('3b82f6') ||
+        lc.includes('0ea5e9') ||
+        lc.includes('38bdf8') ||
+        lc.includes('60a5fa') ||
+        lc.includes('06b6d4') ||
+        lc.includes('2563eb') ||
+        lc.includes('6366f1') ||
+        lc.includes('818cf8') ||
+        lc.includes('a855f7')
+      ) {
+        return { src: '/assets/ai/potion_mp.jpg' };
+      }
+      return { src: '/assets/ai/potion_hp.jpg' };
+    }
+    default:
+      return null;
+  }
+}
+
 export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
   kind,
   rarity = 'comun',
@@ -114,6 +204,7 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
   glowColor,
   className = '',
 }) => {
+  const [imgFailed, setImgFailed] = React.useState(false);
   const p = RARITY_PALETTE[rarity];
   const uid = React.useId().replace(/:/g, '');
   const activeGlow = glowColor || p.glow;
@@ -121,6 +212,35 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
   const dropStyle: React.CSSProperties = hasGlow
     ? { filter: `drop-shadow(0 0 5px ${activeGlow}88)` }
     : {};
+
+  const aiVisual = resolveAiArtVisual(kind, liquidColor);
+  const aiSrc = !imgFailed && aiVisual ? aiVisual.src : null;
+
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [aiVisual?.src]);
+
+  if (aiSrc) {
+    const borderColor = hasGlow ? activeGlow : p.trim;
+    return (
+      <img
+        src={aiSrc}
+        alt={kind}
+        width={size}
+        height={size}
+        onError={() => setImgFailed(true)}
+        draggable={false}
+        className={`object-cover rounded-md shrink-0 select-none ${className}`}
+        style={{
+          width: size,
+          height: size,
+          border: `1.5px solid ${borderColor}`,
+          boxShadow: hasGlow ? `0 0 8px ${activeGlow}66` : 'inset 0 0 4px rgba(0,0,0,0.45)',
+          ...(aiVisual?.filter ? { filter: aiVisual.filter } : {}),
+        }}
+      />
+    );
+  }
 
   return (
     <svg

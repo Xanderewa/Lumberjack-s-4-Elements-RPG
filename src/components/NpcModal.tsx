@@ -21,6 +21,22 @@ function getKindLabel(kind: NpcEntity['kind']): string {
   }
 }
 
+function getNpcPortrait(kind: NpcEntity['kind']): string {
+  switch (kind) {
+    case 'old_wizard':
+      return '/art/skins/mage.jpg';
+    case 'fallen_hero':
+      return '/art/skins/paladin.jpg';
+    case 'philosopher':
+      return '/art/skins/necromancer.jpg';
+    case 'astronomer':
+      return '/assets/ai/enchant_banner.jpg';
+    case 'scholar':
+    default:
+      return '/art/skins/dwarf.jpg';
+  }
+}
+
 export const NpcModal: React.FC<NpcModalProps> = ({
   npc,
   blessingClaimed,
@@ -30,8 +46,15 @@ export const NpcModal: React.FC<NpcModalProps> = ({
   onAnswerRiddle,
 }) => {
   const [feedback, setFeedback] = useState<{ correct: boolean; message: string } | null>(null);
+  const [portraitError, setPortraitError] = useState(false);
+
+  React.useEffect(() => {
+    setPortraitError(false);
+  }, [npc?.id]);
 
   if (!npc) return null;
+
+  const portraitUrl = getNpcPortrait(npc.kind);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 select-none">
@@ -42,10 +65,20 @@ export const NpcModal: React.FC<NpcModalProps> = ({
         <div className="flex items-start justify-between gap-3 border-b border-neutral-800 pb-3">
           <div className="flex items-center gap-3">
             <div
-              className="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl border"
-              style={{ borderColor: npc.accentColor, backgroundColor: '#18181b' }}
+              className="w-12 h-12 rounded-2xl overflow-hidden flex items-center justify-center text-2xl border shrink-0 bg-neutral-900"
+              style={{ borderColor: npc.accentColor }}
             >
-              {npc.icon}
+              {!portraitError ? (
+                <img
+                  src={portraitUrl}
+                  alt={npc.name}
+                  draggable={false}
+                  onError={() => setPortraitError(true)}
+                  className="w-full h-full object-cover object-top select-none"
+                />
+              ) : (
+                <span>{npc.icon}</span>
+              )}
             </div>
             <div>
               <div className="flex items-center gap-2">
