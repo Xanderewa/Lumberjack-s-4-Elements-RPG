@@ -8,6 +8,9 @@ import {
   canAffordStructureCost,
   getStructureUpgradeCost,
 } from '../game/survivalBase';
+import { ItemArtIcon } from './ItemArtIcon';
+
+const STORAGE_ART_KINDS = new Set(['storage_chest', 'large_chest', 'royal_chest', 'storage_shelf']);
 
 interface BaseBuilderBarProps {
   stats: PlayerStats;
@@ -199,7 +202,11 @@ export const BaseBuilderBar: React.FC<BaseBuilderBarProps> = ({
                           : 'bg-stone-950/60 border-stone-800 text-stone-500'
                     }`}
                   >
-                    <span className="text-lg sm:text-xl leading-none">{def.icon}</span>
+                    {STORAGE_ART_KINDS.has(kind) ? (
+                      <ItemArtIcon kind={kind as any} rarity={kind === 'royal_chest' ? 'legendario' : 'raro'} size={22} />
+                    ) : (
+                      <span className="text-lg sm:text-xl leading-none">{def.icon}</span>
+                    )}
                     <span className="text-[9px] font-bold truncate max-w-full leading-tight">{def.name}</span>
                     {formatMiniCost(def.buildCost)}
                   </button>

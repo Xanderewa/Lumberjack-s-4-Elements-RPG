@@ -50,6 +50,7 @@ import { GuideModal } from './components/GuideModal';
 import { TutorialSpotlight } from './components/TutorialSpotlight';
 import { BaseBuilderBar } from './components/BaseBuilderBar';
 import { RegionalMapModal } from './components/RegionalMapModal';
+import { StorageChestModal } from './components/StorageChestModal';
 import { sound } from './game/sound';
 import {
   BASE_STRUCTURE_DEFS,
@@ -134,6 +135,7 @@ import {
 import {
   ArmorSlot,
   CarpentryRecipe,
+  DyeCraftRecipe,
   PotionRecipe,
   REPAIR_BENCH_DISCOUNT,
   RecyclingRecipe,
@@ -144,13 +146,24 @@ import {
   unequipArmorPieceInStats,
 } from './game/equipmentData';
 import {
+  DYE_OPTIONS,
+  DyeOption,
   ResourceBundle,
+  consumeResourceFromInventory,
   countOccupiedSlots,
+  depositAllToChest,
+  getChestCapacityForKind,
   getSalvageYieldForSlot,
   grantResourceBundle,
+  isStorageStructureKind,
+  resolveChestSlots,
+  sortAndMergeSlots,
   spendResourceBundle,
+  splitInventorySlotStack,
   syncStatsResourcesFromInventory,
+  takeAllFromChest,
   transferSlotWithStackMerge,
+  updateChestSlotsInStats,
 } from './game/resourceInventory';
 import { applySupremeTestCode, isSupremeTestCode } from './game/supremeCode';
 import { setupAndroidLifecycle } from './utils/androidBridge';
@@ -312,6 +325,20 @@ export default function App() {
   const buildTargetRef = useRef<{ x: number; y: number } | null>(null);
   const [isGachaOpen, setIsGachaOpen] = useState(false);
   const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [isStorageOpen, setIsStorageOpen] = useState(false);
+  const [activeChestId, setActiveChestId] = useState<string>('base_st_chest');
+  const [activeChestKind, setActiveChestKind] = useState<BaseStructureKind>('storage_chest');
+  const [chestOpenProgress, setChestOpenProgress] = useState<{
+    chestId: number;
+    progress: number;
+    remainingSec: number;
+  } | null>(null);
+  const [lootChest, setLootChest] = useState<{
+    chestKey: string;
+    title: string;
+    slots: (InventorySlot | null)[];
+    gold: number;
+  } | null>(null);
   const [waypoint, setWaypoint] = useState<WaypointTarget | null>(null);
 
   // Toast banner & Loading / Prologue / Portal Lock state
@@ -424,6 +451,8 @@ export default function App() {
     isRegionalMapOpen ||
     isGachaOpen ||
     isGuideOpen ||
+    isStorageOpen ||
+    lootChest !== null ||
     isPrologueStoryOpen ||
     isEditingControls ||
     activeNpc !== null;
@@ -441,6 +470,8 @@ export default function App() {
     setIsRegionalMapOpen(false);
     setIsGachaOpen(false);
     setIsGuideOpen(false);
+    setIsStorageOpen(false);
+    setLootChest(null);
     setIsPrologueStoryOpen(false);
     setIsEditingControls(false);
     setActiveNpc(null);
@@ -757,13 +788,36 @@ export default function App() {
 
   const handleDemolishStructure = useCallback((target: BaseStructure) => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
-    const baseInv = engineRef.current ? engineRef.current.inventory : inventory;
+    let workingInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    let workingStats: PlayerStats = { ...baseStats };
+
+    if (isStorageStructureKind(target.kind)) {
+      const cap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+      const chestCap = getChestCapacityForKind(target.kind);
+      const existingSlots = resolveChestSlots(baseStats, target.id, target.kind);
+      if (existingSlots.some(Boolean)) {
+        const moved = takeAllFromChest(existingSlots, workingInv, cap, chestCap);
+        if (moved.leftoverStacks > 0) {
+          sound.playEnergyError();
+          showToast('Vacía o libera espacio en tu Mochila antes de demoler este almacén.');
+          return;
+        }
+        workingInv = moved.backpackSlots;
+        workingStats = syncStatsResourcesFromInventory(workingStats, workingInv);
+      }
+      if (workingStats.chestInventories) {
+        const nextMap = { ...workingStats.chestInventories };
+        delete nextMap[target.id];
+        workingStats.chestInventories = nextMap;
+      }
+    }
+
     const refund = getDemolishRefund(target);
-    const nextList = (baseStats.baseStructures || []).filter((s) => s.id !== target.id);
-    const cap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const nextList = (workingStats.baseStructures || []).filter((s) => s.id !== target.id);
+    const cap = getBackpackCapacity(workingStats.backpackLevel ?? 0);
     const granted = grantResourceBundle(
-      { ...baseStats, baseStructures: nextList },
-      baseInv,
+      { ...workingStats, baseStructures: nextList },
+      workingInv,
       { wood: refund.wood || 0, stone: refund.stone || 0, iron: refund.iron || 0 },
       cap,
       true
@@ -840,34 +894,243 @@ export default function App() {
     showToast(`🔥 Recogido del Horno: ${parts.join(' · ')}`);
   }, [stats, inventory, applyStatsSync, showToast]);
 
-  const handleDepositChestItem = useCallback((invIdx: number) => {
+  const resolveTargetChestKind = useCallback(
+    (baseStats: PlayerStats, chestId: string): BaseStructureKind => {
+      const match = (baseStats.baseStructures || []).find((s) => s.id === chestId);
+      if (match && isStorageStructureKind(match.kind)) return match.kind;
+      return activeChestId === chestId ? activeChestKind : 'storage_chest';
+    },
+    [activeChestId, activeChestKind]
+  );
+
+  const handleDepositChestItem = useCallback((chestIdOrIdx: string | number, maybeInvIdx?: number) => {
+    const chestId = typeof chestIdOrIdx === 'string' ? chestIdOrIdx : activeChestId;
+    const invIdx = typeof chestIdOrIdx === 'string' ? (maybeInvIdx ?? 0) : chestIdOrIdx;
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
     const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
-    const chestCap = Math.max(24, (baseStats.storageChest || []).length);
-    const res = transferSlotWithStackMerge(currInv, baseStats.storageChest || [], invIdx, chestCap);
+    const kind = resolveTargetChestKind(baseStats, chestId);
+    const chestCap = getChestCapacityForKind(kind);
+    const chestSlots = resolveChestSlots(baseStats, chestId, kind);
+    const res = transferSlotWithStackMerge(currInv, chestSlots, invIdx, chestCap);
     if (res.transferred <= 0) {
       sound.playEnergyError();
-      showToast('El cofre almacén está lleno.');
+      showToast('El almacén está lleno.');
       return;
     }
     sound.playEquip();
-    const synced = syncStatsResourcesFromInventory({ ...baseStats, storageChest: res.target }, res.source);
+    const withChest = updateChestSlotsInStats(baseStats, chestId, res.target, kind);
+    const synced = syncStatsResourcesFromInventory(withChest, res.source);
     applyStatsSync(synced, res.source);
-  }, [stats, inventory, applyStatsSync, showToast]);
+  }, [stats, inventory, activeChestId, resolveTargetChestKind, applyStatsSync, showToast]);
 
-  const handleWithdrawChestItem = useCallback((chestIdx: number) => {
+  const handleWithdrawChestItem = useCallback((chestIdOrIdx: string | number, maybeChestIdx?: number) => {
+    const chestId = typeof chestIdOrIdx === 'string' ? chestIdOrIdx : activeChestId;
+    const chestIdx = typeof chestIdOrIdx === 'string' ? (maybeChestIdx ?? 0) : chestIdOrIdx;
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
     const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const kind = resolveTargetChestKind(baseStats, chestId);
+    const chestSlots = resolveChestSlots(baseStats, chestId, kind);
     const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
-    const res = transferSlotWithStackMerge(baseStats.storageChest || [], currInv, chestIdx, backpackCap);
+    const res = transferSlotWithStackMerge(chestSlots, currInv, chestIdx, backpackCap);
     if (res.transferred <= 0) {
       sound.playEnergyError();
       showToast('Tu mochila está llena.');
       return;
     }
     sound.playEquip();
-    const synced = syncStatsResourcesFromInventory({ ...baseStats, storageChest: res.source }, res.target);
+    const withChest = updateChestSlotsInStats(baseStats, chestId, res.source, kind);
+    const synced = syncStatsResourcesFromInventory(withChest, res.target);
     applyStatsSync(synced, res.target);
+  }, [stats, inventory, activeChestId, resolveTargetChestKind, applyStatsSync, showToast]);
+
+  const handleTakeAllChest = useCallback((chestId: string) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const kind = resolveTargetChestKind(baseStats, chestId);
+    const chestCap = getChestCapacityForKind(kind);
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const chestSlots = resolveChestSlots(baseStats, chestId, kind);
+    const res = takeAllFromChest(chestSlots, currInv, backpackCap, chestCap);
+    if (res.movedStacks === 0) {
+      sound.playEnergyError();
+      showToast(res.leftoverStacks > 0 ? 'Tu mochila está llena.' : 'El cofre ya está vacío.');
+      return;
+    }
+    const withChest = updateChestSlotsInStats(baseStats, chestId, res.chestSlots, kind);
+    const synced = syncStatsResourcesFromInventory(withChest, res.backpackSlots);
+    applyStatsSync(synced, res.backpackSlots);
+    showToast(
+      res.leftoverStacks > 0
+        ? `Recogidos ${res.movedStacks} lotes (quedan ${res.leftoverStacks} por espacio).`
+        : `📦 ¡Recogidos todos los objetos (${res.movedStacks} lotes)!`
+    );
+  }, [stats, inventory, resolveTargetChestKind, applyStatsSync, showToast]);
+
+  const handleDepositAllChest = useCallback((chestId: string) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const kind = resolveTargetChestKind(baseStats, chestId);
+    const chestCap = getChestCapacityForKind(kind);
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const chestSlots = resolveChestSlots(baseStats, chestId, kind);
+    const res = depositAllToChest(currInv, chestSlots, backpackCap, chestCap, 5);
+    if (res.movedStacks === 0) {
+      sound.playEnergyError();
+      showToast(res.leftoverStacks > 0 ? 'El almacén está lleno.' : 'No hay objetos en la Mochila para guardar.');
+      return;
+    }
+    const withChest = updateChestSlotsInStats(baseStats, chestId, res.chestSlots, kind);
+    const synced = syncStatsResourcesFromInventory(withChest, res.backpackSlots);
+    applyStatsSync(synced, res.backpackSlots);
+    showToast(`📦 ¡Depositados ${res.movedStacks} lotes en el almacén!`);
+  }, [stats, inventory, resolveTargetChestKind, applyStatsSync, showToast]);
+
+  const handleSortChest = useCallback((chestId: string) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const kind = resolveTargetChestKind(baseStats, chestId);
+    const chestCap = getChestCapacityForKind(kind);
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const sortedChest = sortAndMergeSlots(resolveChestSlots(baseStats, chestId, kind), chestCap);
+    // Preserve quick pockets (0..4) while sorting backpack slots (5..backpackCap-1)
+    const pockets = currInv.slice(0, 5);
+    const sortedBag = sortAndMergeSlots(currInv.slice(5, backpackCap), Math.max(0, backpackCap - 5));
+    const mergedInv = [...pockets, ...sortedBag];
+    const withChest = updateChestSlotsInStats(baseStats, chestId, sortedChest, kind);
+    const synced = syncStatsResourcesFromInventory(withChest, mergedInv);
+    applyStatsSync(synced, mergedInv);
+    showToast('⊞ Objetos ordenados y apilados.');
+  }, [stats, inventory, resolveTargetChestKind, applyStatsSync, showToast]);
+
+  const handleDepositLootChestItem = useCallback((_chestId: string, invIdx: number) => {
+    if (!lootChest) return;
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const cap = Math.max(20, lootChest.slots.length);
+    const res = transferSlotWithStackMerge(currInv, [...lootChest.slots], invIdx, cap);
+    if (res.transferred <= 0) {
+      sound.playEnergyError();
+      showToast('El cofre está lleno.');
+      return;
+    }
+    sound.playEquip();
+    engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, res.target);
+    setLootChest((prev) => (prev ? { ...prev, slots: res.target } : null));
+    const synced = syncStatsResourcesFromInventory(baseStats, res.source);
+    applyStatsSync(synced, res.source);
+  }, [lootChest, stats, inventory, applyStatsSync, showToast]);
+
+  const handleWithdrawLootChestItem = useCallback((_chestId: string, chestIdx: number) => {
+    if (!lootChest) return;
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const res = transferSlotWithStackMerge([...lootChest.slots], currInv, chestIdx, backpackCap);
+    if (res.transferred <= 0) {
+      sound.playEnergyError();
+      showToast('Tu mochila está llena.');
+      return;
+    }
+    sound.playEquip();
+    engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, res.source);
+    setLootChest((prev) => (prev ? { ...prev, slots: res.source } : null));
+    const synced = syncStatsResourcesFromInventory(baseStats, res.target);
+    applyStatsSync(synced, res.target);
+  }, [lootChest, stats, inventory, applyStatsSync, showToast]);
+
+  const handleTakeAllLootChest = useCallback(() => {
+    if (!lootChest) return;
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const chestCap = Math.max(20, lootChest.slots.length);
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const res = takeAllFromChest([...lootChest.slots], currInv, backpackCap, chestCap);
+    if (res.movedStacks === 0) {
+      sound.playEnergyError();
+      showToast(res.leftoverStacks > 0 ? 'Tu mochila está llena.' : 'El cofre ya está vacío.');
+      return;
+    }
+    sound.playEquip();
+    engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, res.chestSlots);
+    setLootChest((prev) => (prev ? { ...prev, slots: res.chestSlots } : null));
+    const synced = syncStatsResourcesFromInventory(baseStats, res.backpackSlots);
+    applyStatsSync(synced, res.backpackSlots);
+    showToast(
+      res.leftoverStacks > 0
+        ? `Recogidos ${res.movedStacks} lotes (quedan ${res.leftoverStacks} por espacio).`
+        : `📦 ¡Todo el botín recogido (${res.movedStacks} lotes)!`
+    );
+  }, [lootChest, stats, inventory, applyStatsSync, showToast]);
+
+  const handleDepositAllLootChest = useCallback(() => {
+    if (!lootChest) return;
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const chestCap = Math.max(20, lootChest.slots.length);
+    const backpackCap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const res = depositAllToChest(currInv, [...lootChest.slots], backpackCap, chestCap, 5);
+    if (res.movedStacks === 0) {
+      sound.playEnergyError();
+      showToast(res.leftoverStacks > 0 ? 'El cofre está lleno.' : 'No hay objetos en la Mochila.');
+      return;
+    }
+    sound.playEquip();
+    engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, res.chestSlots);
+    setLootChest((prev) => (prev ? { ...prev, slots: res.chestSlots } : null));
+    const synced = syncStatsResourcesFromInventory(baseStats, res.backpackSlots);
+    applyStatsSync(synced, res.backpackSlots);
+  }, [lootChest, stats, inventory, applyStatsSync, showToast]);
+
+  const handleSortLootChest = useCallback(() => {
+    if (!lootChest) return;
+    const chestCap = Math.max(20, lootChest.slots.length);
+    const sorted = sortAndMergeSlots([...lootChest.slots], chestCap);
+    engineRef.current?.updateWorldChestLootSlots(lootChest.chestKey, sorted);
+    setLootChest((prev) => (prev ? { ...prev, slots: sorted } : null));
+    showToast('⊞ Botín ordenado.');
+  }, [lootChest, showToast]);
+
+  const handleSplitInventoryItem = useCallback((invIdx: number) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const currInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    const cap = getBackpackCapacity(baseStats.backpackLevel ?? 0);
+    const res = splitInventorySlotStack(currInv, invIdx, cap);
+    if (!res.split) {
+      sound.playEnergyError();
+      showToast(res.reason || 'No se pudo dividir la pila.');
+      return;
+    }
+    const synced = syncStatsResourcesFromInventory(baseStats, res.slots);
+    applyStatsSync(synced, res.slots);
+    showToast('Pila dividida en dos.');
+  }, [stats, inventory, applyStatsSync, showToast]);
+
+  const handleApplyChestDye = useCallback((chestId: string, option: DyeOption) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    let workingInv = [...(engineRef.current ? engineRef.current.inventory : inventory)];
+    let workingStats: PlayerStats = { ...baseStats };
+
+    if (option.dyeKey) {
+      const consumed = consumeResourceFromInventory(workingInv, option.dyeKey, 1);
+      if (consumed.success) {
+        workingInv = consumed.inventory;
+        workingStats = syncStatsResourcesFromInventory(workingStats, workingInv);
+      } else if ((workingStats[option.dyeKey] || 0) >= 1) {
+        workingStats[option.dyeKey] = Math.max(0, (workingStats[option.dyeKey] || 0) - 1);
+      } else {
+        sound.playEnergyError();
+        showToast(`Necesitas 1 ${option.name} (destílalo en Alquimia).`);
+        return;
+      }
+    }
+
+    const updatedStructures = (workingStats.baseStructures || []).map((s) =>
+      s.id === chestId ? { ...s, dyeColor: option.hex || undefined } : s
+    );
+    workingStats.baseStructures = updatedStructures;
+    sound.playPickup();
+    applyStatsSync(workingStats, workingInv);
+    showToast(`🖌️ Almacén teñido de ${option.name}.`);
   }, [stats, inventory, applyStatsSync, showToast]);
 
   const handleSalvageInventorySlot = useCallback((invIdx: number) => {
@@ -1283,11 +1546,10 @@ export default function App() {
           setCraftingOpenKey((k) => k + 1);
           setIsCraftingOpen(true);
         },
-        onOpenStorage: () => {
-          setStationMode('storage');
-          setCraftingInitialTab('storage');
-          setCraftingOpenKey((k) => k + 1);
-          setIsCraftingOpen(true);
+        onOpenStorage: (chestId?: string, chestKind?: BaseStructureKind) => {
+          setActiveChestId(chestId || 'base_st_chest');
+          setActiveChestKind(chestKind || 'storage_chest');
+          setIsStorageOpen(true);
         },
         onOpenRecipes: () => {
           setStationMode('pocket');
@@ -1351,10 +1613,19 @@ export default function App() {
           persistState(engine.player.stats, engine.inventory, mails, redeemedCodes, dailyStreak, lastDailyClaimTime, engine.quests);
         },
         onChestLoot: (loot) => {
-          let msg = `¡Cofre abierto! +${loot.gold} 🪙 Oro, +${loot.wood} 🪵 Madera`;
+          let msg = loot.wood > 0
+            ? `¡Cofre abierto! +${loot.gold} 🪙 Oro, +${loot.wood} 🪵 Madera`
+            : `¡Cofre abierto! +${loot.gold} 🪙 Oro`;
           if (loot.swordName) msg += ` y ${loot.swordName}`;
           if (loot.artifactName) msg += ` y ${loot.artifactName}`;
           showToast(msg);
+        },
+        onChestOpenProgress: (progressState) => {
+          setChestOpenProgress(progressState);
+        },
+        onOpenLootChest: (payload) => {
+          setChestOpenProgress(null);
+          setLootChest(payload);
         },
         onInventoryUpdate: (updatedInv) => {
           setInventory([...updatedInv]);
@@ -1622,6 +1893,14 @@ export default function App() {
     setCraftingOpenKey((k) => k + 1);
     setIsCraftingOpen(true);
     engineRef.current?.emitPrologueEvent({ type: 'open_forge' });
+  }, []);
+
+  const openRecipesModal = useCallback(() => {
+    sound.playUiClick();
+    setStationMode('pocket');
+    setCraftingInitialTab('recipes');
+    setCraftingOpenKey((k) => k + 1);
+    setIsCraftingOpen(true);
   }, []);
 
   const openInventoryModal = useCallback(() => {
@@ -2160,6 +2439,34 @@ export default function App() {
     applyStatsSync(nextStats, [...engineRef.current.inventory]);
   }, [applyStatsSync, showToast]);
 
+  const handleCraftDyeRecipe = useCallback((rec: DyeCraftRecipe) => {
+    const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
+    const baseInv = engineRef.current ? engineRef.current.inventory : inventory;
+    const spent = spendUnifiedCost(baseStats, baseInv, rec.cost);
+    if (!spent.ok) {
+      sound.playEnergyError();
+      showToast('Materiales insuficientes para destilar este tinte.');
+      return;
+    }
+    const cap = getBackpackCapacity(spent.stats.backpackLevel ?? 0);
+    const granted = grantResourceBundle(
+      {
+        ...spent.stats,
+        itemsCrafted: (spent.stats.itemsCrafted || 0) + 1,
+      },
+      spent.inventory,
+      { [rec.dyeKey]: 1 },
+      cap,
+      true
+    );
+    if (engineRef.current) {
+      engineRef.current.emitQuestEvent('item_crafted', 1);
+    }
+    sound.playPickup();
+    applyStatsSync(granted.stats, granted.inventory);
+    showToast(`🖌️ ¡${rec.name} destilado! Úsalo en cualquier cofre o estante.`);
+  }, [stats, inventory, applyStatsSync, showToast]);
+
   const handleCraftCarpentryRecipe = useCallback((rec: CarpentryRecipe) => {
     const baseStats = engineRef.current ? engineRef.current.player.stats : stats;
     const baseInv = engineRef.current ? engineRef.current.inventory : inventory;
@@ -2561,6 +2868,9 @@ export default function App() {
             cameraPreset={cameraPreset}
             quickHealCount={inventory.reduce((sum, s) => sum + (s && s.type === 'potion' && (s.healHp || 0) > 0 ? s.count : 0), 0)}
             onQuickHeal={() => engineRef.current?.quickHeal()}
+            quickMpCount={inventory.reduce((sum, s) => sum + (s && s.type === 'potion' && ((s.restoreMp || 0) > 0 || (s.restoreEnergy || 0) > 0) ? s.count : 0), 0)}
+            onQuickRestoreMp={() => engineRef.current?.quickRestoreMp()}
+            showTouchControls={settings.showTouchControls}
             backpackUsed={countOccupiedSlots(inventory, getBackpackCapacity(stats.backpackLevel ?? 0)).used}
             backpackCap={getBackpackCapacity(stats.backpackLevel ?? 0)}
             fps={liveFps}
@@ -2574,6 +2884,11 @@ export default function App() {
             onOpenSettings={() => setIsSettingsOpen(true)}
             onOpenInventory={openInventoryModal}
             onOpenCrafting={openCraftingModal}
+            onOpenRecipes={openRecipesModal}
+            onOpenSkills={() => {
+              sound.playUiClick();
+              setIsCharacterOpen(true);
+            }}
             onOpenShop={() => setIsShopOpen(true)}
             onOpenGacha={() => setIsGachaOpen(true)}
             onOpenCharacter={() => setIsCharacterOpen(true)}
@@ -2638,6 +2953,13 @@ export default function App() {
               ultimateCooldownPercent={ultimateCooldownPercent}
               onOpenInventory={openInventoryModal}
               onOpenCrafting={openCraftingModal}
+              quickHealCount={inventory.reduce((sum, s) => sum + (s && s.type === 'potion' && (s.healHp || 0) > 0 ? s.count : 0), 0)}
+              fishCount={stats.fish}
+              quickMpCount={inventory.reduce((sum, s) => sum + (s && s.type === 'potion' && ((s.restoreMp || 0) > 0 || (s.restoreEnergy || 0) > 0) ? s.count : 0), 0)}
+              hpPercent={(stats.hp / Math.max(1, stats.maxHp)) * 100}
+              mpPercent={(stats.mp / Math.max(1, stats.maxMp)) * 100}
+              onQuickHeal={() => engineRef.current?.quickHeal()}
+              onQuickRestoreMp={() => engineRef.current?.quickRestoreMp()}
               layout={settings.controlsLayout}
               scale={settings.controlsScale}
               visible={settings.showTouchControls}
@@ -2707,6 +3029,37 @@ export default function App() {
             setIsBuildMode(false);
           }}
         />
+      )}
+
+      {/* 4-second interactive "Abrir cofre" progress bar */}
+      {gameState === 'playing' && chestOpenProgress && !anyModalOpen && (
+        <div
+          data-testid="chest-open-progress"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[65] w-[260px] max-w-[88vw] rounded-xl border border-[#b68947] bg-[#1a130e]/95 px-3 py-2.5 shadow-[0_12px_32px_rgba(0,0,0,0.75)]"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#f7e7c1]">
+            <span className="flex items-center gap-1.5">
+              <span>🧰</span>
+              <span>Abriendo cofre...</span>
+            </span>
+            <span className="font-mono text-[#fbbf24]">
+              {chestOpenProgress.remainingSec.toFixed(1)}s
+            </span>
+          </div>
+          <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full border border-[#7c5c33] bg-[#0e0a07]">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-[#d97706] via-[#f59e0b] to-[#fde047] transition-[width] duration-75"
+              style={{ width: `${Math.min(100, Math.round(chestOpenProgress.progress * 100))}%` }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => engineRef.current?.cancelOpeningChest()}
+            className="mt-1.5 w-full rounded border border-[#5f492e] bg-[#2a1f16] py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#d6be93] hover:bg-[#3a2a1e]"
+          >
+            Cancelar
+          </button>
+        </div>
       )}
 
       {/* Last Day on Earth Style 30km Regional Map + Energy (500 max, +10/min) */}
@@ -2794,8 +3147,74 @@ export default function App() {
         onUnlockSkill={handleUnlockSkill}
         onUpgradeSkill={handleUpgradeSkill}
         onUseItem={handleUseItem}
+        onSplitItem={handleSplitInventoryItem}
         onDropItem={handleDropItem}
       />
+
+      {/* Dual-Panel Storage Chest / Shelf + Dye Customization Modal */}
+      <StorageChestModal
+        isOpen={isStorageOpen}
+        onClose={() => setIsStorageOpen(false)}
+        stats={stats}
+        inventory={inventory}
+        chestStructure={
+          (stats.baseStructures || []).find((s) => s.id === activeChestId) || {
+            id: activeChestId,
+            kind: activeChestKind,
+            tier: 1,
+            gx: 0,
+            gy: 0,
+            x: 0,
+            y: 0,
+            rotation: 0,
+            hp: 100,
+            maxHp: 100,
+          }
+        }
+        onDepositItem={(cId, invIdx) => handleDepositChestItem(cId, invIdx)}
+        onWithdrawItem={(cId, cIdx) => handleWithdrawChestItem(cId, cIdx)}
+        onTakeAll={handleTakeAllChest}
+        onDepositAll={handleDepositAllChest}
+        onSortChest={handleSortChest}
+        onUseInventoryItem={handleUseItem}
+        onSplitInventoryItem={handleSplitInventoryItem}
+        onDropInventoryItem={handleDropItem}
+        onApplyChestDye={handleApplyChestDye}
+      />
+
+      {/* World / Dungeon Chest Dual-Panel Loot Modal */}
+      {lootChest && (
+        <StorageChestModal
+          isOpen={true}
+          lootMode={true}
+          lootTitle={`${lootChest.title}${lootChest.gold > 0 ? ` · +${lootChest.gold} Oro` : ''}`}
+          externalSlots={lootChest.slots}
+          onClose={() => setLootChest(null)}
+          stats={stats}
+          inventory={inventory}
+          chestStructure={{
+            id: lootChest.chestKey,
+            kind: 'storage_chest',
+            tier: 1,
+            gx: 0,
+            gy: 0,
+            x: 0,
+            y: 0,
+            rotation: 0,
+            hp: 100,
+            maxHp: 100,
+          }}
+          onDepositItem={handleDepositLootChestItem}
+          onWithdrawItem={handleWithdrawLootChestItem}
+          onTakeAll={handleTakeAllLootChest}
+          onDepositAll={handleDepositAllLootChest}
+          onSortChest={handleSortLootChest}
+          onUseInventoryItem={handleUseItem}
+          onSplitInventoryItem={handleSplitInventoryItem}
+          onDropInventoryItem={handleDropItem}
+          onApplyChestDye={() => {}}
+        />
+      )}
 
       {/* Crafting / Forge Modal (Strict Pocket vs Base Station Isolation) */}
       <CraftingModal
@@ -2814,6 +3233,7 @@ export default function App() {
         onCraftArtifact={handleCraftArtifact}
         onCraftPotion={handleCraftPotion}
         onCraftPotionRecipe={handleCraftPotionRecipe}
+        onCraftDyeRecipe={handleCraftDyeRecipe}
         onCraftCarpentryRecipe={handleCraftCarpentryRecipe}
         onRecycleRecipe={handleRecycleRecipe}
         onSalvageInventorySlot={handleSalvageInventorySlot}
@@ -2822,8 +3242,8 @@ export default function App() {
         onCraftEssentialRecipe={handleCraftEssentialRecipe}
         onStartSmelt={handleStartSmelt}
         onCollectSmelt={handleCollectSmelt}
-        onDepositChestItem={handleDepositChestItem}
-        onWithdrawChestItem={handleWithdrawChestItem}
+        onDepositChestItem={(invIdx) => handleDepositChestItem(invIdx)}
+        onWithdrawChestItem={(chestIdx) => handleWithdrawChestItem(chestIdx)}
         onOpenBuildMode={() => {
           if (currentDungeon !== 'survival_base') {
             engineRef.current?.enterSurvivalBase();

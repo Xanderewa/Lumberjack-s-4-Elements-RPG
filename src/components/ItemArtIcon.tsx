@@ -30,6 +30,15 @@ export type ArtKind =
   | 'mat_scrap'
   | 'mat_leather'
   | 'mat_fiber'
+  | 'mat_dye_red'
+  | 'mat_dye_green'
+  | 'mat_dye_blue'
+  | 'mat_dye_gold'
+  | 'mat_dye_purple'
+  | 'storage_chest'
+  | 'large_chest'
+  | 'royal_chest'
+  | 'storage_shelf'
   | 'mat_ruby'
   | 'mat_sapphire'
   | 'mat_emerald'
@@ -537,6 +546,103 @@ export const ItemArtIcon: React.FC<ItemArtIconProps> = ({
           <path d="M12 10 L21 10 L22 22 L11 22 Z" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1" />
         </g>
       )}
+
+      {/* --- 5 DYE BOTTLES --- */}
+      {(kind === 'mat_dye_red' ||
+        kind === 'mat_dye_green' ||
+        kind === 'mat_dye_blue' ||
+        kind === 'mat_dye_gold' ||
+        kind === 'mat_dye_purple') && (
+        <g>
+          {(() => {
+            const fillHex =
+              kind === 'mat_dye_red'
+                ? '#dc2626'
+                : kind === 'mat_dye_green'
+                  ? '#16a34a'
+                  : kind === 'mat_dye_blue'
+                    ? '#2563eb'
+                    : kind === 'mat_dye_gold'
+                      ? '#eab308'
+                      : '#9333ea';
+            const hiHex =
+              kind === 'mat_dye_red'
+                ? '#fca5a5'
+                : kind === 'mat_dye_green'
+                  ? '#86efac'
+                  : kind === 'mat_dye_blue'
+                    ? '#93c5fd'
+                    : kind === 'mat_dye_gold'
+                      ? '#fef08a'
+                      : '#d8b4fe';
+            return (
+              <>
+                <rect x="19" y="6" width="10" height="5" rx="1.5" fill="#a16207" stroke="#2c1810" strokeWidth="1" />
+                <rect x="17" y="10" width="14" height="3.5" rx="1.2" fill="#e2e8f0" stroke="#334155" strokeWidth="0.9" />
+                <path
+                  d="M18 14 L30 14 L36 22 Q38 35 32 40 L16 40 Q10 35 12 22 Z"
+                  fill="#0f172a"
+                  fillOpacity="0.65"
+                  stroke="#cbd5e1"
+                  strokeWidth="1.3"
+                />
+                <path d="M14 23 L34 23 Q36 34 31 38.5 L17 38.5 Q12 34 14 23 Z" fill={fillHex} />
+                <ellipse cx="24" cy="23.5" rx="9" ry="2.2" fill={hiHex} opacity="0.8" />
+                <circle cx="19" cy="29" r="2.2" fill="#ffffff" opacity="0.55" />
+                <path d="M16 12 Q24 14 32 12" fill="none" stroke="#92400e" strokeWidth="1.3" />
+              </>
+            );
+          })()}
+        </g>
+      )}
+
+      {/* --- 4 STORAGE STRUCTURES --- */}
+      {kind === 'storage_chest' && (
+        <g>
+          <rect x="9" y="21" width="30" height="17" rx="2" fill="#8b5a2b" stroke="#2c1810" strokeWidth="1.2" />
+          <path d="M9 21 Q24 10 39 21 Z" fill="#a06834" stroke="#2c1810" strokeWidth="1.2" />
+          <rect x="14" y="16" width="4" height="22" fill="#64748b" />
+          <rect x="30" y="16" width="4" height="22" fill="#64748b" />
+          <rect x="21" y="21" width="6" height="7" rx="1" fill="#facc15" stroke="#78350f" strokeWidth="0.9" />
+        </g>
+      )}
+      {kind === 'large_chest' && (
+        <g>
+          <rect x="6" y="15" width="36" height="24" rx="2" fill="#7c4d25" stroke="#1e1b18" strokeWidth="1.3" />
+          <rect x="6" y="15" width="36" height="6" rx="1" fill="#5c3a1e" stroke="#1e1b18" strokeWidth="1.1" />
+          <rect x="6" y="15" width="5" height="24" fill="#475569" />
+          <rect x="37" y="15" width="5" height="24" fill="#475569" />
+          <rect x="15" y="15" width="3.5" height="24" fill="#64748b" />
+          <rect x="29.5" y="15" width="3.5" height="24" fill="#64748b" />
+          <rect x="14.5" y="22" width="4.5" height="5.5" rx="1" fill="#e2e8f0" stroke="#0f172a" strokeWidth="0.8" />
+          <rect x="29" y="22" width="4.5" height="5.5" rx="1" fill="#e2e8f0" stroke="#0f172a" strokeWidth="0.8" />
+        </g>
+      )}
+      {kind === 'royal_chest' && (
+        <g>
+          <rect x="7" y="14" width="34" height="24" rx="2.5" fill="#7f1d1d" stroke="#f59e0b" strokeWidth="1.4" />
+          <rect x="7" y="14" width="34" height="6" rx="1" fill="#991b1b" stroke="#fbbf24" strokeWidth="1.1" />
+          <rect x="13" y="14" width="3.5" height="22" fill="#10b981" />
+          <rect x="31.5" y="14" width="3.5" height="22" fill="#10b981" />
+          <circle cx="24" cy="28" r="5" fill="#facc15" stroke="#78350f" strokeWidth="1" />
+          <rect x="10" y="38" width="5" height="3.5" fill="#f59e0b" />
+          <rect x="33" y="38" width="5" height="3.5" fill="#f59e0b" />
+        </g>
+      )}
+      {kind === 'storage_shelf' && (
+        <g>
+          <rect x="9" y="8" width="4" height="34" fill="#78350f" stroke="#2c1810" strokeWidth="1" />
+          <rect x="35" y="8" width="4" height="34" fill="#78350f" stroke="#2c1810" strokeWidth="1" />
+          <rect x="9" y="14" width="30" height="3" fill="#a06834" />
+          <rect x="9" y="25" width="30" height="3" fill="#a06834" />
+          <rect x="9" y="36" width="30" height="3" fill="#a06834" />
+          <rect x="15" y="9.5" width="8" height="4.5" fill="#b45309" />
+          <circle cx="29" cy="11.5" r="2.2" fill="#38bdf8" />
+          <rect x="15" y="20" width="9" height="5" fill="#92400e" />
+          <rect x="27" y="21" width="7" height="4" fill="#fef3c7" />
+          <rect x="16" y="30" width="14" height="6" fill="#7c4d25" />
+        </g>
+      )}
     </svg>
   );
 };
@@ -615,6 +721,16 @@ export function resolveInventorySlotVisual(slot: InventorySlot): {
       return { kind: 'mat_leather', rarity: 'raro' };
     case 'mat_fiber':
       return { kind: 'mat_fiber', rarity: 'comun' };
+    case 'mat_dye_red':
+      return { kind: 'mat_dye_red', rarity: 'raro', glowColor: '#ef4444' };
+    case 'mat_dye_green':
+      return { kind: 'mat_dye_green', rarity: 'raro', glowColor: '#22c55e' };
+    case 'mat_dye_blue':
+      return { kind: 'mat_dye_blue', rarity: 'raro', glowColor: '#3b82f6' };
+    case 'mat_dye_gold':
+      return { kind: 'mat_dye_gold', rarity: 'epico', glowColor: '#eab308' };
+    case 'mat_dye_purple':
+      return { kind: 'mat_dye_purple', rarity: 'epico', glowColor: '#a855f7' };
     case 'mat_ruby':
       return { kind: 'mat_ruby', rarity: 'epico', glowColor: '#fb7185' };
     case 'mat_sapphire':

@@ -9,7 +9,7 @@ import { createInitialQuestsState, ensureQuestResets } from './quests';
 import { createInitialPrologueState } from './prologue';
 import { DEFAULT_STARTER_SKINS } from './skins';
 import { createDefaultBaseStructures, normalizeBaseStructuresToPlot } from './survivalBase';
-import { MAX_ENERGY, computeEnergyRegen } from './regionalMap';
+import { MAX_ENERGY, WORLD_ZONE_RESET_MS, computeEnergyRegen } from './regionalMap';
 import { getBackpackCapacity } from './smelting';
 import { DEFAULT_UNLOCKED_SKILLS, MAX_DURABILITY } from './progression';
 import {
@@ -193,7 +193,9 @@ export function createInitialStats(): PlayerStats {
     baseStructures: createDefaultBaseStructures(),
     furnaceQueue: [],
     storageChest: new Array(24).fill(null),
+    chestInventories: {},
     raidedBases: {},
+    worldZonesResetAt: Date.now() + WORLD_ZONE_RESET_MS,
     weaponDurability: { sword_wood: MAX_DURABILITY },
     armorDurability: {},
     toolDurability: { axe: MAX_DURABILITY, pickaxe: MAX_DURABILITY, fishing_rod: MAX_DURABILITY },
@@ -205,6 +207,11 @@ export function createInitialStats(): PlayerStats {
     scrap: 2,
     leather: 4,
     fiber: 4,
+    dyeRed: 0,
+    dyeGreen: 0,
+    dyeBlue: 0,
+    dyeGold: 0,
+    dyePurple: 0,
   };
 }
 
@@ -365,7 +372,20 @@ export function loadGame(): SaveData {
             Array.isArray(data.stats.storageChest) ? data.stats.storageChest : [],
             24
           ),
+          chestInventories:
+            data.stats.chestInventories && typeof data.stats.chestInventories === 'object'
+              ? { ...data.stats.chestInventories }
+              : {},
+          dyeRed: data.stats.dyeRed ?? 0,
+          dyeGreen: data.stats.dyeGreen ?? 0,
+          dyeBlue: data.stats.dyeBlue ?? 0,
+          dyeGold: data.stats.dyeGold ?? 0,
+          dyePurple: data.stats.dyePurple ?? 0,
           raidedBases: data.stats.raidedBases && typeof data.stats.raidedBases === 'object' ? data.stats.raidedBases : {},
+          worldZonesResetAt:
+            typeof data.stats.worldZonesResetAt === 'number' && Number.isFinite(data.stats.worldZonesResetAt)
+              ? data.stats.worldZonesResetAt
+              : Date.now() + WORLD_ZONE_RESET_MS,
           dashCooldown: data.stats.dashCooldown ?? 0,
           dashMaxCooldown: data.stats.dashMaxCooldown ?? 3200,
           dashTimer: 0,

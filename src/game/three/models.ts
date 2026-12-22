@@ -1645,6 +1645,156 @@ export function buildEnemyModel(config: EnemyConfig, mats: MaterialLibrary): THR
     weapon.position.set(0.38, 0.96, 0.26);
     weapon.rotation.x = 0.58;
     body.add(torso, cloak, head, weapon);
+  } else if (t === 'obsidian_spider') {
+    const shellMat = new THREE.MeshStandardMaterial({ color: 0x16121d, metalness: 0.55, roughness: 0.28, flatShading: true });
+    const runeMat = mats.createOreCrystalMaterial('#e879f9', 1.4);
+    const abd = new THREE.Mesh(new THREE.DodecahedronGeometry(0.46, 0), shellMat);
+    abd.position.set(0, 0.52, -0.34);
+    abd.scale.set(1.05, 0.85, 1.3);
+    abd.castShadow = true;
+    const crystalBack = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), runeMat);
+    crystalBack.position.set(0, 0.9, -0.36);
+    const thorax = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), shellMat);
+    thorax.position.set(0, 0.44, 0.28);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+    for (const ex of [-0.14, -0.05, 0.05, 0.14]) {
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.04), eyeMat);
+      eye.position.set(ex, 0.5, 0.56);
+      body.add(eye);
+    }
+    for (let i = 0; i < 4; i++) {
+      const zOff = -0.24 + i * 0.2;
+      for (const side of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.075, 0.08), shellMat);
+        leg.position.set(side * 0.44, 0.56, zOff);
+        leg.rotation.z = side * 0.58;
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.58, 4), i % 2 === 0 ? runeMat : shellMat);
+        tip.position.set(side * 0.72, 0.26, zOff);
+        tip.rotation.z = side * -2.85;
+        body.add(leg, tip);
+      }
+    }
+    body.add(abd, crystalBack, thorax);
+  } else if (t === 'shadow_wraith') {
+    const shroudMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      emissive: 0x3b0764,
+      emissiveIntensity: 0.45,
+      roughness: 0.72,
+      flatShading: true,
+    });
+    const ghostGlow = mats.createOreCrystalMaterial('#38bdf8', 1.35);
+    const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.58, 1.34, 6), shroudMat);
+    mantle.position.y = 0.78;
+    mantle.castShadow = true;
+    const chest = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), ghostGlow);
+    chest.position.set(0, 1.18, 0.22);
+    const cowl = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.58, 6), shroudMat);
+    cowl.position.set(0, 1.66, -0.02);
+    const face = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.22), new THREE.MeshBasicMaterial({ color: 0x020617 }));
+    face.position.set(0, 1.48, 0.08);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    for (const ex of [-0.07, 0.07]) {
+      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.04), eyeMat);
+      eye.position.set(ex, 1.5, 0.2);
+      body.add(eye);
+    }
+    // Floating curved shadow scythe
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.85, 5), mats.ironMetal);
+    pole.position.set(0.52, 1.05, 0.2);
+    pole.rotation.z = -0.18;
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.86, 4), ghostGlow);
+    blade.position.set(0.28, 1.9, 0.26);
+    blade.rotation.z = 1.18;
+    body.add(mantle, chest, cowl, face, pole, blade);
+  } else if (t === 'iron_warden') {
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.88, roughness: 0.26, flatShading: true });
+    const bronzeMat = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.78, roughness: 0.34, flatShading: true });
+    const coreMat = mats.createOreCrystalMaterial('#f97316', 1.3);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.78, 0.46), steelMat);
+    torso.position.y = 1.12;
+    torso.castShadow = true;
+    const chestRune = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), coreMat);
+    chestRune.position.set(0, 1.18, 0.28);
+    const helm = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.42, 6), steelMat);
+    helm.position.y = 1.72;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.06, 0.08), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    visor.position.set(0, 1.72, 0.24);
+    for (const sx of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28, 0), bronzeMat);
+      pauldron.position.set(sx * 0.54, 1.44, 0);
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.34, 4), steelMat);
+      spike.position.set(sx * 0.58, 1.74, 0);
+      spike.rotation.z = sx * -0.3;
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.28), steelMat);
+      leg.position.set(sx * 0.22, 0.36, 0);
+      body.add(pauldron, spike, leg);
+    }
+    const towerShield = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.18, 0.62), bronzeMat);
+    towerShield.position.set(-0.56, 0.92, 0.28);
+    const maceHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.38, 6), mats.bark);
+    maceHandle.position.set(0.56, 1.05, 0.3);
+    maceHandle.rotation.x = 0.45;
+    const maceHead = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), steelMat);
+    maceHead.position.set(0.56, 1.56, 0.58);
+    body.add(torso, chestRune, helm, visor, towerShield, maceHandle, maceHead);
+  } else if (t === 'elemental_shaman') {
+    const cloakMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.78, flatShading: true });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.62, roughness: 0.38, flatShading: true });
+    const orbCyan = mats.createOreCrystalMaterial('#22d3ee', 1.4);
+    const orbFire = mats.createOreCrystalMaterial('#fb923c', 1.4);
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.5, 0.95, 6), cloakMat);
+    skirt.position.y = 0.5;
+    skirt.castShadow = true;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.3), cloakMat);
+    torso.position.y = 1.12;
+    const mask = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.24), trimMat);
+    mask.position.set(0, 1.56, 0.08);
+    for (const sx of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.42, 4), trimMat);
+      horn.position.set(sx * 0.2, 1.88, 0.04);
+      horn.rotation.z = sx * -0.45;
+      body.add(horn);
+    }
+    const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.04, 1.75, 5), mats.bark);
+    staff.position.set(0.48, 0.9, 0.22);
+    const fOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), orbFire);
+    fOrb.position.set(-0.56, 1.45, 0.16);
+    const cOrb = new THREE.Mesh(new THREE.OctahedronGeometry(0.15, 0), orbCyan);
+    cOrb.position.set(0.48, 1.84, 0.22);
+    body.add(skirt, torso, mask, staff, fOrb, cOrb);
+  } else if (t === 'ash_empress') {
+    // Towering Imperial Boss: Emperatriz de la Ceniza
+    const gownMat = new THREE.MeshStandardMaterial({ color: 0x3b0d1e, roughness: 0.62, flatShading: true });
+    const armorMat = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.82, roughness: 0.28, flatShading: true });
+    const emberMat = mats.createOreCrystalMaterial('#fb7185', 1.55);
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.82, 1.45, 7), gownMat);
+    skirt.position.y = 0.74;
+    skirt.castShadow = true;
+    const bodice = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.4), armorMat);
+    bodice.position.y = 1.62;
+    const heart = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), emberMat);
+    heart.position.set(0, 1.66, 0.24);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.34), new THREE.MeshStandardMaterial({ color: 0xe2d5c8, roughness: 0.56, flatShading: true }));
+    head.position.y = 2.18;
+    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 6, 10), armorMat);
+    crownRing.position.set(0, 2.48, 0);
+    crownRing.rotation.x = Math.PI / 2;
+    for (let i = 0; i < 5; i++) {
+      const a = -0.9 + i * 0.45;
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.05, i === 2 ? 0.44 : 0.28, 4), emberMat);
+      spire.position.set(Math.sin(a) * 0.26, 2.66, Math.cos(a) * 0.14);
+      body.add(spire);
+    }
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(0.76, 0.045, 6, 14),
+      new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.88 })
+    );
+    halo.position.set(0, 2.1, -0.34);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.68, 0.14), emberMat);
+    blade.position.set(0.72, 1.62, 0.28);
+    blade.rotation.z = -0.2;
+    body.add(skirt, bodice, heart, head, crownRing, halo, blade);
   } else {
     // Angular dark-fantasy Zombie / Skeleton / Armored Skeleton humanoid rig (zero sphere blobs)
     const isSkel = t.includes('skeleton');

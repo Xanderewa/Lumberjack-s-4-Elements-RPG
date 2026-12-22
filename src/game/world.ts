@@ -351,7 +351,7 @@ export class WorldManager {
           const typeRand = Math.random();
           const treeType = typeRand > 0.85 ? 'ancient' : (typeRand > 0.45 ? 'oak' : 'pine');
           const maxHp = treeType === 'ancient' ? 120 : (treeType === 'oak' ? 65 : 40);
-          const woodYield = treeType === 'ancient' ? 18 : (treeType === 'oak' ? 8 : 5);
+          const woodYield = treeType === 'ancient' ? 3 : (treeType === 'oak' ? 3 : 2);
 
           this.trees.push(new Tree({
             id: treeId++,
@@ -1172,7 +1172,7 @@ export class WorldManager {
         y: gy * TILE_SIZE,
         hp,
         maxHp: hp,
-        woodYield: tType === 'oak' ? 8 : 5,
+        woodYield: tType === 'oak' ? 3 : 2,
         type: tType,
         respawnTimer: 0,
         maxRespawnTimer: 26,
@@ -1228,7 +1228,7 @@ export class WorldManager {
         y: tr.y,
         hp,
         maxHp: hp,
-        woodYield: tr.kind === 'mystic' ? 14 : tr.kind === 'oak' ? 8 : 5,
+        woodYield: tr.kind === 'mystic' ? 3 : tr.kind === 'oak' ? 3 : 2,
         type: tr.kind,
         respawnTimer: 0,
         maxRespawnTimer: 35,

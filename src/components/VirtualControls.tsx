@@ -18,6 +18,13 @@ interface VirtualControlsProps {
   ultimateCooldownPercent: number;
   onOpenInventory: () => void;
   onOpenCrafting: () => void;
+  quickHealCount?: number;
+  fishCount?: number;
+  quickMpCount?: number;
+  hpPercent?: number;
+  mpPercent?: number;
+  onQuickHeal?: () => void;
+  onQuickRestoreMp?: () => void;
   layout: ControlsLayout;
   scale: number;
   visible: boolean;
@@ -30,7 +37,7 @@ interface VirtualControlsProps {
 
 const GROUP_LABELS: Record<ControlGroupId, string> = {
   joystick: 'Joystick',
-  quickActions: 'Mochila/Forja',
+  quickActions: 'Bolsa/Forja',
   attack: 'Acción',
   whirlwind: 'Giro [E]',
   magic: 'Magia [F]',
@@ -54,6 +61,13 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
   ultimateCooldownPercent,
   onOpenInventory,
   onOpenCrafting,
+  quickHealCount = 0,
+  fishCount = 0,
+  quickMpCount = 0,
+  hpPercent = 100,
+  mpPercent = 100,
+  onQuickHeal,
+  onQuickRestoreMp,
   layout,
   scale,
   visible,
@@ -72,7 +86,6 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
   const [isDraggingJoy, setIsDraggingJoy] = useState(false);
   const activeTouchId = useRef<number | null>(null);
 
-  // Drag-and-drop layout editor state
   const dragGroupRef = useRef<{
     id: ControlGroupId;
     startX: number;
@@ -92,7 +105,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
 
   useEffect(() => stopAttackHold, []);
 
-  const radius = 34;
+  const radius = 32;
 
   const handleStartJoy = (clientX: number, clientY: number) => {
     if (isEditing) return;
@@ -178,7 +191,6 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
     };
   }, [isDraggingJoy]);
 
-  // Global pointer drag for layout editing
   useEffect(() => {
     if (!isEditing) return;
 
@@ -241,6 +253,8 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
 
   if (!visible && !isEditing) return null;
 
+  const healCountDisplay = quickHealCount > 0 ? quickHealCount : fishCount;
+
   return (
     <div
       className={`fixed inset-0 select-none z-30 flex flex-col justify-end ${
@@ -270,9 +284,9 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
       )}
 
       {/* Landscape Bottom Controls Anchor Row */}
-      <div className="w-full pb-3.5 sm:pb-5 px-3 sm:px-5 flex items-end justify-between gap-2">
-        {/* Left Anchor: Quick Actions + Virtual Joystick arranged compactly for horizontal viewports */}
-        <div className="flex items-end gap-2.5 pointer-events-none">
+      <div className="w-full pb-2.5 sm:pb-4 px-2.5 sm:px-4 flex items-end justify-between gap-2">
+        {/* LEFT ANCHOR: Circular LDoE Bronze Joystick + Bolsa/Forja */}
+        <div className="flex items-end gap-2 pointer-events-none">
           <div
             className={`pointer-events-auto relative ${editFrameClass('joystick')}`}
             style={groupStyle('joystick')}
@@ -286,7 +300,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
             <div className="flex flex-col items-center">
               <div
                 ref={joystickRef}
-                className="relative w-18 h-18 sm:w-22 sm:h-22 rounded-full bg-slate-950/78 border-2 border-emerald-500/55 flex items-center justify-center shadow-2xl touch-none"
+                className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-[#19120c]/88 border-2 border-[#a87c4f] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.85)] touch-none"
                 onTouchStart={(e) => {
                   if (isEditing) return;
                   e.preventDefault();
@@ -297,30 +311,30 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   handleStartJoy(e.clientX, e.clientY);
                 }}
               >
-                <div className="absolute top-1 text-[7px] font-bold text-emerald-400/60">▲</div>
-                <div className="absolute bottom-1 text-[7px] font-bold text-emerald-400/60">▼</div>
-                <div className="absolute left-1.5 text-[7px] font-bold text-emerald-400/60">◀</div>
-                <div className="absolute right-1.5 text-[7px] font-bold text-emerald-400/60">▶</div>
+                <div className="absolute top-1 text-[7px] font-bold text-amber-400/55">▲</div>
+                <div className="absolute bottom-1 text-[7px] font-bold text-amber-400/55">▼</div>
+                <div className="absolute left-1.5 text-[7px] font-bold text-amber-400/55">◀</div>
+                <div className="absolute right-1.5 text-[7px] font-bold text-amber-400/55">▶</div>
 
-                <div className="w-7 h-7 sm:w-9 sm:h-9 rounded-full border border-emerald-400/25 pointer-events-none" />
+                <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-amber-500/25 pointer-events-none" />
 
                 <div
-                  className={`absolute w-8 h-8 sm:w-9 sm:h-9 rounded-full shadow-lg border-2 border-emerald-300 pointer-events-none ${
+                  className={`absolute w-7 h-7 sm:w-8 sm:h-8 rounded-full shadow-lg border-2 border-[#e0b87a] pointer-events-none ${
                     isDraggingJoy
-                      ? 'bg-emerald-500 ring-4 ring-emerald-400/40 scale-105'
-                      : 'bg-emerald-600/90'
+                      ? 'bg-[#8d6233] ring-4 ring-amber-400/35 scale-105'
+                      : 'bg-[#684723]/95'
                   }`}
                   style={{
                     transform: `translate(${knobPos.x}px, ${knobPos.y}px)`,
                     transition: isDraggingJoy ? 'none' : 'transform 0.15s ease-out',
                   }}
                 >
-                  <div className="w-full h-full rounded-full flex items-center justify-center text-white text-[9px] font-black">
+                  <div className="w-full h-full rounded-full flex items-center justify-center text-amber-100 text-[8px] font-black">
                     ●
                   </div>
                 </div>
               </div>
-              <span className="text-[8px] text-emerald-300 font-bold tracking-wider uppercase mt-0.5 bg-slate-950/75 px-1.5 rounded leading-tight">
+              <span className="text-[8px] text-amber-200 font-bold tracking-wider uppercase mt-0.5 bg-stone-950/80 px-1.5 rounded leading-tight">
                 Mover
               </span>
             </div>
@@ -336,35 +350,89 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                 {GROUP_LABELS.quickActions}
               </span>
             )}
-            <div className="flex flex-col sm:flex-row items-center gap-1.5">
+            <div className="flex items-center gap-1.5">
               <button
                 data-tutorial-target="inventory-btn"
                 onClick={() => !isEditing && onOpenInventory()}
-                className="flex flex-col items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-neutral-900/92 border border-neutral-700 text-neutral-200 shadow-xl active:scale-95 transition-transform cursor-pointer"
+                className="flex flex-col items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#1a130e]/95 border-2 border-[#8b683e] text-amber-100 shadow-xl active:scale-95 transition-transform cursor-pointer hover:border-amber-300"
                 aria-label="Abrir Mochila"
                 title="Mochila (I)"
               >
-                <span className="text-base sm:text-lg leading-none">🎒</span>
-                <span className="text-[7px] sm:text-[8px] font-bold uppercase text-neutral-400 mt-0.5">Bolsa</span>
+                <span className="text-sm sm:text-base leading-none">🎒</span>
+                <span className="text-[6.5px] sm:text-[7px] font-bold uppercase text-amber-300 leading-none mt-0.5">
+                  Bolsa
+                </span>
               </button>
 
               <button
                 data-tutorial-target="forge-btn"
                 onClick={() => !isEditing && onOpenCrafting()}
-                className="flex flex-col items-center justify-center w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-amber-950/92 border border-amber-700/80 text-amber-200 shadow-xl active:scale-95 transition-transform cursor-pointer"
+                className="flex flex-col items-center justify-center w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#24180f]/95 border-2 border-[#a87c4f] text-amber-100 shadow-xl active:scale-95 transition-transform cursor-pointer hover:border-amber-300"
                 aria-label="Abrir Forja"
                 title="Forja (T)"
               >
-                <span className="text-base sm:text-lg leading-none">⚒️</span>
-                <span className="text-[7px] sm:text-[8px] font-bold uppercase text-amber-400 mt-0.5">Forja</span>
+                <span className="text-sm sm:text-base leading-none">⚒️</span>
+                <span className="text-[6.5px] sm:text-[7px] font-bold uppercase text-amber-300 leading-none mt-0.5">
+                  Forja
+                </span>
               </button>
             </div>
           </div>
         </div>
 
-        {/* Right Anchor: 5 Active Skills (2x3 arc) & Primary Attack kept compact on the edge */}
+        {/* RIGHT ANCHOR: 2 Heal/Restore Slots + 5 Active Skills Arc + Primary Acción / Atacar */}
         <div className="flex items-end gap-1.5 sm:gap-2 pointer-events-none">
-          <div className="flex flex-col items-end gap-1.5 pointer-events-none">
+          {/* 2 Quick-Consume Healing / MP-Energy Slots matching LDoE mockup */}
+          {(onQuickHeal || onQuickRestoreMp) && (
+            <div className="pointer-events-auto flex items-center gap-1.5 mb-0.5">
+              {onQuickHeal && (
+                <button
+                  onClick={(e) => {
+                    if (!isEditing) onQuickHeal();
+                    e.currentTarget.blur();
+                  }}
+                  className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    hpPercent < 80 && healCountDisplay > 0
+                      ? 'bg-[#381014] border-rose-400 ring-2 ring-rose-500/40'
+                      : 'bg-[#1a120e]/95 border-[#8b683e] hover:border-rose-400'
+                  }`}
+                  title="Curación Rápida Vida [H]"
+                  aria-label="Curación rápida Vida"
+                >
+                  <span className="text-sm sm:text-base leading-none">
+                    {quickHealCount > 0 ? '🧪' : '🐟'}
+                  </span>
+                  <span className="absolute -bottom-1 -right-1 px-1 rounded-full bg-stone-950 border border-rose-500/80 text-[8px] font-mono font-black text-rose-200 leading-tight">
+                    ×{healCountDisplay}
+                  </span>
+                </button>
+              )}
+
+              {onQuickRestoreMp && (
+                <button
+                  onClick={(e) => {
+                    if (!isEditing) onQuickRestoreMp();
+                    e.currentTarget.blur();
+                  }}
+                  className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    mpPercent < 70 && quickMpCount > 0
+                      ? 'bg-[#0e2236] border-sky-400 ring-2 ring-sky-500/40'
+                      : 'bg-[#1a120e]/95 border-[#8b683e] hover:border-sky-400'
+                  }`}
+                  title="Restaurar Maná / Vigor [K]"
+                  aria-label="Curación rápida Maná"
+                >
+                  <span className="text-sm sm:text-base leading-none">💧</span>
+                  <span className="absolute -bottom-1 -right-1 px-1 rounded-full bg-stone-950 border border-sky-500/80 text-[8px] font-mono font-black text-sky-200 leading-tight">
+                    ×{quickMpCount}
+                  </span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* 5 Skills (2 top + 3 bottom) */}
+          <div className="flex flex-col items-end gap-1 pointer-events-none">
             {/* Upper row: Dash [Q] + Ultimate [R] */}
             <div className="flex items-end gap-1.5 pointer-events-none">
               {/* Dash [Q] */}
@@ -381,17 +449,17 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                 <div className="flex flex-col items-center">
                   <button
                     onClick={() => !isEditing && onDash()}
-                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    className={`relative overflow-hidden w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
                       !isUnlocked('dash') && !isEditing
                         ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
                         : dashCooldownPercent > 0 && !isEditing
                           ? 'bg-neutral-900/90 border-neutral-600 text-neutral-400'
-                          : 'border-emerald-400 bg-gradient-to-tr from-emerald-700 to-teal-500 text-white'
+                          : 'border-emerald-400 bg-gradient-to-tr from-emerald-800 to-teal-500 text-white'
                     }`}
                     aria-label="Dash Táctico"
                     title="Dash Táctico (Q / Shift)"
                   >
-                    <span className="relative z-10 text-sm sm:text-base">{isUnlocked('dash') ? '💨' : '🔒'}</span>
+                    <span className="relative z-10 text-xs sm:text-sm">{isUnlocked('dash') ? '💨' : '🔒'}</span>
                     {dashCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -399,7 +467,9 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                       />
                     )}
                   </button>
-                  <span className="text-[7px] sm:text-[8px] text-emerald-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[Q]</span>
+                  <span className="text-[7px] text-emerald-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">
+                    [Q]
+                  </span>
                 </div>
               </div>
 
@@ -417,7 +487,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                 <div className="flex flex-col items-center">
                   <button
                     onClick={() => !isEditing && onUltimate()}
-                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    className={`relative overflow-hidden w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
                       !isUnlocked('ultimate') && !isEditing
                         ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
                         : ultimateCooldownPercent > 0 && !isEditing
@@ -425,9 +495,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                           : 'border-fuchsia-400 bg-gradient-to-tr from-purple-700 via-fuchsia-600 to-amber-500 text-white ring-1 ring-fuchsia-300/60'
                     }`}
                     aria-label="Definitiva de Clase"
-                    title={isUnlocked('ultimate') ? 'Definitiva de Clase (R)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
+                    title={
+                      isUnlocked('ultimate')
+                        ? 'Definitiva de Clase (R)'
+                        : 'Bloqueada · Desbloquéala en Personaje > Habilidades'
+                    }
                   >
-                    <span className="relative z-10 text-sm sm:text-base">{isUnlocked('ultimate') ? '💥' : '🔒'}</span>
+                    <span className="relative z-10 text-xs sm:text-sm">
+                      {isUnlocked('ultimate') ? '💥' : '🔒'}
+                    </span>
                     {ultimateCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -435,7 +511,9 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                       />
                     )}
                   </button>
-                  <span className="text-[7px] sm:text-[8px] text-fuchsia-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[R]</span>
+                  <span className="text-[7px] text-fuchsia-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">
+                    [R]
+                  </span>
                 </div>
               </div>
             </div>
@@ -456,7 +534,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                 <div className="flex flex-col items-center">
                   <button
                     onClick={() => !isEditing && onIceShield()}
-                    className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
                       !isUnlocked('ice_shield') && !isEditing
                         ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
                         : iceShieldCooldownPercent > 0 && !isEditing
@@ -464,9 +542,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                           : 'border-cyan-400 bg-gradient-to-tr from-cyan-700 to-sky-500 text-white'
                     }`}
                     aria-label="Escudo y Nova Glacial"
-                    title={isUnlocked('ice_shield') ? 'Escudo + Nova Glacial (G)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
+                    title={
+                      isUnlocked('ice_shield')
+                        ? 'Escudo + Nova Glacial (G)'
+                        : 'Bloqueada · Desbloquéala en Personaje > Habilidades'
+                    }
                   >
-                    <span className="relative z-10 text-base sm:text-lg">{isUnlocked('ice_shield') ? '❄️' : '🔒'}</span>
+                    <span className="relative z-10 text-sm sm:text-base">
+                      {isUnlocked('ice_shield') ? '❄️' : '🔒'}
+                    </span>
                     {iceShieldCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -474,7 +558,9 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                       />
                     )}
                   </button>
-                  <span className="text-[7px] sm:text-[8px] text-cyan-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[G]</span>
+                  <span className="text-[7px] text-cyan-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">
+                    [G]
+                  </span>
                 </div>
               </div>
 
@@ -492,7 +578,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                 <div className="flex flex-col items-center">
                   <button
                     onClick={() => !isEditing && onCastMagic()}
-                    className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
                       !isUnlocked('magic') && !isEditing
                         ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
                         : magicCooldownPercent > 0 && !isEditing
@@ -500,9 +586,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                           : 'border-sky-400 bg-gradient-to-tr from-sky-600 to-cyan-500 text-white'
                     }`}
                     aria-label="Disparo Mágico"
-                    title={isUnlocked('magic') ? 'Magia Elemental (F)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
+                    title={
+                      isUnlocked('magic')
+                        ? 'Magia Elemental (F)'
+                        : 'Bloqueada · Desbloquéala en Personaje > Habilidades'
+                    }
                   >
-                    <span className="relative z-10 text-base sm:text-lg">{isUnlocked('magic') ? '🔮' : '🔒'}</span>
+                    <span className="relative z-10 text-sm sm:text-base">
+                      {isUnlocked('magic') ? '🔮' : '🔒'}
+                    </span>
                     {magicCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -510,7 +602,9 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                       />
                     )}
                   </button>
-                  <span className="text-[7px] sm:text-[8px] text-sky-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[F]</span>
+                  <span className="text-[7px] text-sky-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">
+                    [F]
+                  </span>
                 </div>
               </div>
 
@@ -529,7 +623,7 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                   <button
                     data-tutorial-target="skill-btn"
                     onClick={() => !isEditing && onWhirlwind()}
-                    className={`relative overflow-hidden w-10 h-10 sm:w-11 sm:h-11 rounded-xl border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
+                    className={`relative overflow-hidden w-9 h-9 sm:w-10 sm:h-10 rounded-full border-2 flex items-center justify-center shadow-lg active:scale-90 transition-transform cursor-pointer ${
                       !isUnlocked('whirlwind') && !isEditing
                         ? 'bg-stone-950/90 border-stone-700 text-stone-500 opacity-65'
                         : whirlwindCooldownPercent > 0 && !isEditing
@@ -537,9 +631,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                           : 'border-amber-400 bg-gradient-to-tr from-amber-600 to-yellow-500 text-white'
                     }`}
                     aria-label="Giro de Hacha"
-                    title={isUnlocked('whirlwind') ? 'Giro de Hacha 360° (E)' : 'Bloqueada · Desbloquéala en Personaje > Habilidades'}
+                    title={
+                      isUnlocked('whirlwind')
+                        ? 'Giro de Hacha 360° (E)'
+                        : 'Bloqueada · Desbloquéala en Personaje > Habilidades'
+                    }
                   >
-                    <span className="relative z-10 text-base sm:text-lg">{isUnlocked('whirlwind') ? '🌪️' : '🔒'}</span>
+                    <span className="relative z-10 text-sm sm:text-base">
+                      {isUnlocked('whirlwind') ? '🌪️' : '🔒'}
+                    </span>
                     {whirlwindCooldownPercent > 0 && !isEditing && (
                       <div
                         className="absolute bottom-0 left-0 right-0 bg-black/65 pointer-events-none"
@@ -547,13 +647,15 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                       />
                     )}
                   </button>
-                  <span className="text-[7px] sm:text-[8px] text-amber-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">[E]</span>
+                  <span className="text-[7px] text-amber-300 font-bold uppercase mt-0.5 bg-slate-950/80 px-1 rounded leading-tight">
+                    [E]
+                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Primary Attack */}
+          {/* Primary Attack / Acción Button */}
           <div
             className={`pointer-events-auto relative ${editFrameClass('attack')}`}
             style={groupStyle('attack')}
@@ -578,14 +680,14 @@ export const VirtualControls: React.FC<VirtualControlsProps> = React.memo(({
                 onPointerUp={stopAttackHold}
                 onPointerLeave={stopAttackHold}
                 onPointerCancel={stopAttackHold}
-                className="w-13 h-13 sm:w-15 sm:h-15 rounded-2xl bg-gradient-to-tr from-red-600 to-orange-500 border-2 border-orange-300 shadow-2xl flex items-center justify-center text-white active:scale-90 transition-transform ring-2 ring-orange-500/40 cursor-pointer touch-none"
+                className="w-13 h-13 sm:w-15 sm:h-15 rounded-full bg-gradient-to-tr from-[#7c3e18] via-[#b45309] to-[#d97706] border-2 border-[#f3c677] shadow-[0_8px_24px_rgba(0,0,0,0.85)] flex items-center justify-center text-white active:scale-90 transition-transform ring-2 ring-amber-500/35 cursor-pointer touch-none"
                 aria-label="Atacar"
                 title="Atacar / Acción (Mantén o pulsa Espacio)"
               >
                 <span className="text-2xl sm:text-3xl">⚔️</span>
               </button>
-              <span className="text-[8px] sm:text-[9px] text-orange-200 font-bold uppercase mt-0.5 tracking-wide bg-slate-950/80 px-1.5 rounded leading-tight">
-                Acción
+              <span className="text-[7.5px] sm:text-[8.5px] text-amber-200 font-bold uppercase mt-0.5 tracking-wide bg-stone-950/85 px-1.5 rounded leading-tight">
+                Atacar
               </span>
             </div>
           </div>

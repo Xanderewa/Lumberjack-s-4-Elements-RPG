@@ -67,7 +67,7 @@ function finishTexture(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = Math.min(8, maxAnisotropy);
+  tex.anisotropy = Math.min(16, maxAnisotropy);
   if (isColor) {
     tex.colorSpace = THREE.SRGBColorSpace;
   } else {

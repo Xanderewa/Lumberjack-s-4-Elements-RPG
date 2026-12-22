@@ -168,8 +168,8 @@ export const PrologueTracker: React.FC<PrologueTrackerProps> = ({
   return (
     <div
       data-testid="prologue-tracker"
-      className={`fixed left-[max(8px,env(safe-area-inset-left))] top-[62px] sm:top-[70px] z-20 pointer-events-auto select-none ${
-        collapsed ? 'w-auto' : 'w-[202px] sm:w-[238px] max-h-[calc(100dvh-210px)] overflow-y-auto'
+      className={`fixed left-[max(8px,env(safe-area-inset-left))] top-[114px] sm:top-[144px] z-20 pointer-events-auto select-none ${
+        collapsed ? 'w-auto' : 'w-[202px] sm:w-[238px] max-h-[calc(100dvh-270px)] overflow-y-auto'
       }`}
     >
       <div className="bg-stone-950/92 border border-amber-700/70 rounded-md shadow-xl overflow-hidden text-stone-100">

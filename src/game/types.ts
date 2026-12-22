@@ -194,6 +194,9 @@ export type BaseStructureKind =
   | 'recycler'
   | 'repair_bench'
   | 'storage_chest'
+  | 'large_chest'
+  | 'royal_chest'
+  | 'storage_shelf'
   | 'campfire'
   | 'workbench'
   | 'bed'
@@ -216,6 +219,7 @@ export interface BaseStructure {
   rotation: number;
   hp: number;
   maxHp: number;
+  dyeColor?: string;
 }
 
 export type CraftingStationMode =
@@ -512,13 +516,17 @@ export interface NearbyInteractable {
     | 'recycler'
     | 'repair_bench'
     | 'storage_chest'
+    | 'large_chest'
+    | 'royal_chest'
+    | 'storage_shelf'
     | 'workbench'
     | 'merchant_stall'
     | 'altar'
     | 'gacha_altar'
     | 'shop_stall'
     | 'rescue'
-    | 'meteor';
+    | 'meteor'
+    | 'world_chest';
   label: string;
   sublabel?: string;
   icon: string;
@@ -669,9 +677,11 @@ export interface PlayerStats {
   baseStructures?: BaseStructure[];
   furnaceQueue?: FurnaceJob[];
   storageChest?: (InventorySlot | null)[];
+  chestInventories?: Record<string, (InventorySlot | null)[]>;
   raidedBases?: Record<string, number>;
   activeRegionalZoneId?: RegionalZoneId;
   raidNoise?: number;
+  worldZonesResetAt?: number;
 
   // Durability & Progressive Skill Tree
   weaponDurability?: Record<string, number>;
@@ -684,11 +694,16 @@ export interface PlayerStats {
   unlockedArmorPieces?: string[];
   armorPieceDurability?: Record<string, number>;
 
-  // Workstation Processed Materials & Secret Test Code Flag
+  // Workstation Processed Materials, Dyes & Secret Test Code Flag
   planks?: number;
   scrap?: number;
   leather?: number;
   fiber?: number;
+  dyeRed?: number;
+  dyeGreen?: number;
+  dyeBlue?: number;
+  dyeGold?: number;
+  dyePurple?: number;
   supremeCodeUnlocked?: boolean;
 }
 

@@ -10,6 +10,51 @@ import { DungeonId, RegionalZoneId } from './types';
 export const MAX_ENERGY = 500;
 export const ENERGY_REGEN_PER_MIN = 10;
 export const ENERGY_MS_PER_POINT = 60_000 / ENERGY_REGEN_PER_MIN; // 6000 ms = 6s por +1 energía
+export const WORLD_ZONE_RESET_MS = 30 * 60 * 1000; // 30 minutos para reinicio automático de zonas peligrosas y jefes
+
+export interface ZoneResetCheckResult {
+  didReset: boolean;
+  nextResetAt: number;
+  remainingMs: number;
+  clearedRaidedZones: number;
+}
+
+/**
+ * Checks whether the 30-minute global timer has expired for dangerous zones, bosses, and world chests.
+ * Pure helper so tests and runtime share identical logic.
+ */
+export function checkWorldZoneReset(
+  currentResetAt: number | undefined,
+  nowMs: number = Date.now(),
+  raidedBases: Record<string, number> = {}
+): ZoneResetCheckResult {
+  if (!currentResetAt || currentResetAt <= 0 || !Number.isFinite(currentResetAt)) {
+    const nextResetAt = nowMs + WORLD_ZONE_RESET_MS;
+    return { didReset: false, nextResetAt, remainingMs: WORLD_ZONE_RESET_MS, clearedRaidedZones: 0 };
+  }
+  if (nowMs >= currentResetAt) {
+    const nextResetAt = nowMs + WORLD_ZONE_RESET_MS;
+    return {
+      didReset: true,
+      nextResetAt,
+      remainingMs: WORLD_ZONE_RESET_MS,
+      clearedRaidedZones: Object.keys(raidedBases).length,
+    };
+  }
+  return {
+    didReset: false,
+    nextResetAt: currentResetAt,
+    remainingMs: Math.max(0, currentResetAt - nowMs),
+    clearedRaidedZones: 0,
+  };
+}
+
+export function formatResetCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const min = Math.floor(totalSec / 60);
+  const sec = totalSec % 60;
+  return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
 
 export type RegionalZoneKind =
   | 'base'

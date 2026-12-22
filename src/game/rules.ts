@@ -999,56 +999,63 @@ export function calculateHazardDamage(
   }
 }
 
-// Tree Drops calculation
+// Tree Drops calculation (capped at max 3 wood per tree)
 export function getTreeDrops(
   treeType: 'pine' | 'oak' | 'ancient' | 'autumn' | 'mystic',
   axeTierIndex: number,
   playerClass: PlayerClass = 'lumberjack'
 ) {
-  const bonus = axeTierIndex * 3;
   const classMod = CLASS_PROFILES[playerClass].woodChopMod;
+  const rawBase =
+    treeType === 'ancient' || treeType === 'mystic'
+      ? 3
+      : treeType === 'autumn' || treeType === 'oak'
+        ? 2.2
+        : 1.6;
+  const wood = Math.max(1, Math.min(3, Math.round((rawBase + Math.min(0.6, axeTierIndex * 0.1)) * Math.min(1.15, classMod))));
 
   switch (treeType) {
     case 'oak':
-      return { wood: Math.round((8 + bonus) * classMod), gold: 5, xp: 22 };
+      return { wood, gold: 4, xp: 18 };
     case 'autumn':
-      return { wood: Math.round((10 + bonus) * classMod), gold: 7, xp: 28 };
+      return { wood, gold: 5, xp: 22 };
     case 'mystic':
-      return { wood: Math.round((14 + bonus * 1.5) * classMod), gold: 12, xp: 45 };
+      return { wood: 3, gold: 8, xp: 34 };
     case 'ancient':
-      return { wood: Math.round((18 + bonus * 2) * classMod), gold: 15, xp: 55 };
+      return { wood: 3, gold: 10, xp: 40 };
     case 'pine':
     default:
-      return { wood: Math.round((5 + bonus) * classMod), gold: 2, xp: 14 };
+      return { wood, gold: 2, xp: 12 };
   }
 }
 
-// Ore drops calculation
+// Ore drops calculation (capped at max 3 per node)
 export function getOreDrops(
   type: 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal',
   playerClass: PlayerClass = 'lumberjack'
 ) {
-  const mult = CLASS_PROFILES[playerClass].miningMod;
+  const mult = Math.min(1.25, CLASS_PROFILES[playerClass].miningMod);
+  const cap3 = (v: number) => Math.max(1, Math.min(3, Math.round(v)));
   switch (type) {
     case 'coal':
-      return { stone: Math.round(2 * mult), coal: Math.round(3 * mult), iron: 0, goldOre: 0, gold: 6, xp: 18 };
+      return { stone: cap3(1 * mult), coal: cap3(2 * mult), iron: 0, goldOre: 0, gold: 5, xp: 16 };
     case 'iron':
-      return { stone: Math.round(3 * mult), iron: Math.round(2 * mult), goldOre: 0, gold: 8, xp: 25 };
+      return { stone: cap3(2 * mult), iron: cap3(1 * mult), goldOre: 0, gold: 6, xp: 22 };
     case 'gold':
-      return { stone: Math.round(2 * mult), iron: 0, goldOre: Math.round(2 * mult), gold: 25, xp: 45, stars: 1 };
+      return { stone: cap3(1 * mult), iron: 0, goldOre: cap3(1.5 * mult), gold: 16, xp: 36, stars: 1 };
     case 'diamond':
-      return { stone: Math.round(1 * mult), iron: 0, goldOre: 0, diamonds: Math.max(1, Math.round(1 * mult)), gold: 45, xp: 85 };
+      return { stone: 1, iron: 0, goldOre: 0, diamonds: 1, gold: 30, xp: 70 };
     case 'ruby':
-      return { stone: Math.round(2 * mult), ruby: 1, diamonds: 1, gold: 40, xp: 70 };
+      return { stone: 1, ruby: 1, diamonds: 1, gold: 28, xp: 58 };
     case 'sapphire':
-      return { stone: Math.round(2 * mult), sapphire: 1, diamonds: 1, gold: 40, xp: 70 };
+      return { stone: 1, sapphire: 1, diamonds: 1, gold: 28, xp: 58 };
     case 'emerald':
-      return { stone: Math.round(2 * mult), emerald: 1, diamonds: 1, gold: 40, xp: 70 };
+      return { stone: 1, emerald: 1, diamonds: 1, gold: 28, xp: 58 };
     case 'dream_crystal':
-      return { stone: Math.round(1 * mult), dreamEssence: Math.max(1, Math.round(2 * mult)), diamonds: 1, stars: 2, gold: 55, xp: 90 };
+      return { stone: 1, dreamEssence: 1, diamonds: 1, stars: 1, gold: 38, xp: 75 };
     case 'rock':
     default:
-      return { stone: Math.round(4 * mult), iron: 0, goldOre: 0, gold: 3, xp: 12 };
+      return { stone: cap3(2.4 * mult), iron: 0, goldOre: 0, gold: 2, xp: 10 };
   }
 }
 

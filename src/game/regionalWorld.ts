@@ -14,7 +14,20 @@ export interface RegionalBreakableWall {
 }
 
 export interface RegionalEnemySpawn {
-  kind: 'slime' | 'goblin' | 'wolf' | 'skeleton' | 'bandit' | 'golem' | 'witch' | 'knight';
+  kind:
+    | 'slime'
+    | 'goblin'
+    | 'wolf'
+    | 'skeleton'
+    | 'bandit'
+    | 'golem'
+    | 'witch'
+    | 'knight'
+    | 'obsidian_spider'
+    | 'shadow_wraith'
+    | 'iron_warden'
+    | 'elemental_shaman'
+    | 'ash_empress';
   x: number;
   y: number;
   hpMult: number;
@@ -543,7 +556,10 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
         });
       }
     } else if (isCliffs) {
-      const kinds: RegionalEnemySpawn['kind'][] = zoneId === 'quartz_canyon' ? ['golem', 'skeleton', 'bandit'] : ['goblin', 'skeleton', 'golem'];
+      const kinds: RegionalEnemySpawn['kind'][] =
+        zoneId === 'quartz_canyon'
+          ? ['golem', 'obsidian_spider', 'elemental_shaman', 'bandit']
+          : ['goblin', 'obsidian_spider', 'skeleton', 'golem'];
       for (let i = 0; i < 10; i++) {
         enemies.push({
           kind: kinds[i % kinds.length],
@@ -554,23 +570,23 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
         });
       }
     } else if (zoneId === 'old_mansion') {
-      const kinds: RegionalEnemySpawn['kind'][] = ['skeleton', 'witch', 'skeleton', 'knight'];
+      const kinds: RegionalEnemySpawn['kind'][] = ['shadow_wraith', 'witch', 'obsidian_spider', 'iron_warden'];
       for (let i = 0; i < 10; i++) {
         const isGuard = i >= 5;
         enemies.push({
-          kind: kinds[i % kinds.length],
+          kind: i === 9 ? 'ash_empress' : kinds[i % kinds.length],
           x: (isGuard ? 18 + (i % 3) * 3 : 8 + (i * 6.2)) * tileSize,
           y: (isGuard ? 15 + (i % 2) * 3 : 25.5) * tileSize,
-          hpMult: isGuard ? 2.1 : 1.65,
-          dmgMult: isGuard ? 1.65 : 1.4,
+          hpMult: i === 9 ? 2.8 : isGuard ? 2.0 : 1.6,
+          dmgMult: i === 9 ? 1.9 : isGuard ? 1.6 : 1.35,
           isGuard,
         });
       }
     } else if (isRaid) {
-      const guardKind: RegionalEnemySpawn['kind'] = zoneId === 'iron_bastion' ? 'knight' : 'bandit';
+      const guardKind: RegionalEnemySpawn['kind'] = zoneId === 'iron_bastion' ? 'iron_warden' : 'bandit';
       for (let i = 0; i < 8; i++) {
         enemies.push({
-          kind: i < 3 ? 'goblin' : guardKind,
+          kind: i === 7 && zoneId === 'iron_bastion' ? 'ash_empress' : i < 3 ? 'goblin' : i === 5 ? 'elemental_shaman' : guardKind,
           x: (17.5 + (i % 3) * 3.5) * tileSize,
           y: (i < 3 ? 25.5 : 14.5 + (i % 2) * 3.5) * tileSize,
           hpMult: zoneId === 'iron_bastion' ? 2.15 : zoneId === 'bandit_fortress' ? 1.75 : 1.35,
@@ -579,14 +595,14 @@ export function generateRegionalWorld(zoneId: RegionalZoneId, zoneName: string):
         });
       }
     } else if (isTwilight) {
-      const kinds: RegionalEnemySpawn['kind'][] = ['witch', 'knight', 'golem', 'skeleton'];
+      const kinds: RegionalEnemySpawn['kind'][] = ['shadow_wraith', 'elemental_shaman', 'iron_warden', 'obsidian_spider'];
       for (let i = 0; i < 10; i++) {
         enemies.push({
-          kind: kinds[i % kinds.length],
+          kind: i === 9 ? 'ash_empress' : kinds[i % kinds.length],
           x: (6 + ((i * 4.5) % 30)) * tileSize,
           y: (6.5 + Math.floor(i / 2) * 5) * tileSize,
-          hpMult: 2.25,
-          dmgMult: 1.7,
+          hpMult: i === 9 ? 2.9 : 2.15,
+          dmgMult: i === 9 ? 1.95 : 1.65,
         });
       }
     }

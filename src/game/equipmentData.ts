@@ -815,3 +815,74 @@ export const RECYCLING_RECIPES: RecyclingRecipe[] = [
 
 // Discount applied at Repair Bench when placed in Base 30x30
 export const REPAIR_BENCH_DISCOUNT = 0.4; // -40% repair cost
+
+// ---------------------------------------------------------------------------
+// 5. DYE RECIPES FOR STORAGE CHESTS & SHELVES
+// ---------------------------------------------------------------------------
+export interface DyeCraftRecipe {
+  id: string;
+  dyeKey: 'dyeRed' | 'dyeGreen' | 'dyeBlue' | 'dyeGold' | 'dyePurple';
+  name: string;
+  rarity: 'raro' | 'epico';
+  colorHex: string;
+  description: string;
+  cost: {
+    gold?: number;
+    wood?: number;
+    stone?: number;
+    coal?: number;
+    fiber?: number;
+    fish?: number;
+    goldOre?: number;
+    essence?: number;
+  };
+}
+
+export const DYE_RECIPES: DyeCraftRecipe[] = [
+  {
+    id: 'craft_dye_red',
+    dyeKey: 'dyeRed',
+    name: 'Tinte Carmesí',
+    rarity: 'raro',
+    colorHex: '#ef4444',
+    description: 'Pigmento escarlata imperial para teñir cualquier cofre o estante.',
+    cost: { wood: 4, coal: 2, gold: 18 },
+  },
+  {
+    id: 'craft_dye_green',
+    dyeKey: 'dyeGreen',
+    name: 'Tinte Esmeralda',
+    rarity: 'raro',
+    colorHex: '#22c55e',
+    description: 'Pigmento herbal esmeralda para personalizar almacenes de base.',
+    cost: { wood: 4, fiber: 3, gold: 18 },
+  },
+  {
+    id: 'craft_dye_blue',
+    dyeKey: 'dyeBlue',
+    name: 'Tinte Zafiro',
+    rarity: 'raro',
+    colorHex: '#3b82f6',
+    description: 'Extracto azul profundo para distinguir cofres de equipo o minerales.',
+    cost: { stone: 4, coal: 1, gold: 20 },
+  },
+  {
+    id: 'craft_dye_gold',
+    dyeKey: 'dyeGold',
+    name: 'Tinte Áureo',
+    rarity: 'epico',
+    colorHex: '#eab308',
+    description: 'Laca dorada imperial para destacar cofres reales y tesoros.',
+    cost: { wood: 4, coal: 2, gold: 35 },
+  },
+  {
+    id: 'craft_dye_purple',
+    dyeKey: 'dyePurple',
+    name: 'Tinte Violeta',
+    rarity: 'epico',
+    colorHex: '#a855f7',
+    description: 'Tinte arcano púrpura destilado para estantes y arcones místicos.',
+    cost: { fiber: 4, coal: 2, gold: 35 },
+  },
+];
+

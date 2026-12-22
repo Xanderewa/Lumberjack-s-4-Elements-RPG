@@ -59,6 +59,8 @@ import {
   ArmorSlot,
   CARPENTRY_RECIPES,
   CarpentryRecipe,
+  DYE_RECIPES,
+  DyeCraftRecipe,
   POTIONS_DATABASE,
   PotionRecipe,
   RECYCLING_RECIPES,
@@ -99,6 +101,7 @@ interface CraftingModalProps {
   onCraftArtifact: (artifact: ArtifactItem) => void;
   onCraftPotion: (type: 'hp' | 'mp' | 'shield') => void;
   onCraftPotionRecipe?: (recipe: PotionRecipe) => void;
+  onCraftDyeRecipe?: (recipe: DyeCraftRecipe) => void;
   onCraftCarpentryRecipe?: (recipe: CarpentryRecipe) => void;
   onRecycleRecipe?: (recipe: RecyclingRecipe) => void;
   onSalvageInventorySlot?: (invIndex: number) => void;
@@ -184,6 +187,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
   onCraftArtifact,
   onCraftPotion,
   onCraftPotionRecipe,
+  onCraftDyeRecipe,
   onCraftCarpentryRecipe,
   onRecycleRecipe,
   onSalvageInventorySlot,
@@ -440,7 +444,7 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
     }
 
     if (tab === 'alchemy') {
-      return POTIONS_DATABASE.map((pot) => {
+      const potionCards: ForgeCardEntry[] = POTIONS_DATABASE.map((pot) => {
         const affordable =
           canAffordForgeCost(stats, pot.craftCost) &&
           (stats.fish || 0) >= (pot.craftCost.fish || 0);
@@ -464,6 +468,38 @@ export const CraftingModal: React.FC<CraftingModalProps> = ({
           },
         };
       });
+
+      const dyeArtMap: Record<DyeCraftRecipe['dyeKey'], ArtKind> = {
+        dyeRed: 'mat_dye_red',
+        dyeGreen: 'mat_dye_green',
+        dyeBlue: 'mat_dye_blue',
+        dyeGold: 'mat_dye_gold',
+        dyePurple: 'mat_dye_purple',
+      };
+
+      const dyeCards: ForgeCardEntry[] = DYE_RECIPES.map((dye) => {
+        const affordable =
+          stats.gold >= (dye.cost.gold || 0) &&
+          stats.wood >= (dye.cost.wood || 0) &&
+          stats.stone >= (dye.cost.stone || 0) &&
+          (stats.coal ?? 0) >= (dye.cost.coal || 0) &&
+          (stats.fiber ?? 0) >= (dye.cost.fiber || 0);
+        return {
+          id: dye.id,
+          name: dye.name,
+          icon: '🎨',
+          artKind: dyeArtMap[dye.dyeKey],
+          rarity: dye.rarity,
+          primaryStat: dye.description,
+          secondaryStat: 'Tinte para Cofres y Estantes',
+          cost: dye.cost,
+          canAction: Boolean(affordable && onCraftDyeRecipe),
+          actionLabel: 'MEZCLAR [E]',
+          onAction: () => onCraftDyeRecipe?.(dye),
+        };
+      });
+
+      return [...potionCards, ...dyeCards];
     }
 
     if (tab === 'carpentry') {

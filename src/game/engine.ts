@@ -19,9 +19,15 @@ import {
   NearbyInteractable,
   BaseStructureKind,
 } from './types';
-import { computeEnergyRegen, MAX_ENERGY, RegionalZone } from './regionalMap';
+import { checkWorldZoneReset, computeEnergyRegen, MAX_ENERGY, RegionalZone, WORLD_ZONE_RESET_MS } from './regionalMap';
 import { BASE_STRUCTURE_DEFS, BASE_WORLD_WIDTH, normalizeBaseStructuresToPlot } from './survivalBase';
 import { generateRegionalWorld, RegionalEnemySpawn } from './regionalWorld';
+import {
+  OPEN_CHEST_DURATION_SEC,
+  rollMonsterMaterialDrops,
+  rollWorldChestLoot,
+  inferChestTier,
+} from './lootSystem';
 import { Player, Enemy, Tree, Chest, OreVein } from './entities';
 import { WorldManager, WORLD_SIZE, TILE_SIZE, DungeonRoom } from './world';
 import { ParticlePool } from './particles';
@@ -88,7 +94,6 @@ import {
   consumeResourceFromInventory,
   ensureSlotLength,
   grantResourceBundle,
-  rollAnarchicBonusLoot,
   syncStatsResourcesFromInventory,
 } from './resourceInventory';
 
@@ -126,11 +131,13 @@ export interface GameEngineCallbacks {
   onPortalTransition?: (state: PortalTransitionState | null) => void;
   onPrologueUpdate?: (prologue: PlayerStats['prologue'], justCompleted?: boolean) => void;
   onOpenFurnace?: () => void;
-  onOpenStorage?: () => void;
+  onOpenStorage?: (chestId?: string, chestKind?: BaseStructureKind) => void;
   onOpenRecipes?: () => void;
   onOpenCarpentry?: () => void;
   onOpenRecycler?: () => void;
   onOpenRepair?: () => void;
+  onChestOpenProgress?: (state: { chestId: number; progress: number; remainingSec: number } | null) => void;
+  onOpenLootChest?: (payload: { chestKey: string; title: string; slots: (InventorySlot | null)[]; gold: number }) => void;
 }
 
 export class GameEngine {
@@ -196,6 +203,9 @@ export class GameEngine {
   private lastMusicTheme: string = '';
   private lastTrackUrl: string = '';
   private lastBackpackFullToastMs: number = 0;
+  private openingChest: Chest | null = null;
+  private openingChestTimer: number = 0;
+  private worldChestLootMap = new Map<string, (InventorySlot | null)[]>();
   public isModalOpen: boolean = false;
   public isBuildMode: boolean = false;
   public onBuildHover?: (worldPx: { x: number; y: number }) => void;
@@ -556,12 +566,15 @@ export class GameEngine {
           s.kind !== 'recycler' &&
           s.kind !== 'repair_bench' &&
           s.kind !== 'storage_chest' &&
+          s.kind !== 'large_chest' &&
+          s.kind !== 'royal_chest' &&
+          s.kind !== 'storage_shelf' &&
           s.kind !== 'workbench'
         ) {
           continue;
         }
         const d = getDistance(this.player.x, this.player.y, s.x, s.y);
-        if (d <= 66 && (!bestStation || d < bestStation.dist)) {
+        if (d <= 78 && (!bestStation || d < bestStation.dist)) {
           const item: NearbyInteractable =
             s.kind === 'furnace'
               ? { kind: 'furnace', id: s.id, label: 'Abrir Horno de Fundición', icon: '🔥', color: '#fb923c' }
@@ -572,8 +585,14 @@ export class GameEngine {
                   : s.kind === 'repair_bench'
                     ? { kind: 'repair_bench', id: s.id, label: 'Abrir Mesa de Compostura', icon: '🛠️', color: '#38bdf8' }
                     : s.kind === 'storage_chest'
-                      ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Almacén', icon: '📦', color: '#fbbf24' }
-                      : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
+                      ? { kind: 'storage_chest', id: s.id, label: 'Abrir Cofre Pequeño (20)', icon: '📦', color: '#fbbf24' }
+                      : s.kind === 'large_chest'
+                        ? { kind: 'large_chest', id: s.id, label: 'Abrir Cofre Grande (30)', icon: '🧰', color: '#cbd5e1' }
+                        : s.kind === 'royal_chest'
+                          ? { kind: 'royal_chest', id: s.id, label: 'Abrir Cofre Real (40)', icon: '👑', color: '#f59e0b' }
+                          : s.kind === 'storage_shelf'
+                            ? { kind: 'storage_shelf', id: s.id, label: 'Abrir Estante Alto (50)', icon: '🗄️', color: '#fbbf24' }
+                            : { kind: 'workbench', id: s.id, label: 'Abrir Mesa de Recetas', icon: '🔨', color: '#38bdf8' };
           bestStation = { item, dist: d };
         }
       }
@@ -616,6 +635,8 @@ export class GameEngine {
           color: '#4ade80',
         };
       }
+      const nearRegionalChest = this.findNearbyWorldChest();
+      if (nearRegionalChest) return nearRegionalChest;
       return null;
     }
 
@@ -700,7 +721,79 @@ export class GameEngine {
       if (best) return (best as { item: NearbyInteractable; dist: number }).item;
     }
 
+    const nearWorldChest = this.findNearbyWorldChest();
+    if (nearWorldChest) return nearWorldChest;
+
     return null;
+  }
+
+  private getChestLootKey(chest: Chest): string {
+    return `${this.world.currentDungeonId}_${this.world.currentFloor}_${chest.data.id}`;
+  }
+
+  private hasUnclaimedChestLoot(chest: Chest): boolean {
+    const key = this.getChestLootKey(chest);
+    const slots = this.worldChestLootMap.get(key);
+    return Boolean(slots && slots.some((s) => s !== null));
+  }
+
+  private findNearbyWorldChest(): NearbyInteractable | null {
+    let best: { chest: Chest; dist: number } | null = null;
+    for (const c of this.world.chests) {
+      if (c.isOpen && !this.hasUnclaimedChestLoot(c)) continue;
+      const d = getDistance(this.player.x, this.player.y, c.x, c.y);
+      if (d <= 66 && (!best || d < best.dist)) {
+        best = { chest: c, dist: d };
+      }
+    }
+    if (!best) return null;
+    const isReopen = best.chest.isOpen;
+    return {
+      kind: 'world_chest',
+      id: String(best.chest.data.id),
+      label: isReopen ? 'Revisar cofre' : 'Abrir cofre (4s)',
+      icon: '🧰',
+      color: '#fbbf24',
+    };
+  }
+
+  public startOpeningChest(chest: Chest) {
+    if (chest.isOpen) {
+      const key = this.getChestLootKey(chest);
+      const cached = this.worldChestLootMap.get(key);
+      if (cached && cached.some((s) => s !== null)) {
+        const tier = inferChestTier(chest.data.lootTable || {});
+        const title = tier === 'vault' || tier === 'boss' ? 'Cofre Imperial' : tier === 'rare' ? 'Cofre Reforzado' : 'Cofre de Botín';
+        sound.playChestOpen();
+        this.callbacks.onOpenLootChest?.({ chestKey: key, title, slots: [...cached], gold: 0 });
+      }
+      return;
+    }
+    if (this.openingChest && this.openingChest.data.id === chest.data.id) return;
+    this.openingChest = chest;
+    this.openingChestTimer = 0;
+    sound.playUiClick();
+    this.callbacks.onChestOpenProgress?.({
+      chestId: chest.data.id,
+      progress: 0,
+      remainingSec: OPEN_CHEST_DURATION_SEC,
+    });
+  }
+
+  public cancelOpeningChest() {
+    if (!this.openingChest && this.openingChestTimer === 0) return;
+    this.openingChest = null;
+    this.openingChestTimer = 0;
+    this.callbacks.onChestOpenProgress?.(null);
+  }
+
+  public updateWorldChestLootSlots(chestKey: string, slots: (InventorySlot | null)[]) {
+    const hasAny = slots.some((s) => s !== null);
+    if (hasAny) {
+      this.worldChestLootMap.set(chestKey, [...slots]);
+    } else {
+      this.worldChestLootMap.delete(chestKey);
+    }
   }
 
   public interactWithNearby() {
@@ -724,13 +817,21 @@ export class GameEngine {
 
     if (item.kind === 'npc') {
       this.talkToNearestNpc();
+    } else if (item.kind === 'world_chest') {
+      const chest = this.world.chests.find((c) => String(c.data.id) === item.id);
+      if (chest) this.startOpeningChest(chest);
     } else if (item.kind === 'furnace') {
       sound.playUiClick();
       if (this.callbacks.onOpenFurnace) this.callbacks.onOpenFurnace();
       else this.callbacks.onOpenCrafting();
-    } else if (item.kind === 'storage_chest') {
+    } else if (
+      item.kind === 'storage_chest' ||
+      item.kind === 'large_chest' ||
+      item.kind === 'royal_chest' ||
+      item.kind === 'storage_shelf'
+    ) {
       sound.playChestOpen();
-      if (this.callbacks.onOpenStorage) this.callbacks.onOpenStorage();
+      if (this.callbacks.onOpenStorage) this.callbacks.onOpenStorage(item.id, item.kind);
       else this.callbacks.onOpenCrafting();
     } else if (item.kind === 'workbench') {
       sound.playUiClick();
@@ -918,6 +1019,9 @@ export class GameEngine {
       }
       if (e.code === 'KeyH') {
         this.quickHeal();
+      }
+      if (e.code === 'KeyK') {
+        this.quickRestoreMp();
       }
       if (e.code === 'KeyM') {
         this.callbacks.onOpenMap?.();
@@ -1306,9 +1410,10 @@ export class GameEngine {
           this.emitQuestEvent('ore_mined', 1);
           this.emitPrologueEvent({ type: 'gather', amount: 1 });
           const drops = getOreDrops(vein.data.type, this.player.stats.playerClass);
-          const coalGain =
+          const rawCoalGain =
             ((drops as any).coal || 0) +
-            (vein.data.type === 'coal' ? 0 : vein.data.type === 'rock' ? (Math.random() < 0.6 ? 1 : 0) : 1);
+            (vein.data.type === 'coal' ? 0 : vein.data.type === 'rock' ? (Math.random() < 0.45 ? 1 : 0) : Math.random() < 0.5 ? 1 : 0);
+          const coalGain = Math.min(3, Math.max(0, rawCoalGain));
 
           const minedBundle: ResourceBundle = {
             stone: drops.stone || 0,
@@ -1549,6 +1654,43 @@ export class GameEngine {
     return false;
   }
 
+  public quickRestoreMp(): boolean {
+    const potIdx = this.inventory.findIndex(
+      (s) => s && s.type === 'potion' && ((s.restoreMp || 0) > 0 || (s.restoreEnergy || 0) > 0)
+    );
+    if (potIdx >= 0) {
+      const slot = this.inventory[potIdx]!;
+      const mpGain = slot.restoreMp || 0;
+      const enGain = slot.restoreEnergy || 0;
+      if (mpGain > 0 && this.player.stats.mp >= this.player.stats.maxMp && enGain === 0) {
+        this.addFloatingText('Maná al máximo', this.player.x, this.player.y - 26, '#60a5fa');
+        return false;
+      }
+      if (mpGain > 0) {
+        this.player.stats.mp = Math.min(this.player.stats.maxMp, this.player.stats.mp + mpGain);
+      }
+      if (enGain > 0) {
+        const maxEn = this.player.stats.maxEnergy ?? MAX_ENERGY;
+        this.player.stats.energy = Math.min(maxEn, (this.player.stats.energy ?? maxEn) + enGain);
+      }
+      if (slot.healHp) {
+        this.player.stats.hp = Math.min(this.player.stats.maxHp, this.player.stats.hp + slot.healHp);
+      }
+      slot.count -= 1;
+      if (slot.count <= 0) this.inventory[potIdx] = null;
+      this.particles.emitFrost(this.player.x, this.player.y, 8);
+      sound.playPickup();
+      const label = mpGain > 0 ? `+${mpGain} MP` : `+${enGain} EN`;
+      this.addFloatingText(label, this.player.x, this.player.y - 28, '#38bdf8', true);
+      this.callbacks.onInventoryUpdate([...this.inventory]);
+      this.callbacks.onStatsUpdate(this.player.stats, this.world.currentDungeonId, this.world.dayTime);
+      return true;
+    }
+
+    this.addFloatingText('Sin viales de Maná o Vigor', this.player.x, this.player.y - 26, '#93c5fd');
+    return false;
+  }
+
   private handleEnemyKilled(enemy: Enemy) {
     this.player.stats.enemiesDefeated++;
     this.emitQuestEvent('enemy_killed', 1);
@@ -1653,93 +1795,58 @@ export class GameEngine {
   }
 
   private spawnEnemyLoot(enemy: Enemy, rewardMult = 1) {
-    if (enemy.config.goldDrop > 0) {
-      this.spawnPickup(enemy.x, enemy.y, 'gold_coin', Math.round(enemy.config.goldDrop * rewardMult));
-    }
-    if (enemy.config.woodDrop > 0) {
-      this.spawnPickup(enemy.x + 10, enemy.y, 'wood_drop', enemy.config.woodDrop);
-    }
-    if (enemy.config.stoneDrop) {
-      this.spawnPickup(enemy.x - 10, enemy.y, 'stone_drop', enemy.config.stoneDrop);
-    }
-    if (enemy.config.ironDrop) {
-      this.spawnPickup(enemy.x, enemy.y + 10, 'iron_drop', enemy.config.ironDrop);
-    }
-    if (enemy.config.essenceDrop) {
-      this.spawnPickup(enemy.x + 8, enemy.y + 8, 'magic_essence', enemy.config.essenceDrop);
-    }
-    if (enemy.config.dreamEssenceDrop) {
-      this.spawnPickup(enemy.x - 8, enemy.y + 8, 'dream_essence', enemy.config.dreamEssenceDrop);
-    }
-    if (enemy.config.gemDrop === 'ruby') {
-      this.spawnPickup(enemy.x - 8, enemy.y - 8, 'gem_ruby', 1);
-    } else if (enemy.config.gemDrop === 'sapphire') {
-      this.spawnPickup(enemy.x + 8, enemy.y - 8, 'gem_sapphire', 1);
-    } else if (enemy.config.gemDrop === 'emerald') {
-      this.spawnPickup(enemy.x, enemy.y - 12, 'gem_emerald', 1);
+    const isBoss = Boolean(enemy.config.isBoss);
+    const isMiniBoss = Boolean(enemy.config.isMiniBoss);
+    const rolled = rollMonsterMaterialDrops(
+      enemy.config.type,
+      isBoss,
+      isMiniBoss,
+      this.player.stats.difficulty
+    );
+
+    // Restrained gold coin drop scaled mildly by difficulty/area multiplier
+    const goldAmount = Math.max(1, Math.round(rolled.goldDrop * Math.min(2.2, rewardMult)));
+    this.spawnPickup(enemy.x, enemy.y, 'gold_coin', goldAmount);
+
+    // Weighted crafting materials, dyes, gems & rare drops (quantities reduced)
+    const bundle: ResourceBundle = { ...rolled.resourceBundle };
+    if (enemy.config.gemDrop === 'ruby') bundle.ruby = Math.max(bundle.ruby || 0, 1);
+    else if (enemy.config.gemDrop === 'sapphire') bundle.sapphire = Math.max(bundle.sapphire || 0, 1);
+    else if (enemy.config.gemDrop === 'emerald') bundle.emerald = Math.max(bundle.emerald || 0, 1);
+    if (Object.keys(bundle).length > 0) {
+      this.grantResources(bundle, false);
     }
 
-    // Survival craft materials (Cuero, Fibra y Chatarra) from beasts & raiders
-    const t = enemy.config.type;
-    const hideBundle: ResourceBundle = {};
-    if (t === 'wolf' || t === 'forest_wolf' || t === 'spider' || t === 'spider_queen' || t === 'prism_chimera') {
-      hideBundle.leather = enemy.config.isBoss ? 5 : 1 + (Math.random() < 0.45 ? 1 : 0);
-      hideBundle.fiber = 1;
-    } else if (t === 'goblin' || t === 'bandit' || t === 'zombie' || t === 'witch' || t === 'knight') {
-      hideBundle.fiber = 1 + (Math.random() < 0.5 ? 1 : 0);
-      hideBundle.scrap = 1;
-      if (Math.random() < 0.55) hideBundle.leather = 1;
-    } else if (t === 'golem' || t === 'skeleton') {
-      hideBundle.scrap = 2;
-    }
-    if (Object.keys(hideBundle).length > 0) {
-      this.grantResources(hideBundle, false);
+    // Grant rolled potion/item slots directly into backpack when space permits
+    for (const extra of rolled.extraItems) {
+      this.addItemToInventory(extra);
     }
 
-    // Rewarding diamonds, stars, and boss cores for Block 4 forging progression!
-    if (enemy.config.isBoss || enemy.config.isMiniBoss) {
-      const diamondCount = enemy.config.isBoss ? 2 + Math.floor(Math.random() * 2) : 1;
-      const starCount = enemy.config.isBoss ? 3 + Math.floor(Math.random() * 2) : 1;
-      this.spawnPickup(enemy.x - 16, enemy.y - 12, 'diamond_drop', diamondCount);
-      this.spawnPickup(enemy.x + 16, enemy.y - 12, 'star_drop', starCount);
-
+    // Boss & Mini-Boss elemental cores (capped at 1-2 per defeat)
+    if (isBoss || isMiniBoss) {
       const dId = this.world.currentDungeonId;
       let coreKey: BossDropKey = 'soulShard';
       if (dId === 'lava' || enemy.config.type === 'magma_golem') coreKey = 'magmaCore';
       else if (dId === 'fire' || dId === 'infernal_lands' || enemy.config.type === 'fire_wyrm') coreKey = 'emberScale';
       else if (dId === 'ice' || enemy.config.type === 'ice_boss') coreKey = 'frostHeart';
       else if (dId === 'imagination' || dId === 'cosmic_void' || enemy.config.type === 'prism_chimera') coreKey = 'voidCrystal';
-      this.spawnPickup(enemy.x, enemy.y - 18, 'boss_drop', enemy.config.isBoss ? 2 : 1, coreKey);
-    } else if (Math.random() < 0.14) {
-      this.spawnPickup(enemy.x + 10, enemy.y - 8, 'star_drop', 1);
-    } else if (Math.random() < 0.08 && this.world.currentDungeonId !== 'overworld') {
-      this.spawnPickup(enemy.x - 10, enemy.y - 8, 'diamond_drop', 1);
+      this.spawnPickup(enemy.x, enemy.y - 16, 'boss_drop', isBoss ? 2 : 1, coreKey);
     }
 
-    // Anarchic Mode (extreme x5) guaranteed Epic/Legendary/Supreme loot scaling
-    if (this.player.stats.difficulty === 'extreme') {
-      const anarchic = rollAnarchicBonusLoot('extreme', Boolean(enemy.config.isBoss || enemy.config.isMiniBoss));
-      if (anarchic.goldBonus > 0) {
-        this.player.stats.gold += anarchic.goldBonus;
-        this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + anarchic.goldBonus;
-      }
-      this.grantResources(anarchic.bundle, false);
-      if (anarchic.rarityTier) {
-        const tierLabel =
-          anarchic.rarityTier === 'supremo' ? 'SUPREMO' : anarchic.rarityTier === 'legendario' ? 'LEGENDARIO' : 'ÉPICO';
-        this.addFloatingText(`🔥 Botín Anárquico (${tierLabel})`, enemy.x, enemy.y - 44, '#ef4444', true);
-      }
+    if (rolled.rarityTag) {
+      const tierLabel =
+        rolled.rarityTag === 'supremo' ? 'SUPREMO' : rolled.rarityTag === 'legendario' ? 'LEGENDARIO' : 'ÉPICO';
+      this.addFloatingText(`🔥 Botín Anárquico (${tierLabel})`, enemy.x, enemy.y - 42, '#ef4444', true);
     }
 
+    // Lowered combat orb pickup odds so potions remain meaningful craftables
     const rand = Math.random();
-    if (rand < 0.28) {
-      this.spawnPickup(enemy.x - 10, enemy.y, 'health_potion', 45);
-    } else if (rand < 0.45) {
-      this.spawnPickup(enemy.x, enemy.y + 10, 'mana_potion', 35);
-    } else if (rand < 0.58) {
-      this.spawnPickup(enemy.x + 8, enemy.y - 8, 'bark_shield', 30);
-    } else if (rand < 0.70) {
-      this.spawnPickup(enemy.x - 8, enemy.y + 8, 'wind_boots', 15);
+    if (rand < 0.14) {
+      this.spawnPickup(enemy.x - 10, enemy.y, 'health_potion', 40);
+    } else if (rand < 0.24) {
+      this.spawnPickup(enemy.x, enemy.y + 10, 'mana_potion', 30);
+    } else if (rand < 0.30) {
+      this.spawnPickup(enemy.x + 8, enemy.y - 8, 'bark_shield', 25);
     }
   }
 
@@ -1922,7 +2029,12 @@ export class GameEngine {
       bandit: { type: 'bandit', name: 'Bandido del Camino', hp: 135, maxHp: 135, damage: 20, speed: 94, color: '#991b1b', size: 17, xpValue: 78, goldDrop: 46, ironDrop: 2, woodDrop: 4, behavior: 'dash', attackRange: 28, attackCooldown: 1.45 },
       golem: { type: 'golem', name: 'Gólem de Risco', hp: 195, maxHp: 195, damage: 24, speed: 58, color: '#475569', size: 22, xpValue: 110, goldDrop: 64, stoneDrop: 6, ironDrop: 3, woodDrop: 0, behavior: 'chase', attackRange: 30, attackCooldown: 2.0 },
       witch: { type: 'witch', name: 'Bruja de la Mansión', hp: 165, maxHp: 165, damage: 22, speed: 76, color: '#7e22ce', size: 17, xpValue: 120, goldDrop: 75, essenceDrop: 2, woodDrop: 0, behavior: 'witch', attackRange: 170, attackCooldown: 2.2 },
-      knight: { type: 'knight', name: 'Caballero Custodio', hp: 250, maxHp: 250, damage: 28, speed: 88, color: '#94a3b8', size: 20, xpValue: 160, goldDrop: 110, ironDrop: 4, woodDrop: 0, isMiniBoss: true, behavior: 'chase', attackRange: 30, attackCooldown: 1.4 },
+      knight: { type: 'knight', name: 'Caballero Custodio', hp: 250, maxHp: 250, damage: 28, speed: 88, color: '#94a3b8', size: 20, xpValue: 160, goldDrop: 26, ironDrop: 1, woodDrop: 0, isMiniBoss: true, behavior: 'chase', attackRange: 30, attackCooldown: 1.4 },
+      obsidian_spider: { type: 'obsidian_spider', name: 'Araña de Obsidiana', hp: 140, maxHp: 140, damage: 19, speed: 104, color: '#3b0764', size: 17, xpValue: 88, goldDrop: 14, woodDrop: 0, behavior: 'dash', attackRange: 28, attackCooldown: 1.35 },
+      shadow_wraith: { type: 'shadow_wraith', name: 'Espectro Umbrío', hp: 175, maxHp: 175, damage: 23, speed: 92, color: '#0f172a', size: 18, xpValue: 112, goldDrop: 18, essenceDrop: 1, woodDrop: 0, behavior: 'witch', attackRange: 145, attackCooldown: 1.9 },
+      iron_warden: { type: 'iron_warden', name: 'Celador de Hierro', hp: 280, maxHp: 280, damage: 30, speed: 68, color: '#64748b', size: 22, xpValue: 185, goldDrop: 30, ironDrop: 2, woodDrop: 0, isMiniBoss: true, behavior: 'chase', attackRange: 32, attackCooldown: 1.65 },
+      elemental_shaman: { type: 'elemental_shaman', name: 'Chamán Elemental', hp: 185, maxHp: 185, damage: 25, speed: 78, color: '#0ea5e9', size: 18, xpValue: 132, goldDrop: 22, essenceDrop: 1, woodDrop: 0, behavior: 'witch', attackRange: 175, attackCooldown: 2.0 },
+      ash_empress: { type: 'ash_empress', name: 'Emperatriz de Ceniza', hp: 560, maxHp: 560, damage: 42, speed: 84, color: '#dc2626', size: 27, xpValue: 420, goldDrop: 95, essenceDrop: 2, isBoss: true, woodDrop: 0, behavior: 'witch', attackRange: 190, attackCooldown: 1.75 },
     };
     const tpl = baseMap[spec.kind] || baseMap.bandit;
     const scaledHp = Math.max(25, Math.round(tpl.hp * spec.hpMult));
@@ -1953,7 +2065,7 @@ export class GameEngine {
         this.callbacks.onInfernalStatusChange?.(null);
         this.world.enterSurvivalBase();
         this.player.x = 15 * TILE_SIZE;
-        this.player.y = 17.6 * TILE_SIZE;
+        this.player.y = 16.9 * TILE_SIZE;
         this.player.facingAngle = -Math.PI / 2;
         this.callbacks.onFloorChange?.('survival_base', 1);
         this.addFloatingText('Base de Supervivencia 30×30', this.player.x, this.player.y - 36, '#4ade80', true);
@@ -2441,6 +2553,25 @@ export class GameEngine {
       this.player.stats.energy = energyRes.energy;
       this.player.stats.maxEnergy = energyRes.maxEnergy;
       this.player.stats.energyUpdatedAt = energyRes.energyUpdatedAt;
+
+      // Reinicio automático cada 30 min de zonas peligrosas, cofres y jefes
+      const resetCheck = checkWorldZoneReset(
+        this.player.stats.worldZonesResetAt,
+        nowMs,
+        this.player.stats.raidedBases || {}
+      );
+      if (!this.player.stats.worldZonesResetAt) {
+        this.player.stats.worldZonesResetAt = resetCheck.nextResetAt || nowMs + WORLD_ZONE_RESET_MS;
+      } else if (resetCheck.didReset) {
+        this.player.stats.worldZonesResetAt = resetCheck.nextResetAt;
+        this.player.stats.raidedBases = {};
+        this.openedChestIds = [];
+        this.worldChestLootMap.clear();
+        sound.playPortalEnter();
+        this.callbacks.onQuestCompleteToast?.('⏳ ¡Las zonas peligrosas, cofres y jefes han sido reiniciados!');
+        this.addFloatingText('⏳ ¡Zonas peligrosas reiniciadas!', this.player.x, this.player.y - 52, '#38bdf8', true);
+        this.saveCurrentGame();
+      }
 
       if ((this.world.currentDungeonId === 'overworld' || this.world.currentDungeonId === 'survival_base') && this.player.stats.hp < this.player.stats.maxHp) {
         const nearRest = (this.player.stats.baseStructures || []).some(
@@ -3001,18 +3132,66 @@ export class GameEngine {
       }
     }
 
-    // Check Chest Proximity (Auto-open)
-    for (const c of this.world.chests) {
-      if (!c.isOpen && getDistance(this.player.x, this.player.y, c.x, c.y) < 38) {
-        const opened = c.open();
-        if (opened) {
-          if (this.world.currentDungeonId !== 'regional_zone') {
-            this.openedChestIds.push(c.data.id);
+    // 4-second interactive "Abrir cofre" channel -> opens dual-panel loot modal
+    if (this.openingChest) {
+      const c = this.openingChest;
+      const dist = getDistance(this.player.x, this.player.y, c.x, c.y);
+      if (c.isOpen || dist > 72 || this.isModalOpen || this.state !== 'playing') {
+        this.cancelOpeningChest();
+      } else {
+        this.openingChestTimer += dt;
+        const progress = Math.min(1, this.openingChestTimer / OPEN_CHEST_DURATION_SEC);
+        const remainingSec = Math.max(0, OPEN_CHEST_DURATION_SEC - this.openingChestTimer);
+        this.callbacks.onChestOpenProgress?.({
+          chestId: c.data.id,
+          progress,
+          remainingSec,
+        });
+        if (this.openingChestTimer >= OPEN_CHEST_DURATION_SEC) {
+          this.openingChest = null;
+          this.openingChestTimer = 0;
+          this.callbacks.onChestOpenProgress?.(null);
+
+          const opened = c.open();
+          if (opened) {
+            if (this.world.currentDungeonId !== 'regional_zone') {
+              if (!this.openedChestIds.includes(c.data.id)) {
+                this.openedChestIds.push(c.data.id);
+              }
+            }
+            this.player.stats.chestsOpened++;
+            this.emitQuestEvent('chest_opened', 1);
+            this.particles.emitLevelUp(c.x, c.y);
+            sound.playChestOpen();
+
+            const lootRoll = rollWorldChestLoot(
+              c.data.lootTable || {},
+              this.world.currentDungeonId,
+              this.player.stats.difficulty
+            );
+            if (lootRoll.gold > 0) {
+              this.player.stats.gold += lootRoll.gold;
+              this.player.stats.totalGoldEarned = (this.player.stats.totalGoldEarned || 0) + lootRoll.gold;
+              this.emitQuestEvent('gold_earned', lootRoll.gold);
+            }
+            const chestKey = this.getChestLootKey(c);
+            this.worldChestLootMap.set(chestKey, lootRoll.slots);
+            const title =
+              lootRoll.tier === 'vault' || lootRoll.tier === 'boss'
+                ? 'Cofre Imperial'
+                : lootRoll.tier === 'rare'
+                  ? 'Cofre Reforzado'
+                  : 'Cofre de Botín';
+
+            this.callbacks.onChestLoot({ gold: lootRoll.gold, wood: 0 });
+            this.callbacks.onOpenLootChest?.({
+              chestKey,
+              title,
+              slots: [...lootRoll.slots],
+              gold: lootRoll.gold,
+            });
+            this.saveCurrentGame();
           }
-          this.player.stats.chestsOpened++;
-          this.emitQuestEvent('chest_opened', 1);
-          this.applyChestLoot(c.data.lootTable);
-          this.particles.emitLevelUp(c.x, c.y);
         }
       }
     }

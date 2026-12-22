@@ -679,7 +679,9 @@ export class Scene3D {
     if (!this.baseStructuresGroup.parent) {
       this.scene.add(this.baseStructuresGroup);
     }
-    const sig = structures.map((s) => `${s.id}:${s.kind}:${s.tier}:${s.gx}:${s.gy}:${s.rotation}`).join('|');
+    const sig = structures
+      .map((s) => `${s.id}:${s.kind}:${s.tier}:${s.gx}:${s.gy}:${s.rotation}:${s.dyeColor || ''}`)
+      .join('|');
     if (sig !== this.lastBaseSignature) {
       this.lastBaseSignature = sig;
       this.clearGroup(this.baseStructuresGroup);
@@ -2777,8 +2779,9 @@ export class Scene3D {
       this.camLook.y = THREE.MathUtils.damp(this.camLook.y, 1.5, 3, dt);
       this.camLook.z = THREE.MathUtils.damp(this.camLook.z, -0.5, 3, dt);
     } else {
-      const distY = this.cameraPreset === 'close' ? 9.5 : 15.5;
-      const distZ = this.cameraPreset === 'close' ? 10.5 : 14.5;
+      // LDoE-style elevated tilted isometric framing showing full rooms, walls & stations
+      const distY = this.cameraPreset === 'close' ? 11.2 : 18.2;
+      const distZ = this.cameraPreset === 'close' ? 8.8 : 12.2;
       const shakeMag = trauma * trauma * 0.65;
       const sx = shakeMag > 0.001 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
       const sy = shakeMag > 0.001 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
@@ -2788,7 +2791,7 @@ export class Scene3D {
       this.camPos.z = THREE.MathUtils.damp(this.camPos.z, plz + distZ, 7.5, dt);
 
       this.camLook.x = THREE.MathUtils.damp(this.camLook.x, plx, 9, dt);
-      this.camLook.y = THREE.MathUtils.damp(this.camLook.y, 0.85, 9, dt);
+      this.camLook.y = THREE.MathUtils.damp(this.camLook.y, 0.7, 9, dt);
       this.camLook.z = THREE.MathUtils.damp(this.camLook.z, plz, 9, dt);
     }
 

@@ -498,25 +498,161 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     const hammerHead = new THREE.Mesh(new THREE.BoxGeometry(3.2, 3.4, 5), ironMat);
     hammerHead.position.set(-10, 22.8, 6);
     group.add(miniAnvil, hammerHandle, hammerHead);
-  } else if (structure.kind === 'storage_chest') {
-    const chestBody = new THREE.Mesh(new THREE.BoxGeometry(30, 18, 22), mainMat);
-    chestBody.position.y = 9;
-    chestBody.castShadow = true;
-    group.add(chestBody);
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 30, 10, 1, false, 0, Math.PI), trimMat);
-    lid.rotation.z = Math.PI / 2;
-    lid.position.y = 18;
-    lid.castShadow = true;
-    group.add(lid);
-    const bandMat = structure.tier === 3 ? goldMat : ironMat;
-    for (const bx of [-10, 10]) {
-      const band = new THREE.Mesh(new THREE.BoxGeometry(3, 19, 23), bandMat);
-      band.position.set(bx, 9.5, 0);
-      group.add(band);
+  } else if (
+    structure.kind === 'storage_chest' ||
+    structure.kind === 'large_chest' ||
+    structure.kind === 'royal_chest' ||
+    structure.kind === 'storage_shelf'
+  ) {
+    const dyedMat = structure.dyeColor
+      ? getCachedMat(`base_dye_${structure.dyeColor}`, structure.dyeColor, 0.65, 0.08)
+      : null;
+
+    if (structure.kind === 'storage_chest') {
+      const bodyMat = dyedMat || mainMat;
+      const lidMat = dyedMat || trimMat;
+      const chestBody = new THREE.Mesh(new THREE.BoxGeometry(30, 17, 22), bodyMat);
+      chestBody.position.y = 8.5;
+      chestBody.castShadow = true;
+      chestBody.receiveShadow = true;
+      group.add(chestBody);
+      const lid = new THREE.Mesh(new THREE.CylinderGeometry(11, 11, 30, 12, 1, false, 0, Math.PI), lidMat);
+      lid.rotation.z = Math.PI / 2;
+      lid.position.y = 17;
+      lid.castShadow = true;
+      group.add(lid);
+      const bandMat = structure.tier === 3 ? goldMat : ironMat;
+      for (const bx of [-10, 10]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(3, 18, 23), bandMat);
+        band.position.set(bx, 9, 0);
+        group.add(band);
+      }
+      const lock = new THREE.Mesh(new THREE.BoxGeometry(5.5, 6.5, 2.8), goldMat);
+      lock.position.set(0, 14.5, 11.5);
+      group.add(lock);
+    } else if (structure.kind === 'large_chest') {
+      // Heavy rectangular iron-reinforced chest (30 slots)
+      const bodyMat = dyedMat || mainMat;
+      const chestBody = new THREE.Mesh(new THREE.BoxGeometry(38, 19, 25), bodyMat);
+      chestBody.position.y = 9.5;
+      chestBody.castShadow = true;
+      chestBody.receiveShadow = true;
+      group.add(chestBody);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(39.5, 5.5, 26.2), dyedMat || trimMat);
+      lid.position.y = 21.5;
+      lid.castShadow = true;
+      group.add(lid);
+      const cornerMat = structure.tier === 3 ? goldMat : ironMat;
+      for (const cx of [-18.5, 18.5]) {
+        for (const cz of [-12, 12]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(3.2, 24.5, 3.2), cornerMat);
+          post.position.set(cx, 12.2, cz);
+          group.add(post);
+        }
+      }
+      for (const bx of [-10, 10]) {
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(2.8, 25, 26.8), cornerMat);
+        strap.position.set(bx, 12.5, 0);
+        group.add(strap);
+        const lock = new THREE.Mesh(new THREE.BoxGeometry(4.5, 5.5, 2.6), goldMat);
+        lock.position.set(bx, 17, 13.6);
+        group.add(lock);
+      }
+      // Side handles
+      for (const sx of [-20, 20]) {
+        const handle = new THREE.Mesh(new THREE.BoxGeometry(1.8, 3.2, 9), cornerMat);
+        handle.position.set(sx, 11, 0);
+        group.add(handle);
+      }
+    } else if (structure.kind === 'royal_chest') {
+      // Ornate imperial lacquer chest with gold dragon relief & jade tassels (40 slots)
+      const lacquerMat = dyedMat || getCachedMat('royal_chest_lacquer', '#7f1d1d', 0.42, 0.14);
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(38, 4.2, 26), lacquerMat);
+      plinth.position.y = 2.1;
+      group.add(plinth);
+      for (const fx of [-17.5, 17.5]) {
+        for (const fz of [-11.5, 11.5]) {
+          const foot = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.5, 4.8), goldMat);
+          foot.position.set(fx, 1.75, fz);
+          group.add(foot);
+        }
+      }
+      const body = new THREE.Mesh(new THREE.BoxGeometry(36, 17.5, 24), lacquerMat);
+      body.position.y = 12.8;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      group.add(body);
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(37.5, 5.2, 25.5), lacquerMat);
+      lid.position.y = 23.8;
+      lid.castShadow = true;
+      group.add(lid);
+      // Gold filigree trims & medallion
+      const topTrim = new THREE.Mesh(new THREE.BoxGeometry(38.2, 1.8, 26.2), goldMat);
+      topTrim.position.y = 21.5;
+      const medallion = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 1.2, 12), goldMat);
+      medallion.position.set(0, 26.6, 0);
+      const relief = new THREE.Mesh(new THREE.BoxGeometry(20, 7, 1.6), goldMat);
+      relief.position.set(0, 13, 12.2);
+      const clasp = new THREE.Mesh(new THREE.BoxGeometry(6.5, 6.2, 2.4), goldMat);
+      clasp.position.set(0, 20.5, 12.8);
+      group.add(topTrim, medallion, relief, clasp);
+      // Jade ornamental tassels
+      for (const tx of [-9.5, 9.5]) {
+        const ribbon = new THREE.Mesh(new THREE.BoxGeometry(2.6, 12.5, 1.4), clothEmeraldMat);
+        ribbon.position.set(tx, 19.5, 12.5);
+        const tassel = new THREE.Mesh(new THREE.ConeGeometry(1.8, 4.2, 6), goldMat);
+        tassel.position.set(tx, 12.2, 12.6);
+        group.add(ribbon, tassel);
+      }
+    } else {
+      // storage_shelf: 3-tier tall wooden rack with crates, scrolls & dye jars (50 slots)
+      const woodMat = dyedMat || mainMat;
+      const frameMat = dyedMat || trimMat;
+      const postPositions: Array<[number, number]> = [
+        [-18.5, -7.5],
+        [18.5, -7.5],
+        [-18.5, 7.5],
+        [18.5, 7.5],
+      ];
+      for (const [px, pz] of postPositions) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(3.4, 46, 3.4), frameMat);
+        post.position.set(px, 23, pz);
+        post.castShadow = true;
+        group.add(post);
+      }
+      for (const sy of [7, 21, 35, 44.5]) {
+        const shelf = new THREE.Mesh(new THREE.BoxGeometry(40, 2.4, 18), woodMat);
+        shelf.position.set(0, sy, 0);
+        shelf.castShadow = true;
+        shelf.receiveShadow = true;
+        group.add(shelf);
+      }
+      // Crates on bottom & middle tiers
+      const crate1 = new THREE.Mesh(new THREE.BoxGeometry(11, 8, 10), woodMat);
+      crate1.position.set(-10, 12.2, 0);
+      const crate2 = new THREE.Mesh(new THREE.BoxGeometry(10, 7.5, 10), frameMat);
+      crate2.position.set(8, 12, 0);
+      const crate3 = new THREE.Mesh(new THREE.BoxGeometry(12, 7.5, 10), woodMat);
+      crate3.position.set(-9, 26, 0);
+      group.add(crate1, crate2, crate3);
+      // Rolled scrolls & dye jars on middle & top shelves
+      const scroll1 = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 9, 8), clothCreamMat);
+      scroll1.rotation.x = Math.PI / 2;
+      scroll1.position.set(4, 24.5, 0);
+      const scroll2 = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 9, 8), clothCreamMat);
+      scroll2.rotation.x = Math.PI / 2;
+      scroll2.position.set(8, 24.5, 0);
+      const jarRed = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.6, 6.2, 8), clothRedMat);
+      jarRed.position.set(-10, 39.2, 0);
+      const jarBlueMat = getCachedMat('shelf_jar_blue', '#2563eb', 0.35, 0.1);
+      const jarBlue = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.4, 5.8, 8), jarBlueMat);
+      jarBlue.position.set(-3, 39, 1);
+      const jarGreen = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 6.0, 8), clothEmeraldMat);
+      jarGreen.position.set(5, 39.1, -1);
+      const jarGold = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.4, 5.5, 8), goldMat);
+      jarGold.position.set(12, 38.8, 0.5);
+      group.add(scroll1, scroll2, jarRed, jarBlue, jarGreen, jarGold);
     }
-    const lock = new THREE.Mesh(new THREE.BoxGeometry(6, 7, 3), goldMat);
-    lock.position.set(0, 15, 11.5);
-    group.add(lock);
   } else if (structure.kind === 'campfire') {
     for (let i = 0; i < 8; i++) {
       const ang = (i / 8) * Math.PI * 2;

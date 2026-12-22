@@ -5,13 +5,21 @@ import {
   consumeResourceFromInventory,
   countOccupiedSlots,
   countResourceInSlots,
+  depositAllToChest,
+  DYE_OPTIONS,
+  getChestCapacityForKind,
   getSalvageYieldForSlot,
   getStationAllowedTabs,
   migrateLegacyResourcesToInventory,
+  resolveChestSlots,
   rollAnarchicBonusLoot,
+  sortAndMergeSlots,
   spendResourceBundle,
+  splitInventorySlotStack,
   syncStatsResourcesFromInventory,
+  takeAllFromChest,
   transferSlotWithStackMerge,
+  updateChestSlotsInStats,
 } from './resourceInventory';
 import { createInitialInventory, createInitialStats } from './storage';
 
@@ -133,3 +141,58 @@ test('Anarchic mode boss loot rolls guaranteed high-tier Epic/Legendary/Supreme 
   assert.ok((supremeRoll.bundle.stars || 0) >= 1);
   assert.ok(supremeRoll.goldBonus >= 200);
 });
+
+test('4 distinct storage structures provide exact 20/30/40/50 slot capacities and isolated chest persistence', () => {
+  assert.equal(getChestCapacityForKind('storage_chest'), 20);
+  assert.equal(getChestCapacityForKind('large_chest'), 30);
+  assert.equal(getChestCapacityForKind('royal_chest'), 40);
+  assert.equal(getChestCapacityForKind('storage_shelf'), 50);
+
+  let stats = createInitialStats();
+  const shelfSlots = addResourceToInventory(new Array(50).fill(null), 'wood', 45, 50).inventory;
+  stats = updateChestSlotsInStats(stats, 'shelf_1', shelfSlots, 'storage_shelf');
+
+  const loadedShelf = resolveChestSlots(stats, 'shelf_1', 'storage_shelf');
+  const loadedSmall = resolveChestSlots(stats, 'small_1', 'storage_chest');
+  assert.equal(loadedShelf.length, 50);
+  assert.equal(countResourceInSlots(loadedShelf, 'wood'), 45);
+  assert.equal(loadedSmall.length, 20);
+  assert.equal(countResourceInSlots(loadedSmall, 'wood'), 0);
+});
+
+test('Stack split, sort/merge, takeAll and depositAll preserve counts without data loss', () => {
+  const backpack = addResourceToInventory(new Array(20).fill(null), 'iron', 11, 20).inventory;
+  const splitRes = splitInventorySlotStack(backpack, 0, 20);
+  assert.equal(splitRes.split, true);
+  assert.equal(splitRes.slots[0]?.count, 6);
+  assert.equal(splitRes.slots[1]?.count, 5);
+
+  const sorted = sortAndMergeSlots(splitRes.slots, 20);
+  assert.equal(sorted[0]?.count, 11);
+  assert.equal(sorted[1], null);
+
+  // Move backpack slot 5..19 into a 30-slot large chest, keeping pockets 0..4 intact
+  const fullPack = addResourceToInventory(new Array(20).fill(null), 'stone', 35, 20).inventory;
+  // Move first stack into slot 5 (Mochila region)
+  const mixedPack: (typeof fullPack[number])[] = new Array(20).fill(null);
+  mixedPack[0] = fullPack[1]; // 15 stone in Bolsillos
+  mixedPack[5] = fullPack[0]; // 20 stone in Mochila
+
+  const dep = depositAllToChest(mixedPack, new Array(30).fill(null), 20, 30, 5);
+  assert.equal(dep.movedStacks, 1);
+  assert.equal(countResourceInSlots(dep.backpackSlots, 'stone'), 15);
+  assert.equal(countResourceInSlots(dep.chestSlots, 'stone'), 20);
+
+  const taken = takeAllFromChest(dep.chestSlots, dep.backpackSlots, 20, 30);
+  assert.equal(countResourceInSlots(taken.backpackSlots, 'stone'), 35);
+  assert.equal(countResourceInSlots(taken.chestSlots, 'stone'), 0);
+});
+
+test('5 dye resources stack cleanly, sync to PlayerStats, and map to DYE_OPTIONS', () => {
+  assert.equal(DYE_OPTIONS.length, 6); // Natural + 5 colors
+  const inv = addResourceToInventory(new Array(10).fill(null), 'dyePurple', 3, 10).inventory;
+  const synced = syncStatsResourcesFromInventory(createInitialStats(), inv);
+  assert.equal(synced.dyePurple, 3);
+  assert.equal(synced.dyeRed, 0);
+});
+

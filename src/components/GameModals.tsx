@@ -206,8 +206,8 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
       {/* 2. PAUSED MODAL */}
       {state === 'paused' && (
-        <div className="w-full max-w-sm bg-[#16120f] border-2 border-[#8b6b3f] rounded-2xl p-5 sm:p-6 shadow-2xl text-center flex flex-col items-center gap-3 text-neutral-100">
-          <span className="text-3xl">⏸️</span>
+        <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto bg-[#16120f] border-2 border-[#8b6b3f] rounded-2xl p-4 sm:p-6 shadow-2xl text-center flex flex-col items-center gap-2.5 sm:gap-3 text-neutral-100">
+          <span className="text-2xl sm:text-3xl">⏸️</span>
           <h2 className="text-xl font-serif font-black uppercase tracking-wider text-amber-300">
             JUEGO EN PAUSA
           </h2>
@@ -292,7 +292,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
       {/* 3. HAS CAÍDO */}
       {state === 'fallen' && (
-        <div className="w-full max-w-md bg-[#16100e] border-2 border-red-700/80 rounded-2xl p-5 sm:p-7 shadow-2xl text-center flex flex-col items-center gap-4 text-neutral-100">
+        <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#16100e] border-2 border-red-700/80 rounded-2xl p-4 sm:p-7 shadow-2xl text-center flex flex-col items-center gap-3 sm:gap-4 text-neutral-100">
           <span className="text-4xl">💀⚔️</span>
           <div>
             <h2 className="text-2xl font-serif font-black uppercase tracking-wider text-red-500">
@@ -340,7 +340,7 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
       {/* 4. VICTORY */}
       {state === 'victory' && (
-        <div className="w-full max-w-md bg-gradient-to-b from-[#17120e] via-[#2a1c11] to-[#120e0b] border-2 border-amber-500/80 rounded-2xl p-6 sm:p-8 shadow-2xl text-center flex flex-col items-center gap-5 text-neutral-100">
+        <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-gradient-to-b from-[#17120e] via-[#2a1c11] to-[#120e0b] border-2 border-amber-500/80 rounded-2xl p-4 sm:p-8 shadow-2xl text-center flex flex-col items-center gap-4 sm:gap-5 text-neutral-100">
           <span className="text-5xl">🏆👑</span>
           <div>
             <h2 className="text-2xl sm:text-3xl font-serif font-black uppercase tracking-wider text-amber-400">

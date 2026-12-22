@@ -1,4 +1,5 @@
 import {
+  BaseStructureKind,
   BossDropKey,
   CraftingStationMode,
   DifficultyMode,
@@ -18,6 +19,11 @@ export type StackableResourceKey =
   | 'scrap'
   | 'leather'
   | 'fiber'
+  | 'dyeRed'
+  | 'dyeGreen'
+  | 'dyeBlue'
+  | 'dyeGold'
+  | 'dyePurple'
   | 'magicEssence'
   | 'dreamEssence'
   | 'ruby'
@@ -128,6 +134,51 @@ export const RESOURCE_CATALOG: Record<StackableResourceKey, ResourceItemMeta> = 
     maxStack: 50,
     rarity: 'comun',
     description: 'Hebra vegetal tejida para vendajes, túnicas, capas y mochilas de expedición.',
+  },
+  dyeRed: {
+    key: 'dyeRed',
+    itemId: 'mat_dye_red',
+    name: 'Tinte Carmesí',
+    icon: '🧪',
+    maxStack: 20,
+    rarity: 'raro',
+    description: 'Pigmento imperial escarlata para teñir cofres y estantes de tu base.',
+  },
+  dyeGreen: {
+    key: 'dyeGreen',
+    itemId: 'mat_dye_green',
+    name: 'Tinte Esmeralda',
+    icon: '🧪',
+    maxStack: 20,
+    rarity: 'raro',
+    description: 'Extracto botánico de Zan Dur para teñir cofres y estantes.',
+  },
+  dyeBlue: {
+    key: 'dyeBlue',
+    itemId: 'mat_dye_blue',
+    name: 'Tinte Zafiro',
+    icon: '🧪',
+    maxStack: 20,
+    rarity: 'raro',
+    description: 'Pigmento glacial azul profundo para personalizar tus almacenes.',
+  },
+  dyeGold: {
+    key: 'dyeGold',
+    itemId: 'mat_dye_gold',
+    name: 'Tinte Áureo',
+    icon: '✨',
+    maxStack: 20,
+    rarity: 'epico',
+    description: 'Polvo dorado de laca real para cofres y estantes imperiales.',
+  },
+  dyePurple: {
+    key: 'dyePurple',
+    itemId: 'mat_dye_purple',
+    name: 'Tinte Violeta',
+    icon: '🔮',
+    maxStack: 20,
+    rarity: 'epico',
+    description: 'Pigmento arcano nocturno para teñir mobiliario de almacenamiento.',
   },
   magicEssence: {
     key: 'magicEssence',
@@ -428,6 +479,11 @@ export function syncStatsResourcesFromInventory(
     scrap: countResourceInSlots(inventory, 'scrap'),
     leather: countResourceInSlots(inventory, 'leather'),
     fiber: countResourceInSlots(inventory, 'fiber'),
+    dyeRed: countResourceInSlots(inventory, 'dyeRed'),
+    dyeGreen: countResourceInSlots(inventory, 'dyeGreen'),
+    dyeBlue: countResourceInSlots(inventory, 'dyeBlue'),
+    dyeGold: countResourceInSlots(inventory, 'dyeGold'),
+    dyePurple: countResourceInSlots(inventory, 'dyePurple'),
     magicEssence: countResourceInSlots(inventory, 'magicEssence'),
     dreamEssence: countResourceInSlots(inventory, 'dreamEssence'),
     diamonds: countResourceInSlots(inventory, 'diamonds'),
@@ -460,6 +516,16 @@ export function getStatResourceAmount(stats: PlayerStats, key: StackableResource
       return stats.leather || 0;
     case 'fiber':
       return stats.fiber || 0;
+    case 'dyeRed':
+      return stats.dyeRed || 0;
+    case 'dyeGreen':
+      return stats.dyeGreen || 0;
+    case 'dyeBlue':
+      return stats.dyeBlue || 0;
+    case 'dyeGold':
+      return stats.dyeGold || 0;
+    case 'dyePurple':
+      return stats.dyePurple || 0;
     case 'magicEssence':
       return stats.magicEssence || 0;
     case 'dreamEssence':
@@ -855,3 +921,224 @@ export function rollAnarchicBonusLoot(
   }
   return { rarityTier: null, bundle: { scrap: 2, leather: 1 }, goldBonus: 15 };
 }
+
+export type StorageStructureKind = 'storage_chest' | 'large_chest' | 'royal_chest' | 'storage_shelf';
+
+export const STORAGE_STRUCTURE_CAPACITIES: Record<StorageStructureKind, number> = {
+  storage_chest: 20,
+  large_chest: 30,
+  royal_chest: 40,
+  storage_shelf: 50,
+};
+
+export function isStorageStructureKind(kind?: BaseStructureKind | string | null): kind is StorageStructureKind {
+  return (
+    kind === 'storage_chest' ||
+    kind === 'large_chest' ||
+    kind === 'royal_chest' ||
+    kind === 'storage_shelf'
+  );
+}
+
+export function getChestCapacityForKind(kind?: BaseStructureKind | string | null): number {
+  if (kind && isStorageStructureKind(kind)) {
+    return STORAGE_STRUCTURE_CAPACITIES[kind];
+  }
+  return 20;
+}
+
+export type DyeResourceKey = 'dyeRed' | 'dyeGreen' | 'dyeBlue' | 'dyeGold' | 'dyePurple';
+
+export interface DyeOption {
+  id: string;
+  name: string;
+  hex: string;
+  swatch: string;
+  dyeKey: DyeResourceKey | null;
+}
+
+export const DYE_OPTIONS: DyeOption[] = [
+  { id: 'natural', name: 'Natural', hex: '', swatch: '#9a683a', dyeKey: null },
+  { id: 'red', name: 'Carmesí', hex: '#991b1b', swatch: '#ef4444', dyeKey: 'dyeRed' },
+  { id: 'green', name: 'Esmeralda', hex: '#166534', swatch: '#22c55e', dyeKey: 'dyeGreen' },
+  { id: 'blue', name: 'Zafiro', hex: '#1e3a8a', swatch: '#3b82f6', dyeKey: 'dyeBlue' },
+  { id: 'gold', name: 'Áureo', hex: '#a16207', swatch: '#eab308', dyeKey: 'dyeGold' },
+  { id: 'purple', name: 'Violeta', hex: '#581c87', swatch: '#a855f7', dyeKey: 'dyePurple' },
+];
+
+export function resolveChestSlots(
+  stats: PlayerStats,
+  chestId: string = 'base_st_chest',
+  kind: BaseStructureKind = 'storage_chest'
+): (InventorySlot | null)[] {
+  const cap = getChestCapacityForKind(kind);
+  const perChest = stats.chestInventories?.[chestId];
+  if (Array.isArray(perChest) && perChest.length > 0) {
+    return ensureSlotLength(perChest.slice(0, Math.max(cap, perChest.length)), cap);
+  }
+  if (chestId === 'base_st_chest' && Array.isArray(stats.storageChest)) {
+    // Preserve any legacy items stored at indices >= 20 while honoring the 20-slot tier
+    const legacy = stats.storageChest;
+    const hasTrailingItems = legacy.slice(cap).some(Boolean);
+    const trimmed = hasTrailingItems ? legacy : legacy.slice(0, cap);
+    return ensureSlotLength(trimmed, cap);
+  }
+  return ensureSlotLength([], cap);
+}
+
+export function updateChestSlotsInStats(
+  stats: PlayerStats,
+  chestId: string,
+  slots: (InventorySlot | null)[],
+  kind: BaseStructureKind = 'storage_chest'
+): PlayerStats {
+  const cap = getChestCapacityForKind(kind);
+  const normalized = ensureSlotLength(slots, cap);
+  const nextMap = {
+    ...(stats.chestInventories || {}),
+    [chestId]: normalized,
+  };
+  return {
+    ...stats,
+    chestInventories: nextMap,
+    storageChest: chestId === 'base_st_chest' ? normalized : stats.storageChest,
+  };
+}
+
+export function splitInventorySlotStack(
+  slots: (InventorySlot | null)[],
+  slotIndex: number,
+  capacity: number
+): {
+  slots: (InventorySlot | null)[];
+  split: boolean;
+  reason?: string;
+} {
+  const next = ensureSlotLength(slots, capacity).map((s) => (s ? { ...s } : null));
+  const target = next[slotIndex];
+  if (!target || target.count < 2) {
+    return { slots: next, split: false, reason: 'Necesitas al menos 2 unidades para dividir.' };
+  }
+  const emptyIdx = next.findIndex((s, idx) => idx < capacity && !s);
+  if (emptyIdx === -1) {
+    return { slots: next, split: false, reason: 'No hay ranura libre para dividir la pila.' };
+  }
+  const moveCount = Math.floor(target.count / 2);
+  target.count -= moveCount;
+  next[emptyIdx] = {
+    ...target,
+    id: `${target.id}_sp_${emptyIdx}_${Date.now()}`,
+    count: moveCount,
+  };
+  return { slots: next, split: true };
+}
+
+export function sortAndMergeSlots(
+  slots: (InventorySlot | null)[],
+  capacity: number
+): (InventorySlot | null)[] {
+  const next = ensureSlotLength(slots, capacity).map((s) => (s ? { ...s } : null));
+  const merged: InventorySlot[] = [];
+
+  for (let i = 0; i < next.length; i++) {
+    const item = next[i];
+    if (!item || item.count <= 0) continue;
+    let remaining = item.count;
+
+    if (item.maxStack > 1) {
+      for (const existing of merged) {
+        if (existing.itemId === item.itemId && existing.type === item.type && existing.count < existing.maxStack) {
+          const take = Math.min(existing.maxStack - existing.count, remaining);
+          existing.count += take;
+          remaining -= take;
+          if (remaining <= 0) break;
+        }
+      }
+    }
+    while (remaining > 0) {
+      const chunk = Math.min(item.maxStack || 1, remaining);
+      merged.push({ ...item, count: chunk });
+      remaining -= chunk;
+    }
+  }
+
+  const typeOrder: Record<string, number> = {
+    sword: 1,
+    axe: 2,
+    pickaxe: 3,
+    fishing_rod: 4,
+    armor: 5,
+    artifact: 6,
+    potion: 7,
+    material: 8,
+    pet: 9,
+  };
+  merged.sort((a, b) => {
+    const oa = typeOrder[a.type] ?? 99;
+    const ob = typeOrder[b.type] ?? 99;
+    if (oa !== ob) return oa - ob;
+    return a.name.localeCompare(b.name);
+  });
+
+  const out: (InventorySlot | null)[] = new Array(Math.max(capacity, merged.length)).fill(null);
+  for (let i = 0; i < merged.length; i++) {
+    out[i] = merged[i];
+  }
+  return out;
+}
+
+export function takeAllFromChest(
+  chestSlots: (InventorySlot | null)[],
+  backpackSlots: (InventorySlot | null)[],
+  backpackCapacity: number,
+  chestCapacity: number
+): {
+  chestSlots: (InventorySlot | null)[];
+  backpackSlots: (InventorySlot | null)[];
+  movedStacks: number;
+  leftoverStacks: number;
+} {
+  let nextChest = ensureSlotLength(chestSlots, chestCapacity).map((s) => (s ? { ...s } : null));
+  let nextPack = ensureSlotLength(backpackSlots, backpackCapacity).map((s) => (s ? { ...s } : null));
+  let movedStacks = 0;
+
+  for (let i = 0; i < nextChest.length; i++) {
+    if (!nextChest[i]) continue;
+    const res = transferSlotWithStackMerge(nextChest, nextPack, i, backpackCapacity);
+    nextChest = res.source;
+    nextPack = res.target;
+    if (res.transferred > 0) movedStacks++;
+  }
+
+  const leftoverStacks = nextChest.filter(Boolean).length;
+  return { chestSlots: nextChest, backpackSlots: nextPack, movedStacks, leftoverStacks };
+}
+
+export function depositAllToChest(
+  backpackSlots: (InventorySlot | null)[],
+  chestSlots: (InventorySlot | null)[],
+  backpackCapacity: number,
+  chestCapacity: number,
+  startIndex: number = 5
+): {
+  backpackSlots: (InventorySlot | null)[];
+  chestSlots: (InventorySlot | null)[];
+  movedStacks: number;
+  leftoverStacks: number;
+} {
+  let nextPack = ensureSlotLength(backpackSlots, backpackCapacity).map((s) => (s ? { ...s } : null));
+  let nextChest = ensureSlotLength(chestSlots, chestCapacity).map((s) => (s ? { ...s } : null));
+  let movedStacks = 0;
+
+  for (let i = Math.max(0, startIndex); i < backpackCapacity; i++) {
+    if (!nextPack[i]) continue;
+    const res = transferSlotWithStackMerge(nextPack, nextChest, i, chestCapacity);
+    nextPack = res.source;
+    nextChest = res.target;
+    if (res.transferred > 0) movedStacks++;
+  }
+
+  const leftoverStacks = nextPack.slice(Math.max(0, startIndex), backpackCapacity).filter(Boolean).length;
+  return { backpackSlots: nextPack, chestSlots: nextChest, movedStacks, leftoverStacks };
+}
+

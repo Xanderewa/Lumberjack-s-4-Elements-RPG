@@ -6,7 +6,9 @@ import {
   REGIONAL_ZONES,
   RegionalZone,
   canTravelToZone,
+  checkWorldZoneReset,
   computeEnergyRegen,
+  formatResetCountdown,
 } from '../game/regionalMap';
 import { getActiveMapTheme } from '../game/mapThemes';
 
@@ -81,6 +83,8 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
     stats.raidedBases || {},
     nowMs
   );
+  const resetInfo = checkWorldZoneReset(stats.worldZonesResetAt, nowMs, stats.raidedBases || {});
+  const resetCountdownText = formatResetCountdown(resetInfo.remainingMs);
 
   const handleTravel = () => {
     const res = onTravelToZone(selectedZone);
@@ -94,28 +98,28 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/88 select-none">
       <div className="w-full max-w-5xl max-h-[96vh] bg-stone-950 border border-amber-700/70 rounded-lg shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col text-stone-100">
         {/* Top Bar: Title + Energy Bar + Continent / Menu / Close */}
-        <div className="px-3 sm:px-4 py-2 border-b border-amber-900/45 bg-stone-900/95 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
-          <div className="flex items-center gap-2 min-w-0 shrink-0">
-            <span className="text-lg">🧭</span>
+        <div className="px-2.5 sm:px-3.5 py-2 border-b border-amber-900/45 bg-stone-900/95 flex items-center justify-between gap-2 shrink-0 overflow-hidden">
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            <span className="text-base sm:text-lg shrink-0">🧭</span>
             <div className="min-w-0">
-              <h2 className="font-serif text-xs sm:text-base font-bold text-amber-200 uppercase tracking-wider leading-tight truncate">
+              <h2 className="font-serif text-[11px] sm:text-sm lg:text-base font-bold text-amber-200 uppercase tracking-wide leading-tight truncate">
                 Atlas de Zan Dur · {mapTheme.label}
               </h2>
-              <p className="hidden lg:block text-[10px] text-stone-400">
+              <p className="hidden lg:block text-[10px] text-stone-400 truncate">
                 {mapTheme.subtitle}
               </p>
             </div>
           </div>
 
           {/* Energy Meter */}
-          <div className="flex items-center gap-2 bg-stone-950 border border-amber-700/55 rounded-md px-2 py-1 shrink-0">
+          <div className="flex items-center gap-1.5 bg-stone-950 border border-amber-700/55 rounded-md px-1.5 sm:px-2 py-1 shrink-0">
             <span className="text-xs">⚡</span>
-            <div className="w-20 sm:w-28">
-              <div className="flex justify-between text-[9px] sm:text-[10px] font-mono font-bold leading-none">
+            <div className="w-16 sm:w-20 lg:w-24">
+              <div className="flex justify-between text-[9px] font-mono font-bold leading-none">
                 <span className="text-amber-300 tabular-nums">
                   {energyInfo.energy}/{energyInfo.maxEnergy}
                 </span>
-                <span className="text-emerald-400">+{ENERGY_REGEN_PER_MIN}/m</span>
+                <span className="text-emerald-400 hidden sm:inline">+{ENERGY_REGEN_PER_MIN}/m</span>
               </div>
               <div className="w-full h-1 bg-stone-800 rounded-[2px] overflow-hidden mt-1">
                 <div
@@ -124,31 +128,40 @@ export const RegionalMapModal: React.FC<RegionalMapModalProps> = ({
                 />
               </div>
             </div>
-            {energyInfo.secondsToNextPoint > 0 && (
-              <span className="text-[9px] font-mono text-stone-400 tabular-nums hidden lg:inline">
-                +1 en {energyInfo.secondsToNextPoint}s
-              </span>
-            )}
+          </div>
+
+          {/* 30-Minute Dangerous Zone & Boss Reset Countdown */}
+          <div
+            className="flex items-center gap-1 bg-stone-950 border border-rose-800/70 rounded-md px-1.5 sm:px-2 py-1 shrink-0"
+            title="Reinicio automático de zonas peligrosas, cofres y jefes cada 30 minutos"
+          >
+            <span className="text-xs">⏳</span>
+            <div className="leading-none">
+              <div className="text-[7.5px] font-bold uppercase text-rose-300/90">Reinicio</div>
+              <div className="text-[10px] font-mono font-black text-amber-200 tabular-nums">
+                {resetCountdownText}
+              </div>
+            </div>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               onClick={onOpenContinentMap}
-              className="px-2.5 py-1.5 rounded-md bg-stone-800 hover:bg-stone-700 border border-sky-700/70 text-sky-200 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+              className="px-2 py-1.5 rounded-md bg-stone-800 hover:bg-stone-700 border border-sky-700/70 text-sky-200 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
             >
               50 km
             </button>
             <button
               onClick={onReturnToMenu}
-              className="px-2.5 py-1.5 rounded-md bg-red-950/85 hover:bg-red-900 border border-red-700/70 text-red-100 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+              className="px-2 py-1.5 rounded-md bg-red-950/85 hover:bg-red-900 border border-red-700/70 text-red-100 text-[10px] font-semibold cursor-pointer whitespace-nowrap"
             >
-              Menú Principal
+              Menú<span className="hidden lg:inline"> Principal</span>
             </button>
             <button
               onClick={onClose}
               aria-label="Cerrar Mapa"
-              className="px-2.5 h-7 sm:h-8 rounded-md bg-red-950/90 hover:bg-red-900 text-amber-100 font-mono font-bold text-xs cursor-pointer shrink-0 border border-amber-500/80 flex items-center gap-1"
+              className="px-2 sm:px-2.5 h-7 sm:h-8 rounded-md bg-red-950/90 hover:bg-red-900 text-amber-100 font-mono font-bold text-xs cursor-pointer shrink-0 border border-amber-500/80 flex items-center gap-1"
             >
               <span>[X]</span>
             </button>
