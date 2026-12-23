@@ -697,9 +697,13 @@ export function buildBaseStructureMesh(structure: BaseStructure): BaseStructureM
     const fireMat = getCachedMat('campfire_flame', '#ffae00', 0.15, 0, '#ff6600', 2.0);
     const flame = new THREE.Mesh(new THREE.ConeGeometry(7.5, 22, 6), fireMat);
     flame.position.y = 13;
+    const innerMat = getCachedMat('campfire_inner', '#fef08a', 0.1, 0, '#fde047', 2.6);
+    const innerFlame = new THREE.Mesh(new THREE.ConeGeometry(4.2, 13, 6), innerMat);
+    innerFlame.position.y = -2.5;
+    flame.add(innerFlame);
     group.add(flame);
     flameMesh = flame;
-    emberLight = new THREE.PointLight('#ff9a33', 1.55, 220);
+    emberLight = new THREE.PointLight('#ff9a33', 1.65, 240);
     emberLight.position.set(0, 22, 0);
     group.add(emberLight);
   } else if (structure.kind === 'workbench') {

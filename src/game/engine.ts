@@ -1403,8 +1403,24 @@ export class GameEngine {
             this.player.stats.rocksMined++;
             this.emitQuestEvent('ore_mined', 1);
             this.emitPrologueEvent({ type: 'gather', amount: 1 });
-            this.spawnPickup(vein.x, vein.y, 'stone_drop', 3);
-            this.addXp(24);
+            const drops = getOreDrops(vein.data.type, this.player.stats.playerClass);
+            this.grantResources(
+              {
+                stone: drops.stone || 0,
+                coal: (drops as { coal?: number }).coal || 0,
+                ironOre: drops.iron || 0,
+                goldOre: drops.goldOre || 0,
+                dreamEssence: drops.dreamEssence || 0,
+                diamonds: (drops as { diamonds?: number }).diamonds || 0,
+                stars: (drops as { stars?: number }).stars || 0,
+                ruby: drops.ruby ? 1 : 0,
+                sapphire: drops.sapphire ? 1 : 0,
+                emerald: drops.emerald ? 1 : 0,
+              },
+              false
+            );
+            if (drops.gold > 0) this.spawnPickup(vein.x, vein.y, 'gold_coin', drops.gold);
+            this.addXp(drops.xp);
           }
         }
       }
@@ -1834,7 +1850,8 @@ export class GameEngine {
 
     const compBonus = getCompanionBonuses(this.player.stats);
     const rewardMult = getDifficultyRewardMult(this.player.stats.difficulty);
-    this.addXp(Math.round(enemy.config.xpValue * rewardMult));
+    // enemy.config.xpValue is already scaled by applyDifficultyToEnemy(); avoid double-multiplying XP
+    this.addXp(Math.max(1, Math.round(enemy.config.xpValue)));
     this.spawnEnemyLoot(enemy, rewardMult * (1 + compBonus.goldMult));
 
     // Track active World Event enemy clear
@@ -1894,27 +1911,29 @@ export class GameEngine {
   private spawnCursedTreantBoss(x: number, y: number) {
     sound.playBossRoar();
     this.addFloatingText('¡EL BOSQUE VIVO HA DESPERTADO!', x, y - 50, '#ef4444');
+    const bossLv = Math.max(8, this.player.stats.level + 2);
+    const scaledHp = Math.round(680 + bossLv * 45);
     const cfg = applyDifficultyToEnemy(
       {
         type: 'cursed_treant',
         name: 'Árbol Maldito del Bosque Vivo',
-        hp: 460,
-        maxHp: 460,
-        damage: 28,
-        speed: 62,
+        hp: scaledHp,
+        maxHp: scaledHp,
+        damage: Math.round(24 + bossLv * 1.4),
+        speed: 66,
         color: '#3b1d11',
         size: 28,
-        level: Math.max(8, this.player.stats.level + 2),
-        xpValue: 340,
-        goldDrop: 240,
+        level: bossLv,
+        xpValue: Math.round(380 + bossLv * 18),
+        goldDrop: Math.round(240 + bossLv * 12),
         woodDrop: 40,
         gemDrop: 'emerald',
         essenceDrop: 6,
         isBoss: true,
         bossTitle: 'Venganza Ancestral de los Robles',
         behavior: 'treant',
-        attackRange: 34,
-        attackCooldown: 2.5,
+        attackRange: 36,
+        attackCooldown: 2.35,
       },
       this.player.stats.difficulty
     );
@@ -1974,9 +1993,10 @@ export class GameEngine {
       const dId = this.world.currentDungeonId;
       let coreKey: BossDropKey = 'soulShard';
       if (dId === 'lava' || enemy.config.type === 'magma_golem') coreKey = 'magmaCore';
-      else if (dId === 'fire' || dId === 'infernal_lands' || enemy.config.type === 'fire_wyrm') coreKey = 'emberScale';
+      else if (dId === 'fire' || dId === 'infernal_lands' || enemy.config.type === 'fire_wyrm' || enemy.config.type === 'infernal_dragon' || enemy.config.type === 'ash_empress') coreKey = 'emberScale';
       else if (dId === 'ice' || enemy.config.type === 'ice_boss') coreKey = 'frostHeart';
       else if (dId === 'imagination' || dId === 'cosmic_void' || enemy.config.type === 'prism_chimera') coreKey = 'voidCrystal';
+      else if (enemy.config.type === 'cursed_treant') coreKey = 'magmaCore';
       this.spawnPickup(enemy.x, enemy.y - 16, 'boss_drop', isBoss ? 2 : 1, coreKey);
     }
 
@@ -3419,7 +3439,8 @@ export class GameEngine {
       if (this.bossTelegraphTimer <= 0 && distBoss < 460 && this.bossTelegraphs.length < 4) {
         const isRing = Math.random() < 0.45;
         this.bossTelegraphTimer = this.activeBoss.phase >= 2 ? 2.8 : 4.1;
-        const tgDamage = Math.max(18, Math.round(this.activeBoss.config.damage * 1.45));
+        const rawTgDamage = Math.round(this.activeBoss.config.damage * (isRing ? 1.25 : 1.35));
+        const tgDamage = Math.max(18, Math.min(Math.round(this.player.stats.maxHp * 0.72), rawTgDamage));
         this.bossTelegraphs.push({
           id: this.nextTelegraphId++,
           kind: isRing ? 'ring' : 'circle',

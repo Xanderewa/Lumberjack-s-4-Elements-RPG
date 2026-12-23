@@ -140,10 +140,30 @@ function resolveAiArtVisual(kind: ArtKind, liquidColor: string): AiArtVisual | n
       return { src: '/assets/ai/chest_imperial.jpg', filter: 'saturate(1.3) brightness(1.08)' };
     case 'furnace':
       return { src: '/art/furnace_base_art.jpg' };
+    case 'carpentry_bench':
+      return { src: '/assets/ai/station_carpentry.jpg' };
+    case 'repair_bench':
+      return { src: '/assets/ai/station_repair_bench.jpg' };
+    case 'recycler':
+      return { src: '/art/furnace_base_art.jpg', filter: 'hue-rotate(175deg) saturate(0.85) brightness(1.06)' };
+    case 'storage_shelf':
+      return { src: '/assets/ai/chest_imperial.jpg', filter: 'sepia(0.28) brightness(0.96)' };
     case 'mat_wood':
       return { src: '/assets/ai/mat_wood_logs.jpg' };
     case 'mat_planks':
       return { src: '/assets/ai/mat_wood_logs.jpg', filter: 'sepia(0.32) saturate(1.25) brightness(1.14)' };
+    case 'mat_leather':
+      return { src: '/assets/ai/mat_leather_hide.jpg' };
+    case 'mat_dye_red':
+      return { src: '/assets/ai/mat_dye_flask.jpg' };
+    case 'mat_dye_green':
+      return { src: '/assets/ai/mat_dye_flask.jpg', filter: 'hue-rotate(120deg) saturate(1.25)' };
+    case 'mat_dye_blue':
+      return { src: '/assets/ai/mat_dye_flask.jpg', filter: 'hue-rotate(225deg) saturate(1.3)' };
+    case 'mat_dye_gold':
+      return { src: '/assets/ai/mat_dye_flask.jpg', filter: 'hue-rotate(48deg) saturate(1.35) brightness(1.12)' };
+    case 'mat_dye_purple':
+      return { src: '/assets/ai/mat_dye_flask.jpg', filter: 'hue-rotate(285deg) saturate(1.3)' };
     case 'mat_stone':
       return { src: '/assets/ai/mat_stone_ore.jpg' };
     case 'mat_coal':

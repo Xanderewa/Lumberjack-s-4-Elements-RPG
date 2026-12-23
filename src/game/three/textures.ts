@@ -10,6 +10,8 @@ import pbrMansionFloorUrl from '../../assets/textures/pbr_mansion_floor.jpg';
 import pbrSnowGroundUrl from '../../assets/textures/pbr_snow_ground.jpg';
 import pbrEarthTrailUrl from '../../assets/textures/pbr_earth_trail.jpg';
 import pbrRoofShingleUrl from '../../assets/textures/pbr_roof_shingle.jpg';
+import pbrPlasterTimberUrl from '../../assets/textures/pbr_plaster_timber.jpg';
+import pbrWaterCausticsUrl from '../../assets/textures/pbr_water_caustics.jpg';
 
 export interface PBRTextureSet {
   map: THREE.CanvasTexture;
@@ -814,10 +816,17 @@ function createPlasterTimberSet(maxAniso: number): PBRTextureSet {
   drawBeam(size / 2 - 8, 0, 16, size);
   drawBeam(0, size / 2 - 8, size, 16);
 
-  return {
+  const set: PBRTextureSet = {
     map: finishTexture(cCol, true, maxAniso, 1, 1),
     bumpMap: finishTexture(cBump, false, maxAniso, 1, 1),
   };
+  hydrateSetFromAiImage(set, pbrPlasterTimberUrl, {
+    tint: [1.02, 0.99, 0.95],
+    brightness: 1.04,
+    roughMin: 145,
+    roughMax: 235,
+  });
+  return set;
 }
 
 function createRoofShingleSet(maxAniso: number): PBRTextureSet {
@@ -901,7 +910,18 @@ function createWaterTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.fillRect(rand() * size, rand() * size, 3 + rand() * 8, 2);
   }
 
-  return finishTexture(c, true, maxAniso, 2, 2);
+  const tex = finishTexture(c, true, maxAniso, 2, 2);
+  if (typeof window !== 'undefined' && pbrWaterCausticsUrl) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      ctx.clearRect(0, 0, size, size);
+      ctx.drawImage(img, 0, 0, size, size);
+      tex.needsUpdate = true;
+    };
+    img.src = pbrWaterCausticsUrl;
+  }
+  return tex;
 }
 
 function createLavaPoolTexture(maxAniso: number): THREE.CanvasTexture {

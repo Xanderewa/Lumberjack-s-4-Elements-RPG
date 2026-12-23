@@ -40,9 +40,9 @@ export function createMaterialLibrary(
       color: 0xffffff,
       map: textures.bark.map,
       bumpMap: textures.bark.bumpMap,
-      bumpScale: 0.08,
-      roughness: 0.92,
-      metalness: 0.02,
+      bumpScale: 0.11,
+      roughness: 0.9,
+      metalness: 0.03,
     })
   );
 
@@ -136,8 +136,8 @@ export function createMaterialLibrary(
       color: 0xffffff,
       map: textures.plasterTimber.map,
       bumpMap: textures.plasterTimber.bumpMap,
-      bumpScale: 0.08,
-      roughness: 0.84,
+      bumpScale: 0.12,
+      roughness: 0.86,
       metalness: 0.02,
     })
   );
@@ -148,9 +148,9 @@ export function createMaterialLibrary(
       map: textures.roofShingle.map,
       bumpMap: textures.roofShingle.bumpMap,
       roughnessMap: textures.roofShingle.roughnessMap,
-      bumpScale: 0.11,
-      roughness: 0.82,
-      metalness: 0.06,
+      bumpScale: 0.14,
+      roughness: 0.78,
+      metalness: 0.08,
     })
   );
 
@@ -190,10 +190,10 @@ export function createMaterialLibrary(
       transparent: true,
       opacity: isSoftwareGl ? 0.82 : 0.92,
       ior: 1.33,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.12,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
       emissive: 0x0369a1,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.28,
     })
   );
 

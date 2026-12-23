@@ -828,10 +828,11 @@ export function calculatePlayerDamage(
   const upgradeBonus = calculateWeaponUpgradeBonus(upgradeLv);
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
   const compBonus = getCompanionBonuses(stats);
+  const ascension = getAscensionTier(stats.level);
   const fuerzaBonus = stats.fuerza * 4;
   const armorSetBonus = calculateFullArmorSetBonuses(stats);
   const durabilityMult = getDurabilityMultiplier(getWeaponDurability(stats, sword.id));
-  let baseDmg = sword.damage * upgradeBonus.damageMult * durabilityMult + fuerzaBonus + armorSetBonus.bonusAtk;
+  let baseDmg = (sword.damage * upgradeBonus.damageMult * durabilityMult + fuerzaBonus + armorSetBonus.bonusAtk) * (1 + ascension.atkBonusPct);
 
   if (art?.bonusDamagePct) {
     baseDmg *= 1 + art.bonusDamagePct;
@@ -867,7 +868,8 @@ export function calculateMagicDamage(stats: PlayerStats): number {
   const classProf = CLASS_PROFILES[stats.playerClass];
   const art = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
   const compBonus = getCompanionBonuses(stats);
-  let baseMagic = 45 + stats.fuerza * 3.5 + stats.level * 4;
+  const ascension = getAscensionTier(stats.level);
+  let baseMagic = (45 + stats.fuerza * 3.5 + stats.level * 4) * (1 + ascension.atkBonusPct);
   if (art?.bonusDamagePct) baseMagic *= 1 + art.bonusDamagePct;
   if (compBonus.atkPct > 0) baseMagic *= 1 + compBonus.atkPct;
   return Math.round(baseMagic * classProf.magicDamageMod);
@@ -974,88 +976,102 @@ export function calculateDeathPenalty(stats: PlayerStats): {
   return { lostGold, lostXp, respawnHp, newStats };
 }
 
-// Hazard Damage
+// Hazard Damage (respects both legacy armor and 5-piece equippedArmorSet)
 export function calculateHazardDamage(
   hazardType: 'lava' | 'fire_vent' | 'slippery_ice' | 'spike_trap' | 'darkness',
   stats: PlayerStats
 ): number {
   const equippedArtifact = stats.equippedArtifactId ? ARTIFACTS_DATABASE[stats.equippedArtifactId] : null;
   const armor = stats.equippedArmorId ? ARMORS_DATABASE.find(a => a.id === stats.equippedArmorId) : null;
+  const setPieces = Object.values(stats.equippedArmorSet || {}).filter((id): id is string => Boolean(id));
+  const heatResistCount = setPieces.filter(
+    (id) => id.includes('dragon') || id.includes('celestial')
+  ).length;
+  const armorDef = calculateDefenseReduction(stats);
 
   switch (hazardType) {
     case 'lava':
-      if (equippedArtifact?.lavaImmunity || armor?.element === 'lava') return 0;
+      if (equippedArtifact?.lavaImmunity || armor?.element === 'lava' || heatResistCount >= 3) return 0;
+      if (heatResistCount >= 1) return 6;
       return 12;
     case 'fire_vent':
+      if (equippedArtifact?.lavaImmunity || heatResistCount >= 3) return 4;
+      if (heatResistCount >= 1) return 8;
       return 14;
     case 'slippery_ice':
       return 0;
     case 'spike_trap':
-      return 16;
+      return Math.max(5, Math.round(16 * (1 - armorDef * 0.45)));
     case 'darkness':
+      if (equippedArtifact?.id === 'soul_lantern' || setPieces.some((id) => id.includes('celestial'))) return 2;
       return 6;
     default:
       return 5;
   }
 }
 
-// Tree Drops calculation (capped at max 3 wood per tree)
+// Tree Drops calculation (core wood capped at max 3; axe tier & class meaningfully scale XP/gold)
 export function getTreeDrops(
   treeType: 'pine' | 'oak' | 'ancient' | 'autumn' | 'mystic',
   axeTierIndex: number,
   playerClass: PlayerClass = 'lumberjack'
 ) {
-  const classMod = CLASS_PROFILES[playerClass].woodChopMod;
+  const classProf = CLASS_PROFILES[playerClass];
+  const tier = Math.max(0, Math.min(6, axeTierIndex));
   const rawBase =
     treeType === 'ancient' || treeType === 'mystic'
       ? 3
       : treeType === 'autumn' || treeType === 'oak'
         ? 2.2
         : 1.6;
-  const wood = Math.max(1, Math.min(3, Math.round((rawBase + Math.min(0.6, axeTierIndex * 0.1)) * Math.min(1.15, classMod))));
+  const wood = Math.max(1, Math.min(3, Math.round((rawBase + Math.min(0.6, tier * 0.1)) * Math.min(1.15, classProf.woodChopMod))));
+  const xpMult = playerClass === 'lumberjack' ? 1.2 : 1.0;
+  const goldBonus = tier + (playerClass === 'lumberjack' ? 2 : 0);
 
   switch (treeType) {
     case 'oak':
-      return { wood, gold: 4, xp: 18 };
+      return { wood, gold: 4 + goldBonus, xp: Math.round((18 + tier * 3) * xpMult) };
     case 'autumn':
-      return { wood, gold: 5, xp: 22 };
+      return { wood, gold: 5 + goldBonus, xp: Math.round((22 + tier * 3) * xpMult) };
     case 'mystic':
-      return { wood: 3, gold: 8, xp: 34 };
+      return { wood: 3, gold: 8 + goldBonus, xp: Math.round((34 + tier * 4) * xpMult) };
     case 'ancient':
-      return { wood: 3, gold: 10, xp: 40 };
+      return { wood: 3, gold: 10 + goldBonus, xp: Math.round((40 + tier * 4) * xpMult) };
     case 'pine':
     default:
-      return { wood, gold: 2, xp: 12 };
+      return { wood, gold: 2 + goldBonus, xp: Math.round((12 + tier * 2) * xpMult) };
   }
 }
 
-// Ore drops calculation (capped at max 3 per node)
+// Ore drops calculation (core resources capped at max 3; miner class scales XP/gold rewards)
 export function getOreDrops(
   type: 'rock' | 'coal' | 'iron' | 'gold' | 'diamond' | 'ruby' | 'sapphire' | 'emerald' | 'dream_crystal',
   playerClass: PlayerClass = 'lumberjack'
 ) {
   const mult = Math.min(1.25, CLASS_PROFILES[playerClass].miningMod);
+  const xpMult = playerClass === 'dwarf' ? 1.25 : 1.0;
+  const goldBonus = playerClass === 'dwarf' ? 3 : 0;
   const cap3 = (v: number) => Math.max(1, Math.min(3, Math.round(v)));
   switch (type) {
     case 'coal':
-      return { stone: cap3(1 * mult), coal: cap3(2 * mult), iron: 0, goldOre: 0, gold: 5, xp: 16 };
+      return { stone: cap3(1 * mult), coal: cap3(2 * mult), iron: 0, goldOre: 0, gold: 5 + goldBonus, xp: Math.round(18 * xpMult) };
     case 'iron':
-      return { stone: cap3(2 * mult), iron: cap3(1 * mult), goldOre: 0, gold: 6, xp: 22 };
+      return { stone: cap3(2 * mult), iron: cap3(1 * mult), goldOre: 0, gold: 7 + goldBonus, xp: Math.round(24 * xpMult) };
     case 'gold':
-      return { stone: cap3(1 * mult), iron: 0, goldOre: cap3(1.5 * mult), gold: 16, xp: 36, stars: 1 };
+      return { stone: cap3(1 * mult), iron: 0, goldOre: cap3(1.5 * mult), gold: 18 + goldBonus, xp: Math.round(38 * xpMult), stars: 1 };
     case 'diamond':
-      return { stone: 1, iron: 0, goldOre: 0, diamonds: 1, gold: 30, xp: 70 };
+      return { stone: 1, iron: 0, goldOre: 0, diamonds: 1, gold: 32 + goldBonus, xp: Math.round(72 * xpMult) };
     case 'ruby':
-      return { stone: 1, ruby: 1, diamonds: 1, gold: 28, xp: 58 };
+      return { stone: 1, ruby: 1, diamonds: 1, gold: 30 + goldBonus, xp: Math.round(62 * xpMult) };
     case 'sapphire':
-      return { stone: 1, sapphire: 1, diamonds: 1, gold: 28, xp: 58 };
+      return { stone: 1, sapphire: 1, diamonds: 1, gold: 30 + goldBonus, xp: Math.round(62 * xpMult) };
     case 'emerald':
-      return { stone: 1, emerald: 1, diamonds: 1, gold: 28, xp: 58 };
+      return { stone: 1, emerald: 1, diamonds: 1, gold: 30 + goldBonus, xp: Math.round(62 * xpMult) };
     case 'dream_crystal':
-      return { stone: 1, dreamEssence: 1, diamonds: 1, stars: 1, gold: 38, xp: 75 };
+      return { stone: 1, dreamEssence: 1, diamonds: 1, stars: 1, gold: 40 + goldBonus, xp: Math.round(78 * xpMult) };
     case 'rock':
     default:
-      return { stone: cap3(2.4 * mult), iron: 0, goldOre: 0, gold: 2, xp: 10 };
+      return { stone: cap3(2.4 * mult), iron: 0, goldOre: 0, gold: 2 + goldBonus, xp: Math.round(12 * xpMult) };
   }
 }
 

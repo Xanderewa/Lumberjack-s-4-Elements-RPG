@@ -81,15 +81,15 @@ define(['./workbox-7e5eb42b'], (function (workbox) { 'use strict';
     "revision": "1872c500de691dce40960bb85481de07"
   }, {
     "url": "index.html",
-    "revision": "0c72ddf9d27f3f3f59029b06792fbd05"
+    "revision": "99a74196c4b22571f11404e1e255925b"
   }, {
     "url": "icon.svg",
     "revision": "fd7d6bb88fd440e2fd8bfb6ce2bf1317"
   }, {
-    "url": "assets/web-tKOKaLfx.js",
+    "url": "assets/web-CfBWoKWE.js",
     "revision": null
   }, {
-    "url": "assets/index-CfHbWRsU.js",
+    "url": "assets/index-D1F4Jeo_.js",
     "revision": null
   }, {
     "url": "assets/index-BAfwBt9D.css",

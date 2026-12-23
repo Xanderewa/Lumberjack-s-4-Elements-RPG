@@ -11,6 +11,9 @@ import {
   calculateMagicDamage, 
   calculateMiningPower,
   calculateDefenseReduction,
+  calculateHazardDamage,
+  getTreeDrops,
+  getOreDrops,
   calculateDeathPenalty,
   applyDifficultyToEnemy,
   getXpThreshold, 
@@ -256,3 +259,70 @@ test('Distance and clamp helper functions calculate accurately', () => {
   const dist = getDistance(0, 0, 30, 40);
   assert.equal(dist, 50);
 });
+
+test('Ascension tier bonus increases melee and magic damage at milestone levels', () => {
+  const lv1 = createMockStats({ level: 1, fuerza: 5, playerClass: 'mage' });
+  const lv35 = createMockStats({ level: 35, fuerza: 5, playerClass: 'mage' });
+  const lv100 = createMockStats({ level: 100, fuerza: 5, playerClass: 'mage' });
+
+  const origRandom = Math.random;
+  Math.random = () => 0.99;
+  try {
+    assert.ok(calculatePlayerDamage('sword_wood', lv35).damage > calculatePlayerDamage('sword_wood', lv1).damage);
+    assert.ok(calculatePlayerDamage('sword_wood', lv100).damage > calculatePlayerDamage('sword_wood', lv35).damage);
+  } finally {
+    Math.random = origRandom;
+  }
+  assert.ok(calculateMagicDamage(lv35) > calculateMagicDamage(lv1));
+  assert.ok(calculateMagicDamage(lv100) > calculateMagicDamage(lv35));
+});
+
+test('Hazard damage respects 5-piece dragon and celestial equippedArmorSet', () => {
+  const bare = createMockStats({ equippedArmorId: null, equippedArmorSet: {} });
+  const oneDragon = createMockStats({
+    equippedArmorId: null,
+    equippedArmorSet: { helmet: 'dragon_helmet' },
+  });
+  const threeDragon = createMockStats({
+    equippedArmorId: null,
+    equippedArmorSet: {
+      helmet: 'dragon_helmet',
+      chest: 'dragon_chest',
+      boots: 'dragon_boots',
+    },
+  });
+
+  assert.equal(calculateHazardDamage('lava', bare), 12);
+  assert.equal(calculateHazardDamage('lava', oneDragon), 6);
+  assert.equal(calculateHazardDamage('lava', threeDragon), 0);
+  assert.ok(calculateHazardDamage('fire_vent', threeDragon) < calculateHazardDamage('fire_vent', bare));
+  assert.equal(calculateHazardDamage('darkness', createMockStats({ equippedArmorSet: { chest: 'celestial_chest' } })), 2);
+});
+
+test('Tree and ore drops keep core yields <= 3 while rewarding tool tier and class specialization', () => {
+  const pineLow = getTreeDrops('pine', 0, 'mage');
+  const pineHighLumber = getTreeDrops('pine', 6, 'lumberjack');
+  assert.ok(pineLow.wood <= 3 && pineHighLumber.wood <= 3);
+  assert.ok(pineHighLumber.xp > pineLow.xp);
+  assert.ok(pineHighLumber.gold > pineLow.gold);
+
+  const ironMage = getOreDrops('iron', 'mage');
+  const ironDwarf = getOreDrops('iron', 'dwarf');
+  assert.ok((ironMage.stone ?? 0) <= 3 && (ironMage.iron ?? 0) <= 3);
+  assert.ok((ironDwarf.stone ?? 0) <= 3 && (ironDwarf.iron ?? 0) <= 3);
+  assert.ok(ironDwarf.xp > ironMage.xp);
+  assert.ok(ironDwarf.gold > ironMage.gold);
+});
+
+test('applyDifficultyToEnemy scales extreme boss XP by 3x without double multiplying', () => {
+  const boss = {
+    type: 'spider_queen', name: 'Reina Araña', level: 8, hp: 780, maxHp: 780, damage: 32, speed: 95,
+    color: '#7c3aed', size: 28, xpValue: 520, goldDrop: 340, woodDrop: 0, isBoss: true,
+    behavior: 'boss' as const, attackRange: 44, attackCooldown: 1.8
+  };
+  const normal = applyDifficultyToEnemy(boss, 'normal');
+  const extreme = applyDifficultyToEnemy(boss, 'extreme');
+  assert.equal(normal.xpValue, 520);
+  assert.equal(extreme.xpValue, 520 * 3);
+});
+
